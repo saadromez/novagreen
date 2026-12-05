@@ -953,7 +953,21 @@ export default function App() {
         </View>
       </View>
 
-      {/* Main Content Canvas (No Clunky Sidebars — True Modern Android App Across Phone & Tablet!) */}
+      {/* Main Content Canvas — Full-screen edge-to-edge for Map tab, padded ScrollView for other tabs */}
+      {activeTab === 'map' ? (
+        <View style={{ flex: 1 }}>
+          <SriLankaNativeMap
+            zones={zones}
+            regions={regions}
+            branches={branches}
+            proposals={proposals}
+            expenses={expenses}
+            investors={investors}
+            compact={!layout.isTablet}
+            fullScreen
+          />
+        </View>
+      ) : (
       <ScrollView
         style={{ flex: 1 }}
         contentContainerStyle={{
@@ -1355,32 +1369,6 @@ export default function App() {
                   </View>
                 </View>
               </View>
-            </View>
-          )}
-
-          {/* DEDICATED TAB: INTERACTIVE TERRITORY MAP WITH FLOATING GLASS OVERLAYS */}
-          {activeTab === 'map' && (
-            <View style={{ gap: layout.gridGap }}>
-              <View style={styles.rowBetween}>
-                <View>
-                  <Text style={[styles.sectionTitle, { fontSize: layout.titleFont }]}>
-                    Sri Lanka Territory Map
-                  </Text>
-                  <Text style={{ fontSize: 11, color: NGZ_THEME.muted }}>
-                    {branches.length} Branches • {zones.length} Zones • Net NAC {formatLKR(nacSummary.totals.netProfitability, true)}
-                  </Text>
-                </View>
-              </View>
-
-              <SriLankaNativeMap
-                zones={zones}
-                regions={regions}
-                branches={branches}
-                proposals={proposals}
-                expenses={expenses}
-                investors={investors}
-                compact={!layout.isTablet}
-              />
             </View>
           )}
 
@@ -1998,6 +1986,7 @@ export default function App() {
           )}
         </Animated.View>
       </ScrollView>
+      )}
 
       {/* Modern Floating Native Android Bottom Navigation Dock (Phones & Tablets Portrait/Landscape!) */}
       <View style={styles.dockOuter}>
