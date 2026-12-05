@@ -1,6 +1,3 @@
--- Allow authenticated Nova Green Zest staff (including Android mobile app users)
--- to securely upload and read signed URLs for encrypted KYC & receipt vault objects.
-
 INSERT INTO storage.buckets (id, name, public)
 VALUES ('novagreen-vault', 'novagreen-vault', false)
 ON CONFLICT (id) DO NOTHING;
