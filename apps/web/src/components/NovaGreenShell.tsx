@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   LayoutDashboard,
   FileCheck2,
@@ -30,8 +30,20 @@ import {
   Square,
   MessageSquare,
 } from 'lucide-react';
-import { canPerform, formatLKR, ROLE_LABELS } from '@novagreen/shared';
+import {
+  canPerform,
+  formatLKR,
+  matchesInvestorQuery,
+  matchesProposalQuery,
+  resolveProposalAgreementNo,
+  ROLE_LABELS,
+  type Investor,
+  type InvestorPayout,
+  type Proposal,
+} from '@novagreen/shared';
 import { useApp } from '@/components/AppProvider';
+import { getSupabaseBrowser } from '@/lib/supabase';
+import { loadAgreementNumberState } from '@/lib/agreementNumbering';
 import { DashboardView } from '@/components/views/DashboardView';
 import { ProposalsView } from '@/components/views/ProposalsView';
 import { InvestorsKycView } from '@/components/views/InvestorsKycView';
@@ -51,12 +63,17 @@ export function NovaGreenShell() {
     payouts,
     expenses,
     investors,
+    plans,
     signIn,
     signOut,
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<string>('dashboard');
   const [searchQuery, setSearchQuery] = useState('');
+  const [lookupDropdownOpen, setLookupDropdownOpen] = useState(false);
+  const [quickInspectInvestor, setQuickInspectInvestor] = useState<Investor | null>(null);
+  const [expandedQuickPlanIds, setExpandedQuickPlanIds] = useState<Record<string, boolean>>({});
+  const [agreementMap, setAgreementMap] = useState<Record<string, string>>({});
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [isDesktopShell, setIsDesktopShell] = useState(false);
@@ -70,6 +87,37 @@ export function NovaGreenShell() {
       if (bridge?.isDesktop) setIsDesktopShell(true);
     } catch {}
   }, []);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    loadAgreementNumberState(getSupabaseBrowser())
+      .then((st) => setAgreementMap(st.agreementMap))
+      .catch(() => {});
+  }, [currentUser, proposals.length]);
+
+  const globalLookup = useMemo(() => {
+    const q = searchQuery.trim();
+    if (!q) {
+      return { investors: [] as Investor[], proposals: [] as Proposal[], payouts: [] as InvestorPayout[] };
+    }
+    const matchedInvestors = investors
+      .filter((i) => matchesInvestorQuery(i, q, { proposals, agreementMap }))
+      .slice(0, 6);
+    const matchedProposals = proposals
+      .filter((p) => {
+        const inv = investors.find((i) => i.id === p.investor_id);
+        const pl = plans.find((x) => x.id === p.plan_id);
+        return matchesProposalQuery(p, q, { investor: inv, agreementMap, planName: pl?.name });
+      })
+      .slice(0, 6);
+    const matchedInvIds = new Set(matchedInvestors.map((i) => i.id));
+    const matchedPropIds = new Set(matchedProposals.map((p) => p.id));
+    const matchedPayouts = payouts
+      .filter((pay) => matchedInvIds.has(pay.investor_id) || matchedPropIds.has(pay.proposal_id) || pay.due_date.includes(q))
+      .sort((a, b) => (a.status === b.status ? a.due_date.localeCompare(b.due_date) : a.status === 'paid' ? 1 : -1))
+      .slice(0, 5);
+    return { investors: matchedInvestors, proposals: matchedProposals, payouts: matchedPayouts };
+  }, [searchQuery, investors, proposals, plans, payouts, agreementMap]);
 
   const callWindowControl = (action: 'minimize' | 'toggleMaximize' | 'close') => {
     const bridge = (
@@ -544,14 +592,143 @@ export function NovaGreenShell() {
             style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
             className="flex items-center gap-2.5 flex-1 max-w-xl justify-end"
           >
-            <div className="relative flex-1 max-w-xs hidden sm:block">
+            <div className="relative flex-1 max-w-sm">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search investor, proposal, branch..."
-                className="w-full rounded-xl bg-slate-100/80 border border-slate-200 pl-8 pr-3 py-1.5 text-xs focus:outline-none focus:bg-white focus:border-emerald-600"
+                onFocus={() => setLookupDropdownOpen(true)}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setLookupDropdownOpen(true);
+                }}
+                placeholder="Search Agreement No, NIC, Phone, Name..."
+                className="w-full rounded-xl bg-slate-100/80 border border-slate-200 pl-8 pr-7 py-1.5 text-xs focus:outline-none focus:bg-white focus:border-emerald-600"
               />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setLookupDropdownOpen(false);
+                  }}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+
+              {lookupDropdownOpen && searchQuery.trim().length > 0 && (
+                <div className="absolute right-0 left-0 sm:left-auto sm:w-[430px] mt-2 rounded-2xl bg-white shadow-2xl border border-slate-200 z-50 overflow-hidden">
+                  <div className="px-4 py-2.5 bg-[#0D4A1F] text-white flex items-center justify-between text-xs">
+                    <span className="font-bold text-[#C4E344]">
+                      Quick Lookup ({globalLookup.investors.length} Client • {globalLookup.proposals.length} Plan)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setLookupDropdownOpen(false)}
+                      className="text-emerald-200 hover:text-white cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="max-h-96 overflow-y-auto divide-y divide-slate-100 text-xs">
+                    {globalLookup.investors.map((inv) => {
+                      const invProps = proposals.filter((p) => p.investor_id === inv.id);
+                      const nextPay = payouts
+                        .filter((pay) => pay.investor_id === inv.id && pay.status !== 'paid')
+                        .sort((a, b) => a.due_date.localeCompare(b.due_date))[0];
+                      return (
+                        <button
+                          key={inv.id}
+                          type="button"
+                          onClick={() => {
+                            setQuickInspectInvestor(inv);
+                            setLookupDropdownOpen(false);
+                          }}
+                          className="w-full text-left px-4 py-2.5 hover:bg-emerald-50/70 transition cursor-pointer"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-slate-900">{inv.full_name}</span>
+                            <span className="px-2 py-0.5 rounded-full bg-[#0D4A1F] text-[#C4E344] text-[10px] font-bold">
+                              {invProps.length} Plan{invProps.length === 1 ? '' : 's'}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-500 mt-0.5">
+                            {inv.investor_code} • NIC: {inv.nic_or_passport} • {inv.phone}
+                          </div>
+                          <div className="text-[11px] font-semibold text-[#0D4A1F] mt-0.5">
+                            {nextPay
+                              ? `Next Due: ${nextPay.due_date} (${formatLKR(nextPay.amount)})`
+                              : 'No upcoming dues'}
+                          </div>
+                        </button>
+                      );
+                    })}
+
+                    {globalLookup.proposals.map((p) => {
+                      const inv = investors.find((i) => i.id === p.investor_id);
+                      const pl = plans.find((x) => x.id === p.plan_id);
+                      const agrNo = resolveProposalAgreementNo(p, agreementMap);
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => {
+                            if (inv) setQuickInspectInvestor(inv);
+                            else setActiveTab('proposals');
+                            setLookupDropdownOpen(false);
+                          }}
+                          className="w-full text-left px-4 py-2.5 hover:bg-lime-50/70 transition cursor-pointer"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono font-bold text-[#0D4A1F]">
+                              {agrNo} <span className="text-slate-400 font-normal">({p.proposal_no})</span>
+                            </span>
+                            <span className="font-extrabold text-slate-900">{formatLKR(p.principal_amount)}</span>
+                          </div>
+                          <div className="text-[11px] text-slate-500 mt-0.5">
+                            {inv?.full_name || 'Investor'} • {pl?.name || 'Custom Plan'} • {p.status.replace(/_/g, ' ').toUpperCase()}
+                          </div>
+                        </button>
+                      );
+                    })}
+
+                    {globalLookup.payouts.slice(0, 3).map((pay) => {
+                      const inv = investors.find((i) => i.id === pay.investor_id);
+                      const prop = proposals.find((p) => p.id === pay.proposal_id);
+                      return (
+                        <button
+                          key={pay.id}
+                          type="button"
+                          onClick={() => {
+                            setActiveTab('payouts');
+                            setLookupDropdownOpen(false);
+                          }}
+                          className="w-full text-left px-4 py-2 hover:bg-amber-50/70 transition cursor-pointer"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold text-slate-800">
+                              #{pay.installment_no} ({pay.status.toUpperCase()}) • {pay.due_date}
+                            </span>
+                            <span className="font-extrabold text-[#0D4A1F]">{formatLKR(pay.amount)}</span>
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            {inv?.full_name || 'Investor'} • {prop ? resolveProposalAgreementNo(prop, agreementMap) : '—'}
+                          </div>
+                        </button>
+                      );
+                    })}
+
+                    {globalLookup.investors.length === 0 &&
+                      globalLookup.proposals.length === 0 &&
+                      globalLookup.payouts.length === 0 && (
+                        <div className="px-4 py-6 text-center text-slate-400">
+                          No investors, agreements, or payments match &ldquo;{searchQuery}&rdquo;.
+                        </div>
+                      )}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="relative">
@@ -704,6 +881,170 @@ export function NovaGreenShell() {
           </div>
         </main>
       </div>
+
+      {/* QUICK CLIENT, MULTI-PLAN & PAYMENT INSPECTOR MODAL */}
+      {quickInspectInvestor && (() => {
+        const invProps = proposals.filter((p) => p.investor_id === quickInspectInvestor.id);
+        const invPays = payouts
+          .filter((pay) => pay.investor_id === quickInspectInvestor.id)
+          .sort((a, b) => a.due_date.localeCompare(b.due_date) || a.installment_no - b.installment_no);
+        const activePrincipal = invProps
+          .filter((p) => p.status === 'approved')
+          .reduce((s, p) => s + Number(p.principal_amount || 0), 0);
+        const paidAmt = invPays.filter((p) => p.status === 'paid').reduce((s, p) => s + Number(p.amount || 0), 0);
+        const leftAmt = invPays.filter((p) => p.status !== 'paid').reduce((s, p) => s + Number(p.amount || 0), 0);
+
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+            <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-slate-200">
+              <div className="px-6 py-4 bg-[#0D4A1F] text-white sticky top-0 z-10 flex items-start justify-between gap-3">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="px-2 py-0.5 rounded bg-[#C4E344] text-[#0D4A1F] font-extrabold">
+                      {quickInspectInvestor.investor_code}
+                    </span>
+                    <span className="text-emerald-200 font-semibold">
+                      NIC: {quickInspectInvestor.nic_or_passport} • {quickInspectInvestor.phone}
+                    </span>
+                  </div>
+                  <h2 className="text-lg font-extrabold mt-1">{quickInspectInvestor.full_name}</h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setQuickInspectInvestor(null)}
+                  className="text-emerald-200 hover:text-white cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="p-6 space-y-5 text-xs">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                    <div className="text-slate-500">Investment Plans</div>
+                    <div className="text-base font-extrabold text-slate-900">{invProps.length}</div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                    <div className="text-slate-500">Active Principal</div>
+                    <div className="text-base font-extrabold text-[#0D4A1F]">{formatLKR(activePrincipal)}</div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
+                    <div className="text-emerald-700">Paid Out</div>
+                    <div className="text-base font-extrabold text-emerald-800">{formatLKR(paidAmt)}</div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200">
+                    <div className="text-amber-700">Remaining Due</div>
+                    <div className="text-base font-extrabold text-amber-800">{formatLKR(leftAmt)}</div>
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  <div className="font-extrabold uppercase text-[#0D4A1F]">
+                    All Investment Plans &amp; Upcoming Payments ({invProps.length})
+                  </div>
+                  {invProps.map((p, idx) => {
+                    const pl = plans.find((x) => x.id === p.plan_id);
+                    const agrNo = resolveProposalAgreementNo(p, agreementMap);
+                    const pPays = invPays.filter((pay) => pay.proposal_id === p.id);
+                    const pPaidCount = pPays.filter((x) => x.status === 'paid').length;
+                    const pNext = pPays.find((x) => x.status !== 'paid');
+                    const isExp = Boolean(expandedQuickPlanIds[p.id]);
+                    return (
+                      <div key={p.id} className="rounded-xl border border-slate-200 p-4 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-bold text-[10px]">
+                              Plan {idx + 1} of {invProps.length}
+                            </span>
+                            <span className="px-2 py-0.5 rounded bg-[#0D4A1F] text-[#C4E344] font-mono font-extrabold">
+                              {agrNo}
+                            </span>
+                            <span className="font-mono text-slate-500">{p.proposal_no}</span>
+                          </div>
+                          <span className="font-extrabold text-[#0D4A1F] text-sm">{formatLKR(p.principal_amount)}</span>
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-slate-600">
+                          <div>
+                            <strong className="text-slate-900">{pl?.name || 'Custom Plan'}</strong> • {p.annual_interest_rate}% p.a. •{' '}
+                            {p.tenure_months}M ({p.payout_frequency}) • {p.start_date} → {p.maturity_date}
+                          </div>
+                          <div>
+                            {pPaidCount}/{pPays.length} paid
+                            {pNext ? ` • Next: ${pNext.due_date} (${formatLKR(pNext.amount)})` : ''}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedQuickPlanIds((prev) => ({ ...prev, [p.id]: !prev[p.id] }))
+                          }
+                          className="px-3 py-1.5 rounded-lg border border-slate-200 hover:border-[#0D4A1F] font-bold text-[#0D4A1F] cursor-pointer"
+                        >
+                          {isExp ? 'Hide Schedule ▲' : `View Installments (${pPays.length}) ▼`}
+                        </button>
+                        {isExp && (
+                          <div className="overflow-x-auto border-t border-slate-100 pt-2">
+                            <table className="w-full text-left text-[11px]">
+                              <thead className="bg-slate-50 text-slate-500 uppercase">
+                                <tr>
+                                  <th className="py-1.5 px-2">Inst #</th>
+                                  <th className="py-1.5 px-2">Due Date</th>
+                                  <th className="py-1.5 px-2">Type</th>
+                                  <th className="py-1.5 px-2 text-right">Amount</th>
+                                  <th className="py-1.5 px-2">Status</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-100">
+                                {pPays.map((pay) => (
+                                  <tr key={pay.id}>
+                                    <td className="py-1.5 px-2 font-bold">#{pay.installment_no}</td>
+                                    <td className="py-1.5 px-2 font-mono">{pay.due_date}</td>
+                                    <td className="py-1.5 px-2 capitalize">{pay.payout_type.replace(/_/g, ' ')}</td>
+                                    <td className="py-1.5 px-2 text-right font-bold">{formatLKR(pay.amount)}</td>
+                                    <td className="py-1.5 px-2 uppercase font-bold">{pay.status}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                  {invProps.length === 0 && (
+                    <div className="text-slate-500 py-4 text-center">No plans recorded for this investor yet.</div>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap justify-end gap-2 pt-3 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery(quickInspectInvestor.nic_or_passport);
+                      setActiveTab('investors');
+                      setQuickInspectInvestor(null);
+                    }}
+                    className="px-4 py-2 rounded-xl bg-[#0D4A1F] text-[#C4E344] font-bold cursor-pointer"
+                  >
+                    Open in Investors &amp; KYC →
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery(quickInspectInvestor.nic_or_passport);
+                      setActiveTab('payouts');
+                      setQuickInspectInvestor(null);
+                    }}
+                    className="px-4 py-2 rounded-xl border border-slate-200 font-bold text-slate-700 cursor-pointer"
+                  >
+                    Open in Payments →
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

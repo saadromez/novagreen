@@ -51,7 +51,10 @@ import {
   calculateCapitalPoolAndPnL,
   canPerform,
   formatLKR,
+  matchesInvestorQuery,
+  matchesProposalQuery,
   resolveEffectivePermissions,
+  resolveProposalAgreementNo,
   ROLE_LABELS,
   type Branch,
   type Commission,
@@ -110,11 +113,13 @@ export default function App() {
   const [allocations, setAllocations] = useState<ProjectAllocation[]>([]);
   const [revenues, setRevenues] = useState<ProjectRevenue[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [agreementMap, setAgreementMap] = useState<Record<string, string>>({});
 
   // Navigation & Filters
   const [activeTab, setActiveTab] = useState<MobileTabId>('home');
   const [adminSub, setAdminSub] = useState<AdminSubId>('menu');
   const [searchText, setSearchText] = useState('');
+  const [homeLookupText, setHomeLookupText] = useState('');
   const [proposalFilter, setProposalFilter] = useState<'all' | 'pending' | 'approved' | 'returned'>('all');
   const [paymentSub, setPaymentSub] = useState<'month' | 'by_investor' | 'due' | 'paid' | 'commissions'>('month');
   const [mobileCalMonth, setMobileCalMonth] = useState<string>(new Date().toISOString().slice(0, 7));
@@ -144,10 +149,13 @@ export default function App() {
   const [docThumbUrls, setDocThumbUrls] = useState<Record<string, string>>({});
 
   const [showProposalWizard, setShowProposalWizard] = useState(false);
+  const [proposalInitialInvestorId, setProposalInitialInvestorId] = useState<string | null>(null);
   const [showInvestorWizard, setShowInvestorWizard] = useState(false);
   const [selectedInvestor360, setSelectedInvestor360] = useState<Investor | null>(null);
   const [investor360Tab, setInvestor360Tab] = useState<'bio' | 'plans' | 'ledger' | 'docs'>('bio');
   const [investorLedgerScope, setInvestorLedgerScope] = useState<'all' | 'paid' | 'due'>('all');
+  const [ledgerProposalFilter, setLedgerProposalFilter] = useState<string>('all');
+  const [expandedInvestorPlanIds, setExpandedInvestorPlanIds] = useState<Record<string, boolean>>({});
   const [activePayTarget, setActivePayTarget] = useState<InvestorPayout | null>(null);
 
   const [showAddExpense, setShowAddExpense] = useState(false);
@@ -316,6 +324,7 @@ export default function App() {
       revRes,
       expRes,
       docRes,
+      agrSetRes,
     ] = await Promise.all([
       supabaseMobile.from('user_profiles').select('*').eq('id', userId).single(),
       supabaseMobile.from('role_templates').select('*'),
@@ -333,6 +342,7 @@ export default function App() {
       supabaseMobile.from('project_revenues').select('*'),
       supabaseMobile.from('expenses').select('*').order('expense_date', { ascending: false }),
       supabaseMobile.from('investor_documents').select('*').order('created_at', { ascending: false }),
+      supabaseMobile.from('system_settings').select('value').eq('key', 'agreement_number_map').maybeSingle(),
     ]);
 
     if (profRes.data) setCurrentUser(profRes.data as UserProfile);
@@ -351,6 +361,9 @@ export default function App() {
     if (revRes.data) setRevenues(revRes.data as ProjectRevenue[]);
     if (expRes.data) setExpenses(expRes.data as Expense[]);
     if (docRes.data) setInvestorDocuments(docRes.data as InvestorDocument[]);
+    if (agrSetRes.data?.value && typeof agrSetRes.data.value === 'object') {
+      setAgreementMap(agrSetRes.data.value as Record<string, string>);
+    }
   }, []);
 
   useEffect(() => {
@@ -699,6 +712,13 @@ export default function App() {
     Alert.alert('Paid', 'Staff commission marked settled.');
   };
 
+  const openInvestorProfile = (inv: Investor, initialTab: 'bio' | 'plans' | 'ledger' | 'docs' = 'bio') => {
+    setInvestor360Tab(initialTab);
+    setInvestorLedgerScope('all');
+    setLedgerProposalFilter('all');
+    setSelectedInvestor360(inv);
+  };
+
   const qLower = searchText.trim().toLowerCase();
   const filteredProposals = useMemo(() => {
     return proposals.filter((p) => {
@@ -707,24 +727,37 @@ export default function App() {
       if (proposalFilter === 'returned' && p.status !== 'returned' && p.status !== 'rejected') return false;
       if (!qLower) return true;
       const inv = investors.find((i) => i.id === p.investor_id);
-      return (
-        p.proposal_no.toLowerCase().includes(qLower) ||
-        (inv?.full_name || '').toLowerCase().includes(qLower) ||
-        (inv?.nic_or_passport || '').toLowerCase().includes(qLower)
-      );
+      const pl = plans.find((x) => x.id === p.plan_id);
+      return matchesProposalQuery(p, qLower, { investor: inv, agreementMap, planName: pl?.name });
     });
-  }, [proposals, proposalFilter, qLower, investors]);
+  }, [proposals, proposalFilter, qLower, investors, plans, agreementMap]);
 
   const filteredInvestors = useMemo(() => {
     if (!qLower) return investors;
-    return investors.filter(
-      (i) =>
-        i.full_name.toLowerCase().includes(qLower) ||
-        i.nic_or_passport.toLowerCase().includes(qLower) ||
-        i.phone.toLowerCase().includes(qLower) ||
-        i.investor_code.toLowerCase().includes(qLower)
-    );
-  }, [investors, qLower]);
+    return investors.filter((i) => matchesInvestorQuery(i, qLower, { proposals, agreementMap }));
+  }, [investors, qLower, proposals, agreementMap]);
+
+  const homeLookupResults = useMemo(() => {
+    const q = homeLookupText.trim();
+    if (!q) return { investors: [] as Investor[], proposals: [] as Proposal[], payouts: [] as InvestorPayout[] };
+    const matchedInvestors = investors
+      .filter((i) => matchesInvestorQuery(i, q, { proposals, agreementMap }))
+      .slice(0, 6);
+    const matchedProposals = proposals
+      .filter((p) => {
+        const inv = investors.find((i) => i.id === p.investor_id);
+        const pl = plans.find((x) => x.id === p.plan_id);
+        return matchesProposalQuery(p, q, { investor: inv, agreementMap, planName: pl?.name });
+      })
+      .slice(0, 6);
+    const matchedInvIds = new Set(matchedInvestors.map((i) => i.id));
+    const matchedPropIds = new Set(matchedProposals.map((p) => p.id));
+    const matchedPayouts = payouts
+      .filter((pay) => matchedInvIds.has(pay.investor_id) || matchedPropIds.has(pay.proposal_id) || pay.due_date.includes(q))
+      .sort((a, b) => (a.status === b.status ? a.due_date.localeCompare(b.due_date) : a.status === 'paid' ? 1 : -1))
+      .slice(0, 6);
+    return { investors: matchedInvestors, proposals: matchedProposals, payouts: matchedPayouts };
+  }, [homeLookupText, investors, proposals, plans, payouts, agreementMap]);
 
   // STAGE 1: LunaPOS Intro
   if (splashStage === 'luna') {
@@ -947,11 +980,17 @@ export default function App() {
             </View>
           )}
 
-          {(activeTab === 'deals' || activeTab === 'investors') && (
+          {(activeTab === 'deals' || activeTab === 'investors' || activeTab === 'payments') && (
             <View style={styles.searchBarRow}>
               <Search size={15} color={NGZ_THEME.muted} />
               <TextInput
-                placeholder={activeTab === 'deals' ? 'Search proposal no, investor, NIC...' : 'Search investor name, NIC, phone...'}
+                placeholder={
+                  activeTab === 'deals'
+                    ? 'Search Agreement No, Proposal No, NIC, Name, Phone...'
+                    : activeTab === 'payments'
+                    ? 'Search Investor, NIC, Phone, Agreement No, Due Date...'
+                    : 'Search Investor Name, NIC, Phone, Agreement No...'
+                }
                 placeholderTextColor={NGZ_THEME.subtle}
                 value={searchText}
                 onChangeText={setSearchText}
@@ -965,9 +1004,165 @@ export default function App() {
             </View>
           )}
 
-          {/* TAB 1: HOME (Reminders Carousel + Interactive Sri Lanka SVG Map + KPIs + NAC) */}
+          {/* TAB 1: HOME (Quick Lookup + Reminders + Interactive Sri Lanka Map + KPIs + NAC) */}
           {activeTab === 'home' && (
             <View style={{ gap: layout.gridGap }}>
+              {/* Universal Quick Client / Agreement / Upcoming Payment Lookup */}
+              <View style={{ gap: 8 }}>
+                <View style={styles.searchBarRow}>
+                  <Search size={15} color={NGZ_THEME.forest} />
+                  <TextInput
+                    placeholder="Quick Lookup: Agreement No, NIC, Phone, Name..."
+                    placeholderTextColor={NGZ_THEME.subtle}
+                    value={homeLookupText}
+                    onChangeText={setHomeLookupText}
+                    style={styles.searchInput}
+                  />
+                  {homeLookupText.length > 0 && (
+                    <TouchableOpacity onPress={() => setHomeLookupText('')}>
+                      <X size={15} color={NGZ_THEME.muted} />
+                    </TouchableOpacity>
+                  )}
+                </View>
+
+                {homeLookupText.trim().length > 0 && (
+                  <View style={[styles.gridCard, { padding: 12, gap: 10, borderColor: NGZ_THEME.forest }]}>
+                    <View style={styles.rowBetween}>
+                      <Text style={{ fontSize: 11, fontWeight: '800', color: NGZ_THEME.forest, textTransform: 'uppercase' }}>
+                        Live Lookup Results
+                      </Text>
+                      <Text style={{ fontSize: 10.5, color: NGZ_THEME.muted, fontWeight: '700' }}>
+                        {homeLookupResults.investors.length} Investor(s) • {homeLookupResults.proposals.length} Plan(s)
+                      </Text>
+                    </View>
+
+                    {homeLookupResults.investors.map((inv) => {
+                      const invProps = proposals.filter((p) => p.investor_id === inv.id);
+                      const activeVol = invProps
+                        .filter((p) => p.status === 'approved')
+                        .reduce((s, p) => s + Number(p.principal_amount || 0), 0);
+                      const nextPay = payouts
+                        .filter((pay) => pay.investor_id === inv.id && pay.status !== 'paid')
+                        .sort((a, b) => a.due_date.localeCompare(b.due_date))[0];
+                      return (
+                        <TouchableOpacity
+                          key={inv.id}
+                          onPress={() => openInvestorProfile(inv, 'plans')}
+                          style={{
+                            backgroundColor: NGZ_THEME.cream,
+                            borderRadius: 12,
+                            padding: 10,
+                            borderWidth: 1,
+                            borderColor: NGZ_THEME.border,
+                            gap: 3,
+                          }}
+                        >
+                          <View style={styles.rowBetween}>
+                            <Text style={{ fontWeight: '800', fontSize: 13, color: NGZ_THEME.ink, flex: 1 }} numberOfLines={1}>
+                              {inv.full_name}
+                            </Text>
+                            <View style={{ backgroundColor: NGZ_THEME.forest, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8 }}>
+                              <Text style={{ fontSize: 10, fontWeight: '800', color: NGZ_THEME.lime }}>
+                                {invProps.length} Plan{invProps.length === 1 ? '' : 's'}
+                              </Text>
+                            </View>
+                          </View>
+                          <Text style={{ fontSize: 11, color: NGZ_THEME.muted }}>
+                            {inv.investor_code} • NIC: {inv.nic_or_passport} • {inv.phone}
+                          </Text>
+                          <Text style={{ fontSize: 11, fontWeight: '700', color: NGZ_THEME.forest }}>
+                            Active Capital: {formatLKR(activeVol, true)}
+                            {nextPay ? ` • Next Due: ${nextPay.due_date} (${formatLKR(nextPay.amount, true)})` : ' • No pending dues'}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+
+                    {homeLookupResults.proposals.map((p) => {
+                      const inv = investors.find((i) => i.id === p.investor_id);
+                      const pl = plans.find((x) => x.id === p.plan_id);
+                      const agrNo = resolveProposalAgreementNo(p, agreementMap);
+                      return (
+                        <TouchableOpacity
+                          key={p.id}
+                          onPress={() => {
+                            if (inv) openInvestorProfile(inv, 'plans');
+                            else setSelectedProposal(p);
+                          }}
+                          style={{
+                            backgroundColor: NGZ_THEME.limeSoft,
+                            borderRadius: 12,
+                            padding: 10,
+                            borderWidth: 1,
+                            borderColor: NGZ_THEME.border,
+                            gap: 2,
+                          }}
+                        >
+                          <View style={styles.rowBetween}>
+                            <Text style={{ fontWeight: '800', fontSize: 12, color: NGZ_THEME.forest }}>
+                              {agrNo} ({p.proposal_no})
+                            </Text>
+                            <Text style={{ fontWeight: '800', fontSize: 12, color: NGZ_THEME.ink }}>
+                              {formatLKR(p.principal_amount, true)}
+                            </Text>
+                          </View>
+                          <Text style={{ fontSize: 11, color: NGZ_THEME.muted }}>
+                            {inv?.full_name || 'Investor'} • {pl?.name || 'Custom Plan'} • {p.status.replace(/_/g, ' ').toUpperCase()}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+
+                    {homeLookupResults.payouts.slice(0, 3).map((pay) => {
+                      const inv = investors.find((i) => i.id === pay.investor_id);
+                      const prop = proposals.find((pr) => pr.id === pay.proposal_id);
+                      const agrNo = prop ? resolveProposalAgreementNo(prop, agreementMap) : '—';
+                      return (
+                        <View
+                          key={pay.id}
+                          style={{
+                            backgroundColor: '#FFFBEB',
+                            borderRadius: 12,
+                            padding: 10,
+                            borderWidth: 1,
+                            borderColor: '#FDE68A',
+                            flexDirection: 'row',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: 8,
+                          }}
+                        >
+                          <View style={{ flex: 1 }}>
+                            <Text style={{ fontWeight: '800', fontSize: 12, color: NGZ_THEME.ink }} numberOfLines={1}>
+                              Payout #{pay.installment_no}: {formatLKR(pay.amount)} ({pay.status.toUpperCase()})
+                            </Text>
+                            <Text style={{ fontSize: 10.5, color: NGZ_THEME.muted }} numberOfLines={1}>
+                              {inv?.full_name || 'Investor'} • {agrNo} • Due {pay.due_date}
+                            </Text>
+                          </View>
+                          {pay.status !== 'paid' && canPerform(permissions, 'payouts', 'mark_paid') && (
+                            <TouchableOpacity
+                              onPress={() => setActivePayTarget(pay)}
+                              style={{ backgroundColor: NGZ_THEME.forest, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 9 }}
+                            >
+                              <Text style={{ fontSize: 10.5, fontWeight: '800', color: NGZ_THEME.lime }}>Pay</Text>
+                            </TouchableOpacity>
+                          )}
+                        </View>
+                      );
+                    })}
+
+                    {homeLookupResults.investors.length === 0 &&
+                      homeLookupResults.proposals.length === 0 &&
+                      homeLookupResults.payouts.length === 0 && (
+                        <Text style={{ fontSize: 12, color: NGZ_THEME.muted, textAlign: 'center', paddingVertical: 6 }}>
+                          No investors, agreements, or payments matched "{homeLookupText}".
+                        </Text>
+                      )}
+                  </View>
+                )}
+              </View>
+
               {/* Step-by-Step Live Reminders Strip */}
               <View style={styles.reminderCard}>
                 <View style={styles.rowBetween}>
@@ -1044,9 +1239,11 @@ export default function App() {
                 <View style={isTabletSplit ? { flex: 1.08 } : undefined}>
                   <SriLankaNativeMap
                     zones={zones}
+                    regions={regions}
                     branches={branches}
                     proposals={proposals}
                     expenses={expenses}
+                    investors={investors}
                     compact={!layout.isTablet}
                   />
                 </View>
@@ -1070,7 +1267,13 @@ export default function App() {
 
                     <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
                       {canPerform(permissions, 'proposals', 'create') && (
-                        <TouchableOpacity onPress={() => setShowProposalWizard(true)} style={[styles.limePillBtn, { flex: 1 }]}>
+                        <TouchableOpacity
+                          onPress={() => {
+                            setProposalInitialInvestorId(null);
+                            setShowProposalWizard(true);
+                          }}
+                          style={[styles.limePillBtn, { flex: 1 }]}
+                        >
                           <Plus size={14} color={NGZ_THEME.forest} />
                           <Text style={styles.limePillText}>New Deal</Text>
                         </TouchableOpacity>
@@ -1165,7 +1368,13 @@ export default function App() {
                   ))}
                 </View>
                 {canPerform(permissions, 'proposals', 'create') && (
-                  <TouchableOpacity onPress={() => setShowProposalWizard(true)} style={styles.limePillBtn}>
+                  <TouchableOpacity
+                    onPress={() => {
+                      setProposalInitialInvestorId(null);
+                      setShowProposalWizard(true);
+                    }}
+                    style={styles.limePillBtn}
+                  >
                     <Plus size={14} color={NGZ_THEME.forest} />
                     <Text style={styles.limePillText}>New Deal</Text>
                   </TouchableOpacity>
@@ -1176,6 +1385,7 @@ export default function App() {
                 {filteredProposals.map((p) => {
                   const inv = investors.find((i) => i.id === p.investor_id);
                   const isApproved = p.status === 'approved';
+                  const agrNo = resolveProposalAgreementNo(p, agreementMap);
                   return (
                     <TouchableOpacity
                       key={p.id}
@@ -1183,7 +1393,10 @@ export default function App() {
                       style={[styles.gridCard, cardWidthStyle, { padding: layout.cardPad }]}
                     >
                       <View style={styles.rowBetween}>
-                        <Text style={styles.cardTitle}>{p.proposal_no}</Text>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.cardTitle}>{p.proposal_no}</Text>
+                          <Text style={{ fontSize: 10.5, fontWeight: '700', color: NGZ_THEME.forestMid }}>{agrNo}</Text>
+                        </View>
                         <View style={[styles.statusPill, { backgroundColor: isApproved ? NGZ_THEME.emeraldBg : NGZ_THEME.amberBg }]}>
                           <Text style={{ fontSize: 10, fontWeight: '800', color: isApproved ? NGZ_THEME.emeraldInk : NGZ_THEME.amberInk, textTransform: 'uppercase' }}>
                             {p.status.replace('_', ' ')}
@@ -1225,33 +1438,46 @@ export default function App() {
 
               <View style={styles.gridWrap}>
                 {filteredInvestors.map((inv) => {
-                  const invVol = proposals
-                    .filter((p) => p.investor_id === inv.id && p.status === 'approved')
+                  const invProps = proposals.filter((p) => p.investor_id === inv.id);
+                  const activePropsCount = invProps.filter((p) => p.status === 'approved').length;
+                  const invVol = invProps
+                    .filter((p) => p.status === 'approved')
                     .reduce((s, p) => s + Number(p.principal_amount || 0), 0);
                   const invPays = payouts.filter((pay) => pay.investor_id === inv.id);
                   const invPaid = invPays.filter((pay) => pay.status === 'paid').reduce((s, pay) => s + Number(pay.amount || 0), 0);
                   const invDue = invPays.filter((pay) => pay.status !== 'paid').reduce((s, pay) => s + Number(pay.amount || 0), 0);
-                  const docsCount = investorDocuments.filter((d) => d.investor_id === inv.id).length;
+                  const nextPay = invPays
+                    .filter((pay) => pay.status !== 'paid')
+                    .sort((a, b) => a.due_date.localeCompare(b.due_date))[0];
+                  const docsCount = investorDocuments.filter((d) => d.investor_id === inv.id && !d.file_name.startsWith('[PAYOUT_RECEIPT:')).length;
 
                   return (
                     <TouchableOpacity
                       key={inv.id}
-                      onPress={() => {
-                        setInvestor360Tab('bio');
-                        setInvestorLedgerScope('all');
-                        setSelectedInvestor360(inv);
-                      }}
+                      onPress={() => openInvestorProfile(inv, invProps.length > 0 ? 'plans' : 'bio')}
                       style={[styles.gridCard, cardWidthStyle, { padding: layout.cardPad, gap: 6 }]}
                     >
                       <View style={styles.rowBetween}>
-                        <Text style={styles.cardTitle}>{inv.full_name}</Text>
-                        <Text style={{ fontSize: 10.5, fontWeight: '800', color: NGZ_THEME.forest }}>{docsCount} Docs</Text>
+                        <Text style={[styles.cardTitle, { flex: 1 }]} numberOfLines={1}>{inv.full_name}</Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                          <View style={{ backgroundColor: NGZ_THEME.forest, paddingHorizontal: 7, paddingVertical: 2, borderRadius: 8 }}>
+                            <Text style={{ fontSize: 10, fontWeight: '800', color: NGZ_THEME.lime }}>
+                              {invProps.length} Plan{invProps.length === 1 ? '' : 's'}
+                              {activePropsCount > 0 ? ` (${activePropsCount})` : ''}
+                            </Text>
+                          </View>
+                          <Text style={{ fontSize: 10.5, fontWeight: '800', color: NGZ_THEME.forest }}>{docsCount} Docs</Text>
+                        </View>
                       </View>
                       <Text style={styles.cardSub}>
                         {inv.investor_code} • ID: {inv.nic_or_passport} • {inv.phone}
                       </Text>
                       <Text style={styles.cardSub} numberOfLines={1}>
-                        {inv.email ? `${inv.email} • ` : ''}{inv.residential_address}
+                        {nextPay
+                          ? `Next Due: ${nextPay.due_date} (${formatLKR(nextPay.amount)})`
+                          : inv.email
+                          ? `${inv.email} • ${inv.residential_address}`
+                          : inv.residential_address}
                       </Text>
                       <View style={{ flexDirection: 'row', gap: 6, marginTop: 2, paddingTop: 6, borderTopWidth: 1, borderTopColor: NGZ_THEME.border }}>
                         <View style={{ flex: 1 }}>
@@ -1283,12 +1509,10 @@ export default function App() {
                 if (!q) return true;
                 const inv = investors.find((i) => i.id === p.investor_id);
                 const prop = proposals.find((pr) => pr.id === p.proposal_id);
-                return (
-                  inv?.full_name.toLowerCase().includes(q) ||
-                  inv?.nic_or_passport.toLowerCase().includes(q) ||
-                  prop?.proposal_no.toLowerCase().includes(q) ||
-                  p.due_date.includes(q)
-                );
+                if (p.due_date.includes(q)) return true;
+                if (prop && matchesProposalQuery(prop, q, { investor: inv, agreementMap })) return true;
+                if (inv && matchesInvestorQuery(inv, q)) return true;
+                return false;
               })
               .sort((a, b) => a.due_date.localeCompare(b.due_date) || a.installment_no - b.installment_no);
 
@@ -2128,7 +2352,7 @@ export default function App() {
               const invProps = proposals.filter((p) => p.investor_id === selectedInvestor360.id);
               const invPays = payouts
                 .filter((pay) => pay.investor_id === selectedInvestor360.id)
-                .sort((a, b) => a.due_date.localeCompare(b.due_date));
+                .sort((a, b) => a.due_date.localeCompare(b.due_date) || a.installment_no - b.installment_no);
               const activePrincipal = invProps
                 .filter((p) => p.status === 'approved')
                 .reduce((s, p) => s + Number(p.principal_amount || 0), 0);
@@ -2140,12 +2364,17 @@ export default function App() {
                 .reduce((s, p) => s + Number(p.amount || 0), 0);
               const allDocs = investorDocuments.filter((d) => d.investor_id === selectedInvestor360.id);
               const kycDocs = allDocs.filter((d) => !d.file_name.startsWith('[PAYOUT_RECEIPT:'));
+              const ledgerByPlan =
+                ledgerProposalFilter === 'all'
+                  ? invPays
+                  : invPays.filter((p) => p.proposal_id === ledgerProposalFilter);
               const scopedPays =
                 investorLedgerScope === 'paid'
-                  ? invPays.filter((p) => p.status === 'paid')
+                  ? ledgerByPlan.filter((p) => p.status === 'paid')
                   : investorLedgerScope === 'due'
-                  ? invPays.filter((p) => p.status !== 'paid')
-                  : invPays;
+                  ? ledgerByPlan.filter((p) => p.status !== 'paid')
+                  : ledgerByPlan;
+              const nextOverallDue = invPays.find((p) => p.status !== 'paid');
 
               return (
                 <>
@@ -2153,7 +2382,7 @@ export default function App() {
                     <View style={{ flex: 1 }}>
                       <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 15.5 }}>{selectedInvestor360.full_name}</Text>
                       <Text style={{ color: NGZ_THEME.lime, fontSize: 11, fontWeight: '700' }}>
-                        {selectedInvestor360.investor_code} • ID: {selectedInvestor360.nic_or_passport}
+                        {selectedInvestor360.investor_code} • ID: {selectedInvestor360.nic_or_passport} • {invProps.length} Plan(s)
                       </Text>
                     </View>
                     <TouchableOpacity onPress={() => setSelectedInvestor360(null)}>
@@ -2200,6 +2429,19 @@ export default function App() {
                     </View>
 
                     <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+                      {canPerform(permissions, 'proposals', 'create') && (
+                        <TouchableOpacity
+                          onPress={() => {
+                            const invId = selectedInvestor360.id;
+                            setSelectedInvestor360(null);
+                            setProposalInitialInvestorId(invId);
+                            setShowProposalWizard(true);
+                          }}
+                          style={{ backgroundColor: NGZ_THEME.lime, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 10 }}
+                        >
+                          <Text style={{ fontSize: 10.5, fontWeight: '800', color: NGZ_THEME.forest }}>+ Add Investment Plan</Text>
+                        </TouchableOpacity>
+                      )}
                       {(
                         [
                           { id: 'all' as const, label: 'Share Full Statement' },
@@ -2240,26 +2482,126 @@ export default function App() {
                     )}
 
                     {investor360Tab === 'plans' && (
-                      <View style={{ gap: 8 }}>
-                        {invProps.map((p) => {
+                      <View style={{ gap: 10 }}>
+                        {invProps.length > 0 && (
+                          <View style={{ backgroundColor: NGZ_THEME.limeSoft, borderRadius: 12, padding: 10, borderWidth: 1, borderColor: NGZ_THEME.border }}>
+                            <Text style={{ fontSize: 11, fontWeight: '800', color: NGZ_THEME.forest }}>
+                              {invProps.length} Investment Plan{invProps.length === 1 ? '' : 's'} • Active Capital {formatLKR(activePrincipal)}
+                            </Text>
+                            <Text style={{ fontSize: 11, color: NGZ_THEME.muted, marginTop: 2 }}>
+                              {nextOverallDue
+                                ? `Next Upcoming Payout: ${nextOverallDue.due_date} (${formatLKR(nextOverallDue.amount)})`
+                                : 'All scheduled payouts across plans are settled.'}
+                            </Text>
+                          </View>
+                        )}
+                        {invProps.map((p, idx) => {
                           const pl = plans.find((x) => x.id === p.plan_id);
+                          const agrNo = resolveProposalAgreementNo(p, agreementMap);
                           const pPays = invPays.filter((pay) => pay.proposal_id === p.id);
                           const pPaidAmt = pPays.filter((x) => x.status === 'paid').reduce((s, x) => s + Number(x.amount || 0), 0);
                           const pDueAmt = pPays.filter((x) => x.status !== 'paid').reduce((s, x) => s + Number(x.amount || 0), 0);
                           const pPaidCnt = pPays.filter((x) => x.status === 'paid').length;
                           const pct = pPays.length > 0 ? Math.round((pPaidCnt / pPays.length) * 100) : 0;
+                          const pNextDue = pPays.find((x) => x.status !== 'paid');
+                          const isExpanded = Boolean(expandedInvestorPlanIds[p.id]);
                           return (
-                            <View key={p.id} style={styles.detailBox}>
+                            <View key={p.id} style={[styles.detailBox, { gap: 5 }]}>
                               <View style={styles.rowBetween}>
-                                <Text style={{ fontWeight: '800', color: NGZ_THEME.forest, fontSize: 12.5 }}>{p.proposal_no}</Text>
-                                <Text style={{ fontSize: 10.5, fontWeight: '800', color: NGZ_THEME.muted, textTransform: 'uppercase' }}>{p.status.replace(/_/g, ' ')}</Text>
+                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1, flexWrap: 'wrap' }}>
+                                  <View style={{ backgroundColor: NGZ_THEME.forest, paddingHorizontal: 7, paddingVertical: 2, borderRadius: 7 }}>
+                                    <Text style={{ fontSize: 10, fontWeight: '800', color: NGZ_THEME.lime }}>
+                                      Plan {idx + 1} of {invProps.length}
+                                    </Text>
+                                  </View>
+                                  <Text style={{ fontWeight: '800', color: NGZ_THEME.forest, fontSize: 12.5 }}>{agrNo}</Text>
+                                </View>
+                                <Text style={{ fontSize: 10, fontWeight: '800', color: NGZ_THEME.muted, textTransform: 'uppercase' }}>{p.status.replace(/_/g, ' ')}</Text>
                               </View>
-                              <Text style={{ fontWeight: '800', color: NGZ_THEME.ink, fontSize: 13 }}>{pl?.name || 'Custom Mutually Agreed Plan'}</Text>
+                              <Text style={{ fontWeight: '800', color: NGZ_THEME.ink, fontSize: 13.5 }}>{pl?.name || 'Custom Mutually Agreed Plan'}</Text>
                               <Text style={styles.cardSub}>
-                                Principal: {formatLKR(p.principal_amount)} • {p.annual_interest_rate}% p.a. ({p.tenure_months}M {p.payout_frequency})
+                                {p.proposal_no} • Principal: {formatLKR(p.principal_amount)} • {p.annual_interest_rate}% p.a. ({p.tenure_months}M {p.payout_frequency})
                               </Text>
                               <Text style={styles.cardSub}>Term: {p.start_date} → {p.maturity_date}</Text>
-                              <Text style={styles.cardSub}>Paid: {formatLKR(pPaidAmt)} • Left Due: {formatLKR(pDueAmt)} ({pPaidCnt}/{pPays.length} • {pct}%)</Text>
+                              <View style={{ height: 6, borderRadius: 99, backgroundColor: NGZ_THEME.creamAlt, overflow: 'hidden', marginVertical: 2 }}>
+                                <View style={{ width: `${pct}%`, height: '100%', backgroundColor: NGZ_THEME.forest }} />
+                              </View>
+                              <Text style={styles.cardSub}>
+                                Paid: {formatLKR(pPaidAmt)} • Left Due: {formatLKR(pDueAmt)} ({pPaidCnt}/{pPays.length} • {pct}%)
+                              </Text>
+                              {pNextDue && (
+                                <Text style={{ fontSize: 11, fontWeight: '800', color: NGZ_THEME.amberInk }}>
+                                  Next Due: #{pNextDue.installment_no} on {pNextDue.due_date} ({formatLKR(pNextDue.amount)})
+                                </Text>
+                              )}
+                              <View style={{ flexDirection: 'row', gap: 6, marginTop: 4, flexWrap: 'wrap' }}>
+                                <TouchableOpacity
+                                  onPress={() =>
+                                    setExpandedInvestorPlanIds((prev) => ({ ...prev, [p.id]: !prev[p.id] }))
+                                  }
+                                  style={{ backgroundColor: NGZ_THEME.creamAlt, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 9 }}
+                                >
+                                  <Text style={{ fontSize: 10.5, fontWeight: '800', color: NGZ_THEME.forest }}>
+                                    {isExpanded ? 'Hide Schedule ▲' : `Schedule & Payments (${pPays.length}) ▼`}
+                                  </Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity
+                                  onPress={() => {
+                                    setSelectedInvestor360(null);
+                                    setSelectedProposal(p);
+                                  }}
+                                  style={{ backgroundColor: NGZ_THEME.forest, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 9 }}
+                                >
+                                  <Text style={{ fontSize: 10.5, fontWeight: '800', color: NGZ_THEME.lime }}>Open Deal</Text>
+                                </TouchableOpacity>
+                              </View>
+                              {isExpanded && (
+                                <View style={{ marginTop: 6, paddingTop: 6, borderTopWidth: 1, borderTopColor: NGZ_THEME.border, gap: 5 }}>
+                                  {pPays.slice(0, 36).map((pay) => (
+                                    <View
+                                      key={pay.id}
+                                      style={{
+                                        flexDirection: 'row',
+                                        justifyContent: 'space-between',
+                                        alignItems: 'center',
+                                        backgroundColor: '#FFFFFF',
+                                        borderRadius: 9,
+                                        padding: 8,
+                                        borderWidth: 1,
+                                        borderColor: NGZ_THEME.borderSoft,
+                                      }}
+                                    >
+                                      <View style={{ flex: 1 }}>
+                                        <Text style={{ fontSize: 11.5, fontWeight: '800', color: NGZ_THEME.ink }}>
+                                          #{pay.installment_no} • {pay.due_date}
+                                        </Text>
+                                        <Text style={{ fontSize: 10, color: NGZ_THEME.muted }}>
+                                          {pay.payout_type.replace(/_/g, ' ')} • {pay.status.toUpperCase()}
+                                        </Text>
+                                      </View>
+                                      <Text style={{ fontSize: 11.5, fontWeight: '900', color: pay.status === 'paid' ? NGZ_THEME.emeraldInk : NGZ_THEME.amberInk, marginRight: 8 }}>
+                                        {formatLKR(pay.amount)}
+                                      </Text>
+                                      {pay.status !== 'paid' && canPerform(permissions, 'payouts', 'mark_paid') && (
+                                        <TouchableOpacity
+                                          onPress={() => {
+                                            setSelectedInvestor360(null);
+                                            setActivePayTarget(pay);
+                                          }}
+                                          style={{ backgroundColor: NGZ_THEME.lime, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 }}
+                                        >
+                                          <Text style={{ fontSize: 10, fontWeight: '800', color: NGZ_THEME.forest }}>Pay</Text>
+                                        </TouchableOpacity>
+                                      )}
+                                    </View>
+                                  ))}
+                                  {pPays.length === 0 && (
+                                    <Text style={{ fontSize: 11, color: NGZ_THEME.muted }}>
+                                      Schedule is generated once approved.
+                                    </Text>
+                                  )}
+                                </View>
+                              )}
                             </View>
                           );
                         })}
@@ -2269,6 +2611,29 @@ export default function App() {
 
                     {investor360Tab === 'ledger' && (
                       <View style={{ gap: 8 }}>
+                        {invProps.length > 1 && (
+                          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+                            <TouchableOpacity
+                              onPress={() => setLedgerProposalFilter('all')}
+                              style={[styles.filterChip, ledgerProposalFilter === 'all' && styles.filterChipActive]}
+                            >
+                              <Text style={[styles.filterChipText, ledgerProposalFilter === 'all' && { color: NGZ_THEME.lime }]}>
+                                All Plans ({invProps.length})
+                              </Text>
+                            </TouchableOpacity>
+                            {invProps.map((pr, idx) => (
+                              <TouchableOpacity
+                                key={pr.id}
+                                onPress={() => setLedgerProposalFilter(pr.id)}
+                                style={[styles.filterChip, ledgerProposalFilter === pr.id && styles.filterChipActive]}
+                              >
+                                <Text style={[styles.filterChipText, ledgerProposalFilter === pr.id && { color: NGZ_THEME.lime }]}>
+                                  Plan {idx + 1}: {resolveProposalAgreementNo(pr, agreementMap)}
+                                </Text>
+                              </TouchableOpacity>
+                            ))}
+                          </ScrollView>
+                        )}
                         <View style={{ flexDirection: 'row', gap: 6 }}>
                           {(['all', 'paid', 'due'] as const).map((sc) => (
                             <TouchableOpacity
@@ -2282,8 +2647,9 @@ export default function App() {
                             </TouchableOpacity>
                           ))}
                         </View>
-                        {scopedPays.slice(0, 60).map((pay) => {
+                        {scopedPays.slice(0, 80).map((pay) => {
                           const slip = allDocs.find((d) => d.file_name.startsWith(`[PAYOUT_RECEIPT:${pay.id}]`));
+                          const parentProp = invProps.find((p) => p.id === pay.proposal_id);
                           return (
                             <View key={pay.id} style={styles.detailBox}>
                               <View style={styles.rowBetween}>
@@ -2296,6 +2662,7 @@ export default function App() {
                               </View>
                               <View style={[styles.rowBetween, { marginTop: 2 }]}>
                                 <Text style={styles.cardSub}>
+                                  {parentProp ? `${resolveProposalAgreementNo(parentProp, agreementMap)} • ` : ''}
                                   {pay.status.toUpperCase()}{pay.paid_at ? ` • ${pay.paid_at.slice(0, 10)}` : ''}{pay.bank_reference ? ` • ${pay.bank_reference}` : ''}
                                 </Text>
                                 {slip && (
@@ -2366,10 +2733,16 @@ export default function App() {
       {/* STEP-BY-STEP WIZARD MODALS */}
       <ProposalWizardModal
         visible={showProposalWizard}
-        onClose={() => setShowProposalWizard(false)}
+        onClose={() => {
+          setShowProposalWizard(false);
+          setProposalInitialInvestorId(null);
+        }}
         currentUser={currentUser}
         investors={investors}
         plans={plans}
+        proposals={proposals}
+        agreementMap={agreementMap}
+        initialInvestorId={proposalInitialInvestorId}
         sessionToken={sessionToken}
         maxWidth={layout.modalMaxWidth}
         onSubmitted={() => loadLiveCloud(currentUser.id)}
@@ -2382,6 +2755,8 @@ export default function App() {
         branchId={currentUser.branch_id}
         sessionToken={sessionToken}
         maxWidth={layout.modalMaxWidth}
+        investors={investors}
+        onSelectExistingInvestor={(existing) => openInvestorProfile(existing, 'plans')}
         onCreated={() => loadLiveCloud(currentUser.id)}
       />
 

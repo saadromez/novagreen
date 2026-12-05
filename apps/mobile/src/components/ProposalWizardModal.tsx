@@ -1,14 +1,17 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Alert, Modal, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { Camera, CheckCircle2, X } from 'lucide-react-native';
+import { AlertTriangle, Camera, CheckCircle2, Search, X } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
 import {
   calculateProposalPreview,
+  findDuplicateInvestor,
   formatLKR,
+  matchesInvestorQuery,
   type DocType,
   type InvestmentPlan,
   type Investor,
   type PayoutFrequency,
+  type Proposal,
   type UserProfile,
 } from '@novagreen/shared';
 import { API_BASE_URL, supabaseMobile } from '../supabase';
@@ -21,6 +24,9 @@ interface ProposalWizardModalProps {
   currentUser: UserProfile;
   investors: Investor[];
   plans: InvestmentPlan[];
+  proposals?: Proposal[];
+  agreementMap?: Record<string, string>;
+  initialInvestorId?: string | null;
   sessionToken: string | null;
   maxWidth: number;
   onSubmitted: () => Promise<void>;
@@ -32,6 +38,9 @@ export function ProposalWizardModal({
   currentUser,
   investors,
   plans,
+  proposals = [],
+  agreementMap = {},
+  initialInvestorId = null,
   sessionToken,
   maxWidth,
   onSubmitted,
@@ -39,9 +48,10 @@ export function ProposalWizardModal({
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [busy, setBusy] = useState(false);
 
-  // Step 1: Investor selection / inline creation
-  const [investorMode, setInvestorMode] = useState<'existing' | 'new'>('new');
-  const [selectedInvestorId, setSelectedInvestorId] = useState<string>(investors[0]?.id || '');
+  // Step 1: Investor search / selection / inline creation
+  const [investorMode, setInvestorMode] = useState<'existing' | 'new'>(investors.length > 0 ? 'existing' : 'new');
+  const [investorSearch, setInvestorSearch] = useState('');
+  const [selectedInvestorId, setSelectedInvestorId] = useState<string>(initialInvestorId || investors[0]?.id || '');
   const [newInvName, setNewInvName] = useState('');
   const [newInvNic, setNewInvNic] = useState('');
   const [newInvPhone, setNewInvPhone] = useState('');
@@ -56,6 +66,35 @@ export function ProposalWizardModal({
 
   // Step 3: KYC Upload & Submit
   const [kycUri, setKycUri] = useState<{ uri: string; docType: DocType; name: string } | null>(null);
+
+  useEffect(() => {
+    if (visible) {
+      if (initialInvestorId) {
+        setInvestorMode('existing');
+        setSelectedInvestorId(initialInvestorId);
+      } else if (!selectedInvestorId && investors.length > 0) {
+        setSelectedInvestorId(investors[0].id);
+      }
+      if (!selectedPlanId && plans.length > 0) {
+        setSelectedPlanId(plans[0].id);
+        setRate(String(plans[0].annual_interest_rate));
+        setTenure(String(plans[0].default_tenure_months));
+      }
+    }
+  }, [visible, initialInvestorId, investors, plans, selectedInvestorId, selectedPlanId]);
+
+  const filteredExistingInvestors = useMemo(() => {
+    const q = investorSearch.trim();
+    if (!q) return investors.slice(0, 60);
+    return investors
+      .filter((inv) => matchesInvestorQuery(inv, q, { proposals, agreementMap }))
+      .slice(0, 60);
+  }, [investors, investorSearch, proposals, agreementMap]);
+
+  const duplicateMatch = useMemo(
+    () => findDuplicateInvestor(investors, { fullName: newInvName, nicOrPassport: newInvNic }),
+    [investors, newInvName, newInvNic]
+  );
 
   const preview = useMemo(() => {
     const pl = plans.find((p) => p.id === selectedPlanId);
@@ -73,6 +112,7 @@ export function ProposalWizardModal({
 
   const resetAndClose = () => {
     setStep(1);
+    setInvestorSearch('');
     setNewInvName('');
     setNewInvNic('');
     setNewInvPhone('');
@@ -113,6 +153,20 @@ export function ProposalWizardModal({
         if (!newInvName.trim() || !newInvNic.trim() || !newInvPhone.trim()) {
           throw new Error('Investor Name, NIC/Passport, and Phone are required.');
         }
+        if (duplicateMatch) {
+          throw new Error(duplicateMatch.message);
+        }
+        const { data: existingRows } = await supabaseMobile
+          .from('investors')
+          .select('id, investor_code, full_name, nic_or_passport, phone, residential_address');
+        const liveDup = findDuplicateInvestor((existingRows as Investor[]) || investors, {
+          fullName: newInvName,
+          nicOrPassport: newInvNic,
+        });
+        if (liveDup) {
+          throw new Error(liveDup.message);
+        }
+
         const invCode = `INV-${Date.now().toString().slice(-5)}`;
         const { data: invRow, error: invErr } = await supabaseMobile
           .from('investors')
@@ -279,7 +333,7 @@ export function ProposalWizardModal({
             {step === 1 && (
               <>
                 <View style={{ flexDirection: 'row', gap: 8 }}>
-                  {(['new', 'existing'] as const).map((m) => (
+                  {(['existing', 'new'] as const).map((m) => (
                     <TouchableOpacity
                       key={m}
                       onPress={() => setInvestorMode(m)}
@@ -292,40 +346,120 @@ export function ProposalWizardModal({
                       }}
                     >
                       <Text style={{ fontSize: 12, fontWeight: '800', color: investorMode === m ? NGZ_THEME.lime : NGZ_THEME.muted }}>
-                        {m === 'new' ? 'New Investor' : `Existing (${investors.length})`}
+                        {m === 'new' ? '+ New Investor' : `Search Existing (${investors.length})`}
                       </Text>
                     </TouchableOpacity>
                   ))}
                 </View>
 
                 {investorMode === 'existing' ? (
-                  <ScrollView style={{ maxHeight: 220 }} nestedScrollEnabled>
-                    <View style={{ gap: 6 }}>
-                      {investors.slice(0, 30).map((inv) => {
-                        const sel = selectedInvestorId === inv.id;
-                        return (
-                          <TouchableOpacity
-                            key={inv.id}
-                            onPress={() => setSelectedInvestorId(inv.id)}
-                            style={{
-                              padding: 11,
-                              borderRadius: 12,
-                              borderWidth: 1,
-                              borderColor: sel ? NGZ_THEME.forest : NGZ_THEME.border,
-                              backgroundColor: sel ? NGZ_THEME.limeSoft : NGZ_THEME.cream,
-                            }}
-                          >
-                            <Text style={{ fontWeight: '800', fontSize: 13, color: NGZ_THEME.ink }}>{inv.full_name}</Text>
-                            <Text style={{ fontSize: 11, color: NGZ_THEME.muted }}>{inv.nic_or_passport} • {inv.phone}</Text>
-                          </TouchableOpacity>
-                        );
-                      })}
+                  <View style={{ gap: 8 }}>
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 8,
+                        backgroundColor: NGZ_THEME.cream,
+                        borderWidth: 1,
+                        borderColor: NGZ_THEME.border,
+                        borderRadius: 14,
+                        paddingHorizontal: 12,
+                        paddingVertical: 8,
+                      }}
+                    >
+                      <Search size={15} color={NGZ_THEME.muted} />
+                      <TextInput
+                        placeholder="Search by Name, NIC, Phone, Code or Agreement..."
+                        placeholderTextColor={NGZ_THEME.subtle}
+                        value={investorSearch}
+                        onChangeText={setInvestorSearch}
+                        style={{ flex: 1, fontSize: 13, color: NGZ_THEME.ink, paddingVertical: 2 }}
+                      />
+                      {investorSearch.length > 0 && (
+                        <TouchableOpacity onPress={() => setInvestorSearch('')}>
+                          <X size={15} color={NGZ_THEME.muted} />
+                        </TouchableOpacity>
+                      )}
                     </View>
-                  </ScrollView>
+
+                    <ScrollView style={{ maxHeight: 225 }} nestedScrollEnabled>
+                      <View style={{ gap: 6 }}>
+                        {filteredExistingInvestors.map((inv) => {
+                          const sel = selectedInvestorId === inv.id;
+                          const invPlanCount = proposals.filter((p) => p.investor_id === inv.id).length;
+                          return (
+                            <TouchableOpacity
+                              key={inv.id}
+                              onPress={() => setSelectedInvestorId(inv.id)}
+                              style={{
+                                padding: 11,
+                                borderRadius: 12,
+                                borderWidth: sel ? 1.5 : 1,
+                                borderColor: sel ? NGZ_THEME.forest : NGZ_THEME.border,
+                                backgroundColor: sel ? NGZ_THEME.limeSoft : NGZ_THEME.cream,
+                              }}
+                            >
+                              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                                <Text style={{ fontWeight: '800', fontSize: 13, color: NGZ_THEME.ink, flex: 1 }} numberOfLines={1}>
+                                  {inv.full_name}
+                                </Text>
+                                <Text style={{ fontSize: 10, fontWeight: '800', color: NGZ_THEME.forest, backgroundColor: NGZ_THEME.creamAlt, paddingHorizontal: 7, paddingVertical: 2, borderRadius: 8 }}>
+                                  {invPlanCount} Plan{invPlanCount === 1 ? '' : 's'}
+                                </Text>
+                              </View>
+                              <Text style={{ fontSize: 11, color: NGZ_THEME.muted, marginTop: 2 }}>
+                                {inv.investor_code} • NIC: {inv.nic_or_passport} • {inv.phone}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                        {filteredExistingInvestors.length === 0 && (
+                          <View style={{ padding: 14, alignItems: 'center', gap: 6 }}>
+                            <Text style={{ fontSize: 12, color: NGZ_THEME.muted }}>
+                              No matching investor found for "{investorSearch}".
+                            </Text>
+                            <TouchableOpacity
+                              onPress={() => setInvestorMode('new')}
+                              style={{ backgroundColor: NGZ_THEME.forest, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 10 }}
+                            >
+                              <Text style={{ fontSize: 11.5, fontWeight: '800', color: NGZ_THEME.lime }}>
+                                + Register New Investor
+                              </Text>
+                            </TouchableOpacity>
+                          </View>
+                        )}
+                      </View>
+                    </ScrollView>
+                  </View>
                 ) : (
                   <>
                     <TextInput placeholder="Investor Full Name *" placeholderTextColor={NGZ_THEME.subtle} value={newInvName} onChangeText={setNewInvName} style={inpStyle} />
                     <TextInput placeholder="NIC / Passport No *" placeholderTextColor={NGZ_THEME.subtle} value={newInvNic} onChangeText={setNewInvNic} style={inpStyle} />
+                    {duplicateMatch && (
+                      <View style={{ backgroundColor: NGZ_THEME.roseBg, borderWidth: 1, borderColor: '#FCA5A5', borderRadius: 14, padding: 12, gap: 6 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                          <AlertTriangle size={15} color={NGZ_THEME.roseInk} />
+                          <Text style={{ fontSize: 12, fontWeight: '800', color: NGZ_THEME.roseInk, flex: 1 }}>
+                            Existing Investor Found — Duplicate Blocked
+                          </Text>
+                        </View>
+                        <Text style={{ fontSize: 11.5, color: NGZ_THEME.roseInk, lineHeight: 16 }}>
+                          {duplicateMatch.message}
+                        </Text>
+                        <TouchableOpacity
+                          onPress={() => {
+                            setInvestorMode('existing');
+                            setSelectedInvestorId(duplicateMatch.investor.id);
+                            setInvestorSearch(duplicateMatch.investor.nic_or_passport);
+                          }}
+                          style={{ backgroundColor: NGZ_THEME.forest, paddingVertical: 8, paddingHorizontal: 12, borderRadius: 10, alignSelf: 'flex-start' }}
+                        >
+                          <Text style={{ fontSize: 11.5, fontWeight: '800', color: NGZ_THEME.lime }}>
+                            Select Existing: {duplicateMatch.investor.full_name} →
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+                    )}
                     <TextInput placeholder="Mobile Phone *" placeholderTextColor={NGZ_THEME.subtle} keyboardType="phone-pad" value={newInvPhone} onChangeText={setNewInvPhone} style={inpStyle} />
                     <TextInput placeholder="Residential Address *" placeholderTextColor={NGZ_THEME.subtle} value={newInvAddress} onChangeText={setNewInvAddress} style={inpStyle} />
                   </>
@@ -444,9 +578,15 @@ export function ProposalWizardModal({
               {step < 3 ? (
                 <TouchableOpacity
                   onPress={() => {
-                    if (step === 1 && investorMode === 'new' && (!newInvName.trim() || !newInvNic.trim() || !newInvPhone.trim())) {
-                      Alert.alert('Missing Investor Info', 'Enter Name, NIC, and Phone or select an existing investor.');
-                      return;
+                    if (step === 1 && investorMode === 'new') {
+                      if (!newInvName.trim() || !newInvNic.trim() || !newInvPhone.trim()) {
+                        Alert.alert('Missing Investor Info', 'Enter Name, NIC, and Phone or select an existing investor.');
+                        return;
+                      }
+                      if (duplicateMatch) {
+                        Alert.alert('Duplicate Investor Blocked', duplicateMatch.message);
+                        return;
+                      }
                     }
                     if (step === 1 && investorMode === 'existing' && !selectedInvestorId) {
                       Alert.alert('Select Investor', 'Choose an investor from the list.');

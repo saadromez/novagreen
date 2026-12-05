@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Alert, Modal, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { Camera, CheckCircle2, Trash2, X } from 'lucide-react-native';
+import { AlertTriangle, Camera, CheckCircle2, Trash2, X } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
-import type { DocType } from '@novagreen/shared';
+import { findDuplicateInvestor, type DocType, type Investor } from '@novagreen/shared';
 import { API_BASE_URL, supabaseMobile } from '../supabase';
 import { uploadMobileVaultFile } from '../vaultStorage';
 import { NGZ_THEME } from '../theme';
@@ -14,6 +14,8 @@ interface InvestorWizardModalProps {
   branchId: string | null | undefined;
   sessionToken: string | null;
   maxWidth: number;
+  investors?: Investor[];
+  onSelectExistingInvestor?: (investor: Investor) => void;
   onCreated: () => Promise<void>;
 }
 
@@ -33,6 +35,8 @@ export function InvestorWizardModal({
   branchId,
   sessionToken,
   maxWidth,
+  investors = [],
+  onSelectExistingInvestor,
   onCreated,
 }: InvestorWizardModalProps) {
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -57,6 +61,11 @@ export function InvestorWizardModal({
   const [kycFiles, setKycFiles] = useState<
     Array<{ uri: string; name: string; label: string; docType: DocType; prefix?: string }>
   >([]);
+
+  const duplicateMatch = useMemo(
+    () => findDuplicateInvestor(investors, { fullName, nicOrPassport: nic }),
+    [investors, fullName, nic]
+  );
 
   const resetAndClose = () => {
     setStep(1);
@@ -106,8 +115,23 @@ export function InvestorWizardModal({
       Alert.alert('Required Details', 'Full Name, NIC/Passport, Phone, and Address are required.');
       return;
     }
+    if (duplicateMatch) {
+      Alert.alert('Duplicate Investor Blocked', duplicateMatch.message);
+      return;
+    }
     setBusy(true);
     try {
+      const { data: existingRows } = await supabaseMobile
+        .from('investors')
+        .select('id, investor_code, full_name, nic_or_passport, phone, residential_address');
+      const liveDup = findDuplicateInvestor((existingRows as Investor[]) || investors, {
+        fullName,
+        nicOrPassport: nic,
+      });
+      if (liveDup) {
+        throw new Error(liveDup.message);
+      }
+
       const code = `INV-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
       const { data: created, error } = await supabaseMobile
         .from('investors')
@@ -236,6 +260,33 @@ export function InvestorWizardModal({
               <>
                 <TextInput placeholder="Full Legal Name *" placeholderTextColor={NGZ_THEME.subtle} value={fullName} onChangeText={setFullName} style={inputStyle} />
                 <TextInput placeholder="NIC / Passport No *" placeholderTextColor={NGZ_THEME.subtle} value={nic} onChangeText={setNic} style={inputStyle} />
+                {duplicateMatch && (
+                  <View style={{ backgroundColor: NGZ_THEME.roseBg, borderWidth: 1, borderColor: '#FCA5A5', borderRadius: 14, padding: 12, gap: 6 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <AlertTriangle size={15} color={NGZ_THEME.roseInk} />
+                      <Text style={{ fontSize: 12, fontWeight: '800', color: NGZ_THEME.roseInk, flex: 1 }}>
+                        Existing Investor Found — Duplicate Blocked
+                      </Text>
+                    </View>
+                    <Text style={{ fontSize: 11.5, color: NGZ_THEME.roseInk, lineHeight: 16 }}>
+                      {duplicateMatch.message}
+                    </Text>
+                    {onSelectExistingInvestor && (
+                      <TouchableOpacity
+                        onPress={() => {
+                          const target = duplicateMatch.investor;
+                          resetAndClose();
+                          onSelectExistingInvestor(target);
+                        }}
+                        style={{ backgroundColor: NGZ_THEME.forest, paddingVertical: 8, paddingHorizontal: 12, borderRadius: 10, alignSelf: 'flex-start' }}
+                      >
+                        <Text style={{ fontSize: 11.5, fontWeight: '800', color: NGZ_THEME.lime }}>
+                          Open Existing Profile ({duplicateMatch.investor.full_name}) →
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                )}
                 <TextInput placeholder="Mobile Phone * (e.g. 0771234567)" placeholderTextColor={NGZ_THEME.subtle} keyboardType="phone-pad" value={phone} onChangeText={setPhone} style={inputStyle} />
                 <TextInput placeholder="Email Address (Optional)" placeholderTextColor={NGZ_THEME.subtle} keyboardType="email-address" value={email} onChangeText={setEmail} style={inputStyle} />
                 <TextInput placeholder="Residential Address *" placeholderTextColor={NGZ_THEME.subtle} value={address} onChangeText={setAddress} multiline style={[inputStyle, { minHeight: 68 }]} />
@@ -341,6 +392,10 @@ export function InvestorWizardModal({
                   onPress={() => {
                     if (step === 1 && (!fullName.trim() || !nic.trim() || !phone.trim() || !address.trim())) {
                       Alert.alert('Missing Fields', 'Please complete Name, NIC, Phone, and Address first.');
+                      return;
+                    }
+                    if (step === 1 && duplicateMatch) {
+                      Alert.alert('Duplicate Investor Blocked', duplicateMatch.message);
                       return;
                     }
                     setStep((s) => (s + 1) as 2 | 3);

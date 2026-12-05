@@ -17,7 +17,15 @@ import {
   Users,
   ListFilter,
 } from 'lucide-react';
-import { canPerform, formatLKR, numberToWordsLKR, ROLE_LABELS, type InvestorPayout } from '@novagreen/shared';
+import {
+  canPerform,
+  formatLKR,
+  matchesInvestorQuery,
+  matchesProposalQuery,
+  numberToWordsLKR,
+  ROLE_LABELS,
+  type InvestorPayout,
+} from '@novagreen/shared';
 import { useApp } from '@/components/AppProvider';
 import { getSupabaseBrowser } from '@/lib/supabase';
 import { loadAgreementNumberState } from '@/lib/agreementNumbering';
@@ -116,15 +124,13 @@ export function PayoutsCommissionsView({ searchQuery }: { searchQuery: string })
         const inv = investors.find((i) => i.id === pay.investor_id);
         const prop = proposals.find((p) => p.id === pay.proposal_id);
         const q = searchQuery.toLowerCase();
-        return (
-          inv?.full_name.toLowerCase().includes(q) ||
-          inv?.nic_or_passport?.toLowerCase().includes(q) ||
-          prop?.proposal_no.toLowerCase().includes(q) ||
-          pay.due_date.includes(q)
-        );
+        if (pay.due_date.includes(q) || (pay.bank_reference || '').toLowerCase().includes(q)) return true;
+        if (prop && matchesProposalQuery(prop, searchQuery, { investor: inv, agreementMap })) return true;
+        if (inv && matchesInvestorQuery(inv, searchQuery)) return true;
+        return false;
       })
       .sort((a, b) => a.due_date.localeCompare(b.due_date) || a.installment_no - b.installment_no);
-  }, [payouts, investors, proposals, searchQuery]);
+  }, [payouts, investors, proposals, searchQuery, agreementMap]);
 
   const payoutKpis = useMemo(() => {
     const curYm = todayStr.slice(0, 7);

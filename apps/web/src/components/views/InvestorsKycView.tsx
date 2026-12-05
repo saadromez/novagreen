@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   UserPlus,
   Eye,
@@ -19,10 +19,23 @@ import {
   CheckCircle2,
   Clock,
   Mail,
+  AlertTriangle,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
-import { canPerform, formatLKR, numberToWordsLKR, type DocType, type Investor } from '@novagreen/shared';
+import {
+  canPerform,
+  findDuplicateInvestor,
+  formatLKR,
+  matchesInvestorQuery,
+  numberToWordsLKR,
+  resolveProposalAgreementNo,
+  type DocType,
+  type Investor,
+} from '@novagreen/shared';
 import { useApp } from '@/components/AppProvider';
 import { getSupabaseBrowser } from '@/lib/supabase';
+import { loadAgreementNumberState } from '@/lib/agreementNumbering';
 import {
   exportBenefitPayoutReceiptPdf,
   exportBrandedPdf,
@@ -84,6 +97,9 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
   const [selectedInvestor, setSelectedInvestor] = useState<Investor | null>(null);
   const [profileTab, setProfileTab] = useState<ProfileTab>('bio');
   const [ledgerFilter, setLedgerFilter] = useState<LedgerFilter>('all');
+  const [ledgerProposalFilter, setLedgerProposalFilter] = useState<string>('all');
+  const [expandedPlanIds, setExpandedPlanIds] = useState<Record<string, boolean>>({});
+  const [agreementMap, setAgreementMap] = useState<Record<string, string>>({});
   const [showAddModal, setShowAddModal] = useState(false);
   const [regStep, setRegStep] = useState<1 | 2 | 3>(1);
   const [savingInvestor, setSavingInvestor] = useState(false);
@@ -117,18 +133,25 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
     bank_account_holder: '',
   });
 
+  useEffect(() => {
+    loadAgreementNumberState(getSupabaseBrowser())
+      .then((st) => setAgreementMap(st.agreementMap))
+      .catch(() => {});
+  }, [proposals.length]);
+
+  const duplicateMatch = useMemo(
+    () =>
+      findDuplicateInvestor(investors, {
+        fullName: form.full_name,
+        nicOrPassport: form.nic_or_passport,
+      }),
+    [investors, form.full_name, form.nic_or_passport]
+  );
+
   const filtered = useMemo(() => {
     if (!searchQuery) return investors;
-    const q = searchQuery.toLowerCase();
-    return investors.filter(
-      (i) =>
-        i.full_name.toLowerCase().includes(q) ||
-        i.nic_or_passport.toLowerCase().includes(q) ||
-        i.investor_code.toLowerCase().includes(q) ||
-        i.phone.toLowerCase().includes(q) ||
-        (i.email || '').toLowerCase().includes(q)
-    );
-  }, [investors, searchQuery]);
+    return investors.filter((i) => matchesInvestorQuery(i, searchQuery, { proposals, agreementMap }));
+  }, [investors, searchQuery, proposals, agreementMap]);
 
   // Precompute financial metrics per investor for fast datasheet & cards rendering
   const investorStatsMap = useMemo(() => {
@@ -180,6 +203,7 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
     setSelectedInvestor(inv);
     setProfileTab(initialTab);
     setLedgerFilter('all');
+    setLedgerProposalFilter('all');
     setStagedDocFile(null);
     setDocNotice(null);
   };
@@ -187,33 +211,47 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
   const handleRegisterInvestor = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentUser) return;
+    if (duplicateMatch) {
+      alert(duplicateMatch.message);
+      return;
+    }
     setSavingInvestor(true);
     try {
-      const code = `INV-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
-
       const sb = getSupabaseBrowser();
+      const { data: existingRows } = await sb
+        .from('investors')
+        .select('id, investor_code, full_name, nic_or_passport, phone, residential_address');
+      const liveDup = findDuplicateInvestor((existingRows as Investor[]) || investors, {
+        fullName: form.full_name,
+        nicOrPassport: form.nic_or_passport,
+      });
+      if (liveDup) {
+        throw new Error(liveDup.message);
+      }
+
+      const code = `INV-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
       const { data: createdInv, error } = await sb
         .from('investors')
         .insert({
           investor_code: code,
-          full_name: form.full_name,
-          nic_or_passport: form.nic_or_passport,
+          full_name: form.full_name.trim(),
+          nic_or_passport: form.nic_or_passport.trim(),
           dob: form.dob || null,
           gender: form.gender || null,
-          phone: form.phone,
-          alt_phone: form.alt_phone || null,
-          email: form.email || null,
-          residential_address: form.residential_address,
-          correspondence_address: form.correspondence_address || null,
-          occupation: form.occupation || null,
-          nominee_name: form.nominee_name || null,
-          nominee_nic: form.nominee_nic || null,
-          nominee_relationship: form.nominee_relationship || null,
-          nominee_phone: form.nominee_phone || null,
-          bank_name: form.bank_name || null,
-          bank_branch: form.bank_branch || null,
-          bank_account_no: form.bank_account_no || null,
-          bank_account_holder: form.bank_account_holder || null,
+          phone: form.phone.trim(),
+          alt_phone: form.alt_phone.trim() || null,
+          email: form.email.trim() || null,
+          residential_address: form.residential_address.trim(),
+          correspondence_address: form.correspondence_address.trim() || null,
+          occupation: form.occupation.trim() || null,
+          nominee_name: form.nominee_name.trim() || null,
+          nominee_nic: form.nominee_nic.trim() || null,
+          nominee_relationship: form.nominee_relationship.trim() || null,
+          nominee_phone: form.nominee_phone.trim() || null,
+          bank_name: form.bank_name.trim() || null,
+          bank_branch: form.bank_branch.trim() || null,
+          bank_account_no: form.bank_account_no.trim() || null,
+          bank_account_holder: form.bank_account_holder.trim() || null,
           assigned_bdo_id: currentUser.id,
           branch_id: currentUser.branch_id || null,
           created_by: currentUser.id,
@@ -764,23 +802,28 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
         const totalInvested = activeProposals.reduce((s, p) => s + Number(p.principal_amount || 0), 0);
         const invPayouts = payouts
           .filter((pay) => pay.investor_id === selectedInvestor.id)
-          .sort((a, b) => a.due_date.localeCompare(b.due_date));
+          .sort((a, b) => a.due_date.localeCompare(b.due_date) || a.installment_no - b.installment_no);
         const benefitsPaid = invPayouts
           .filter((pay) => pay.status === 'paid')
           .reduce((s, pay) => s + Number(pay.amount || 0), 0);
         const leftToPay = invPayouts
           .filter((pay) => pay.status !== 'paid')
           .reduce((s, pay) => s + Number(pay.amount || 0), 0);
+        const nextOverallDue = invPayouts.find((p) => p.status !== 'paid');
         const allInvDocs = investorDocuments.filter((d) => d.investor_id === selectedInvestor.id);
         const invDocs = allInvDocs.filter((d) => !d.file_name.startsWith('[PAYOUT_RECEIPT:'));
         const findPayoutSlip = (payoutId: string) =>
           allInvDocs.find((d) => d.file_name.startsWith(`[PAYOUT_RECEIPT:${payoutId}]`));
+        const ledgerByPlan =
+          ledgerProposalFilter === 'all'
+            ? invPayouts
+            : invPayouts.filter((p) => p.proposal_id === ledgerProposalFilter);
         const filteredTransactions =
           ledgerFilter === 'paid'
-            ? invPayouts.filter((p) => p.status === 'paid')
+            ? ledgerByPlan.filter((p) => p.status === 'paid')
             : ledgerFilter === 'due'
-              ? invPayouts.filter((p) => p.status !== 'paid')
-              : invPayouts;
+              ? ledgerByPlan.filter((p) => p.status !== 'paid')
+              : ledgerByPlan;
 
         const lookupUser = (uid?: string | null) => users.find((u) => u.id === uid);
 
@@ -959,12 +1002,24 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
                 {/* TAB 2: INVESTMENT PLANS, PROGRESS & PROPOSAL / AGREEMENT PRINTING */}
                 {profileTab === 'plans' && (
                   <div className="space-y-3">
+                    {invProposals.length > 0 && (
+                      <div className="rounded-xl bg-[#ECF6D5] border border-[#0D4A1F]/20 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="font-extrabold text-[#0D4A1F]">
+                          {invProposals.length} Investment Plan{invProposals.length === 1 ? '' : 's'} ({activeProposals.length} Active) • Combined Active Capital: {formatLKR(totalInvested)}
+                        </div>
+                        <div className="font-semibold text-slate-700">
+                          {nextOverallDue
+                            ? `Next Upcoming Payout: ${nextOverallDue.due_date} (${formatLKR(nextOverallDue.amount)})`
+                            : 'All scheduled installments settled'}
+                        </div>
+                      </div>
+                    )}
                     {invProposals.length === 0 && (
                       <div className="bg-white rounded-xl border border-[#E2E8F0] p-8 text-center text-sm text-slate-500">
                         No investment proposals recorded yet for {selectedInvestor.full_name}.
                       </div>
                     )}
-                    {invProposals.map((p) => {
+                    {invProposals.map((p, idx) => {
                       const plan = plans.find((pl) => pl.id === p.plan_id);
                       const propPayouts = invPayouts.filter((pay) => pay.proposal_id === p.id);
                       const paidForProp = propPayouts
@@ -976,22 +1031,27 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
                       const paidCount = propPayouts.filter((pay) => pay.status === 'paid').length;
                       const totalCount = propPayouts.length;
                       const progressPct = totalCount > 0 ? Math.round((paidCount / totalCount) * 100) : 0;
+                      const nextPropDue = propPayouts.find((pay) => pay.status !== 'paid');
+                      const isExpanded = Boolean(expandedPlanIds[p.id]);
 
                       const advisor = lookupUser(p.bdo_id || p.submitted_by);
                       const branch = branches.find((b) => b.id === (p.branch_id || advisor?.branch_id));
                       const region = regions.find((r) => r.id === (p.region_id || branch?.region_id));
                       const zone = zones.find((z) => z.id === (p.zone_id || region?.zone_id));
-                      const agreementNo = `AGR-${p.proposal_no.replace(/^PROP-/, '')}`;
+                      const agreementNo = resolveProposalAgreementNo(p, agreementMap);
 
                       return (
                         <div key={p.id} className="bg-white rounded-xl border border-[#E2E8F0] p-5 space-y-4">
                           <div className="flex flex-wrap items-start justify-between gap-3">
                             <div>
-                              <div className="flex items-center gap-2">
-                                <span className="font-mono font-extrabold text-xs px-2 py-0.5 rounded bg-[#0D4A1F] text-[#C4E344]">
-                                  {p.proposal_no}
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-bold text-[10px] uppercase px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+                                  Plan {idx + 1} of {invProposals.length}
                                 </span>
-                                <span className="font-mono text-xs text-slate-500">{agreementNo}</span>
+                                <span className="font-mono font-extrabold text-xs px-2 py-0.5 rounded bg-[#0D4A1F] text-[#C4E344]">
+                                  {agreementNo}
+                                </span>
+                                <span className="font-mono text-xs text-slate-500">{p.proposal_no}</span>
                                 <span className="px-2 py-0.5 rounded-full text-[11px] font-bold uppercase bg-lime-100 text-[#0D4A1F]">
                                   {p.status.replace(/_/g, ' ')}
                                 </span>
@@ -1005,6 +1065,16 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
                             </div>
 
                             <div className="flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedPlanIds((prev) => ({ ...prev, [p.id]: !prev[p.id] }))
+                                }
+                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#E2E8F0] bg-white hover:border-[#0D4A1F] text-xs font-bold text-slate-700 cursor-pointer"
+                              >
+                                {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                                Installments ({totalCount})
+                              </button>
                               <button
                                 type="button"
                                 onClick={() =>
@@ -1069,7 +1139,7 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
                             </div>
                           </div>
 
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs pt-2 border-t border-slate-100">
+                          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs pt-2 border-t border-slate-100">
                             <div>
                               <span className="text-slate-400">Principal Invested</span>
                               <div className="font-extrabold text-slate-900 text-sm">{formatLKR(p.principal_amount)}</div>
@@ -1081,6 +1151,12 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
                             <div>
                               <span className="text-slate-400">Remaining Left To Pay</span>
                               <div className="font-extrabold text-amber-700 text-sm">{formatLKR(leftForProp)}</div>
+                            </div>
+                            <div>
+                              <span className="text-slate-400">Next Upcoming Due</span>
+                              <div className="font-extrabold text-[#0D4A1F] text-sm">
+                                {nextPropDue ? `${nextPropDue.due_date} (${formatLKR(nextPropDue.amount, true)})` : 'Settled'}
+                              </div>
                             </div>
                           </div>
 
@@ -1099,6 +1175,63 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
                               />
                             </div>
                           </div>
+
+                          {/* Expandable Per-Plan Schedule Breakdown */}
+                          {isExpanded && (
+                            <div className="border-t border-slate-100 pt-3 overflow-x-auto">
+                              <table className="w-full text-xs text-left">
+                                <thead className="bg-slate-50 text-slate-600 uppercase text-[10px]">
+                                  <tr>
+                                    <th className="py-2 px-2.5">Inst #</th>
+                                    <th className="py-2 px-2.5">Due Date</th>
+                                    <th className="py-2 px-2.5">Type</th>
+                                    <th className="py-2 px-2.5 text-right">Amount</th>
+                                    <th className="py-2 px-2.5">Status</th>
+                                    <th className="py-2 px-2.5 text-right">Receipt</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-100">
+                                  {propPayouts.map((pay) => (
+                                    <tr key={pay.id} className="hover:bg-[#F8FAFC]">
+                                      <td className="py-2 px-2.5 font-bold">#{pay.installment_no}</td>
+                                      <td className="py-2 px-2.5 font-mono">{pay.due_date}</td>
+                                      <td className="py-2 px-2.5 capitalize">{pay.payout_type.replace(/_/g, ' ')}</td>
+                                      <td className="py-2 px-2.5 text-right font-extrabold">{formatLKR(pay.amount)}</td>
+                                      <td className="py-2 px-2.5">
+                                        <span
+                                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                                            pay.status === 'paid'
+                                              ? 'bg-emerald-100 text-emerald-800'
+                                              : pay.status === 'overdue'
+                                                ? 'bg-rose-100 text-rose-800'
+                                                : 'bg-amber-100 text-amber-800'
+                                          }`}
+                                        >
+                                          {pay.status}
+                                        </span>
+                                      </td>
+                                      <td className="py-2 px-2.5 text-right">
+                                        <button
+                                          type="button"
+                                          onClick={() => void handlePrintPayoutReceipt(selectedInvestor, pay)}
+                                          className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#0D4A1F] text-[#C4E344] text-[10px] font-bold cursor-pointer"
+                                        >
+                                          <Printer className="w-3 h-3" /> PDF
+                                        </button>
+                                      </td>
+                                    </tr>
+                                  ))}
+                                  {propPayouts.length === 0 && (
+                                    <tr>
+                                      <td colSpan={6} className="py-4 text-center text-slate-400">
+                                        Installment schedule will be generated upon approval.
+                                      </td>
+                                    </tr>
+                                  )}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
                         </div>
                       );
                     })}
@@ -1108,50 +1241,82 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
                 {/* TAB 3: TRANSACTIONS & PAYOUTS DATASHEET */}
                 {profileTab === 'transactions' && (
                   <div className="bg-white rounded-xl border border-[#E2E8F0] overflow-hidden">
-                    <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                      <div className="inline-flex rounded-xl bg-[#F1EFE2] p-1 gap-1">
-                        {(
-                          [
-                            { id: 'all', label: `All Records (${invPayouts.length})` },
-                            {
-                              id: 'paid',
-                              label: `Benefits Paid (${invPayouts.filter((x) => x.status === 'paid').length})`,
-                            },
-                            {
-                              id: 'due',
-                              label: `Left To Pay (${invPayouts.filter((x) => x.status !== 'paid').length})`,
-                            },
-                          ] as { id: LedgerFilter; label: string }[]
-                        ).map((f) => (
+                    <div className="p-4 border-b border-slate-100 space-y-2.5">
+                      {invProposals.length > 1 && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[11px] font-bold text-slate-500 mr-1">Filter by Plan:</span>
                           <button
-                            key={f.id}
                             type="button"
-                            onClick={() => setLedgerFilter(f.id)}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
-                              ledgerFilter === f.id ? 'bg-[#0D4A1F] text-[#C4E344]' : 'text-slate-600'
+                            onClick={() => setLedgerProposalFilter('all')}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                              ledgerProposalFilter === 'all'
+                                ? 'bg-[#0D4A1F] text-[#C4E344]'
+                                : 'bg-[#F1EFE2] text-slate-600'
                             }`}
                           >
-                            {f.label}
+                            All Plans ({invProposals.length})
                           </button>
-                        ))}
-                      </div>
+                          {invProposals.map((pr, idx) => (
+                            <button
+                              key={pr.id}
+                              type="button"
+                              onClick={() => setLedgerProposalFilter(pr.id)}
+                              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                                ledgerProposalFilter === pr.id
+                                  ? 'bg-[#0D4A1F] text-[#C4E344]'
+                                  : 'bg-[#F1EFE2] text-slate-600'
+                              }`}
+                            >
+                              Plan {idx + 1}: {resolveProposalAgreementNo(pr, agreementMap)}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="inline-flex rounded-xl bg-[#F1EFE2] p-1 gap-1">
+                          {(
+                            [
+                              { id: 'all', label: `All Records (${ledgerByPlan.length})` },
+                              {
+                                id: 'paid',
+                                label: `Benefits Paid (${ledgerByPlan.filter((x) => x.status === 'paid').length})`,
+                              },
+                              {
+                                id: 'due',
+                                label: `Left To Pay (${ledgerByPlan.filter((x) => x.status !== 'paid').length})`,
+                              },
+                            ] as { id: LedgerFilter; label: string }[]
+                          ).map((f) => (
+                            <button
+                              key={f.id}
+                              type="button"
+                              onClick={() => setLedgerFilter(f.id)}
+                              className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+                                ledgerFilter === f.id ? 'bg-[#0D4A1F] text-[#C4E344]' : 'text-slate-600'
+                              }`}
+                            >
+                              {f.label}
+                            </button>
+                          ))}
+                        </div>
 
-                      <button
-                        type="button"
-                        onClick={() =>
-                          triggerScopedStatement(
-                            selectedInvestor,
-                            ledgerFilter === 'paid'
-                              ? 'payouts_paid_only'
-                              : ledgerFilter === 'due'
-                                ? 'payouts_due_only'
-                                : 'all'
-                          )
-                        }
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0D4A1F] text-[#C4E344] text-xs font-bold cursor-pointer"
-                      >
-                        <Printer className="w-3.5 h-3.5" /> Print This Filtered PDF
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            triggerScopedStatement(
+                              selectedInvestor,
+                              ledgerFilter === 'paid'
+                                ? 'payouts_paid_only'
+                                : ledgerFilter === 'due'
+                                  ? 'payouts_due_only'
+                                  : 'all'
+                            )
+                          }
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0D4A1F] text-[#C4E344] text-xs font-bold cursor-pointer"
+                        >
+                          <Printer className="w-3.5 h-3.5" /> Print This Filtered PDF
+                        </button>
+                      </div>
                     </div>
 
                     <div className="overflow-x-auto">
@@ -1483,6 +1648,30 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
                       className="w-full rounded-xl border border-slate-200 px-3 py-2"
                     />
                   </label>
+                  {duplicateMatch && (
+                    <div className="md:col-span-2 p-3.5 rounded-xl bg-rose-50 border border-rose-300 text-xs text-rose-900 flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-start gap-2 flex-1 min-w-[220px]">
+                        <AlertTriangle className="w-4 h-4 text-rose-700 shrink-0 mt-0.5" />
+                        <div>
+                          <div className="font-extrabold">Existing Investor Found — Duplicate Blocked</div>
+                          <div className="mt-0.5">{duplicateMatch.message}</div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const existing = duplicateMatch.investor;
+                          setShowAddModal(false);
+                          setRegStep(1);
+                          setStagedRegDocs([]);
+                          openInvestorProfile(existing, 'plans');
+                        }}
+                        className="px-3.5 py-2 rounded-xl bg-[#0D4A1F] text-[#C4E344] font-extrabold cursor-pointer shrink-0"
+                      >
+                        Open Existing: {duplicateMatch.investor.full_name} →
+                      </button>
+                    </div>
+                  )}
                   <label>
                     <span className="text-xs font-semibold text-slate-600 block mb-1">Date of Birth</span>
                     <input
@@ -1687,15 +1876,20 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
                     <button
                       type="button"
                       onClick={() => {
-                        if (
-                          regStep === 1 &&
-                          (!form.full_name.trim() ||
+                        if (regStep === 1) {
+                          if (
+                            !form.full_name.trim() ||
                             !form.nic_or_passport.trim() ||
                             !form.phone.trim() ||
-                            !form.residential_address.trim())
-                        ) {
-                          alert('Please fill Full Legal Name, NIC / ID, Primary Phone, and Residential Address first.');
-                          return;
+                            !form.residential_address.trim()
+                          ) {
+                            alert('Please fill Full Legal Name, NIC / ID, Primary Phone, and Residential Address first.');
+                            return;
+                          }
+                          if (duplicateMatch) {
+                            alert(duplicateMatch.message);
+                            return;
+                          }
                         }
                         setRegStep((s) => (s + 1) as 2 | 3);
                       }}

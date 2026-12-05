@@ -12,15 +12,21 @@ import {
   Download,
   Clock,
   X,
+  Search,
+  AlertTriangle,
 } from 'lucide-react';
 import {
   DEFAULT_TERMINATION_POLICY,
   calculateEarlyTermination,
   calculateProposalPreview,
   canPerform,
+  findDuplicateInvestor,
   formatLKR,
   formatNameWithInitials,
+  matchesInvestorQuery,
+  matchesProposalQuery,
   numberToWordsLKR,
+  resolveProposalAgreementNo,
   type AgreementCustomFields,
   type DocType,
   type Investor,
@@ -189,6 +195,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
 
   // Create form state
   const [investorMode, setInvestorMode] = useState<'existing' | 'new'>('existing');
+  const [investorPickerSearch, setInvestorPickerSearch] = useState('');
   const [investorId, setInvestorId] = useState<string>(investors[0]?.id || '');
   const [newInv, setNewInv] = useState({
     full_name: '',
@@ -218,6 +225,23 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
   const [propApprovalMode, setPropApprovalMode] = useState<'hierarchical' | 'direct_to_admin'>(approvalMode);
 
   const selectedPlan = useMemo(() => plans.find((p) => p.id === planId), [plans, planId]);
+
+  const filteredPickerInvestors = useMemo(() => {
+    const q = investorPickerSearch.trim();
+    if (!q) return investors.slice(0, 80);
+    return investors
+      .filter((inv) => matchesInvestorQuery(inv, q, { proposals, agreementMap }))
+      .slice(0, 80);
+  }, [investors, investorPickerSearch, proposals, agreementMap]);
+
+  const duplicateInvestorMatch = useMemo(
+    () =>
+      findDuplicateInvestor(investors, {
+        fullName: newInv.full_name,
+        nicOrPassport: newInv.nic_or_passport,
+      }),
+    [investors, newInv.full_name, newInv.nic_or_passport]
+  );
 
   useEffect(() => {
     if (!investorId && investors.length > 0) {
@@ -253,15 +277,17 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
       if (statusFilter === 'pending_all' && !p.status.startsWith('pending')) return false;
       if (statusFilter !== 'all' && statusFilter !== 'pending_all' && p.status !== statusFilter) return false;
       if (searchQuery) {
-        const q = searchQuery.toLowerCase();
         const inv = investors.find((i) => i.id === p.investor_id);
-        const matchNo = p.proposal_no.toLowerCase().includes(q);
-        const matchInv = inv?.full_name.toLowerCase().includes(q) || inv?.nic_or_passport.toLowerCase().includes(q);
-        if (!matchNo && !matchInv) return false;
+        const pl = plans.find((x) => x.id === p.plan_id);
+        return matchesProposalQuery(p, searchQuery, {
+          investor: inv,
+          agreementMap,
+          planName: pl?.name,
+        });
       }
       return true;
     });
-  }, [proposals, statusFilter, searchQuery, investors]);
+  }, [proposals, statusFilter, searchQuery, investors, plans, agreementMap]);
 
   const canActOnProposal = (p: Proposal): { canApprove: boolean; canReject: boolean } => {
     if (p.status === 'approved' || p.status === 'rejected') return { canApprove: false, canReject: false };
@@ -299,14 +325,18 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
       if (investorMode === 'existing' && !targetInvestorId) {
         throw new Error('Please select a registered investor (or switch to + New Investor).');
       }
-      if (
-        investorMode === 'new' &&
-        (!newInv.full_name.trim() ||
+      if (investorMode === 'new') {
+        if (
+          !newInv.full_name.trim() ||
           !newInv.nic_or_passport.trim() ||
           !newInv.phone.trim() ||
-          !newInv.residential_address.trim())
-      ) {
-        throw new Error('Full Legal Name, NIC / ID, Mobile Phone, and Residential Address are required.');
+          !newInv.residential_address.trim()
+        ) {
+          throw new Error('Full Legal Name, NIC / ID, Mobile Phone, and Residential Address are required.');
+        }
+        if (duplicateInvestorMatch) {
+          throw new Error(duplicateInvestorMatch.message);
+        }
       }
 
       const matDateObj = new Date(startDate);
@@ -323,23 +353,34 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
       let targetInvestorPhone = newInv.phone;
 
       if (investorMode === 'new') {
+        const { data: existingRows } = await sb
+          .from('investors')
+          .select('id, investor_code, full_name, nic_or_passport, phone, residential_address');
+        const liveDup = findDuplicateInvestor((existingRows as Investor[]) || investors, {
+          fullName: newInv.full_name,
+          nicOrPassport: newInv.nic_or_passport,
+        });
+        if (liveDup) {
+          throw new Error(liveDup.message);
+        }
+
         const invCode = `INV-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
         const { data: invData, error: invErr } = await sb
           .from('investors')
           .insert({
             investor_code: invCode,
-            full_name: newInv.full_name,
-            nic_or_passport: newInv.nic_or_passport,
-            phone: newInv.phone,
-            email: newInv.email || null,
-            residential_address: newInv.residential_address,
-            occupation: newInv.occupation || null,
-            nominee_name: newInv.nominee_name || null,
-            nominee_relationship: newInv.nominee_relationship || null,
-            bank_name: newInv.bank_name || null,
-            bank_branch: newInv.bank_branch || null,
-            bank_account_no: newInv.bank_account_no || null,
-            bank_account_holder: newInv.bank_account_holder || null,
+            full_name: newInv.full_name.trim(),
+            nic_or_passport: newInv.nic_or_passport.trim(),
+            phone: newInv.phone.trim(),
+            email: newInv.email.trim() || null,
+            residential_address: newInv.residential_address.trim(),
+            occupation: newInv.occupation.trim() || null,
+            nominee_name: newInv.nominee_name.trim() || null,
+            nominee_relationship: newInv.nominee_relationship.trim() || null,
+            bank_name: newInv.bank_name.trim() || null,
+            bank_branch: newInv.bank_branch.trim() || null,
+            bank_account_no: newInv.bank_account_no.trim() || null,
+            bank_account_holder: newInv.bank_account_holder.trim() || null,
             assigned_bdo_id: currentUser.id,
             branch_id: currentUser.branch_id || null,
             created_by: currentUser.id,
@@ -903,86 +944,162 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                   </div>
 
                   {investorMode === 'existing' ? (
-                    <select
-                      value={investorId}
-                      onChange={(e) => setInvestorId(e.target.value)}
-                      className="w-full rounded-xl border border-[#E2E8F0] px-3.5 py-2.5 text-sm bg-white"
-                    >
-                      <option value="">-- Select Registered Investor --</option>
-                      {investors.map((inv) => (
-                        <option key={inv.id} value={inv.id}>
-                          {inv.full_name} ({inv.nic_or_passport}) — {inv.investor_code}
-                        </option>
-                      ))}
-                    </select>
+                    <div className="space-y-3 bg-[#F8FAFC] p-4 rounded-xl border border-[#E2E8F0]">
+                      <div className="relative">
+                        <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          value={investorPickerSearch}
+                          onChange={(e) => setInvestorPickerSearch(e.target.value)}
+                          placeholder="Search investor by Name, NIC / Passport, Phone, Investor Code, or Agreement No..."
+                          className="w-full rounded-xl border border-[#E2E8F0] bg-white pl-9 pr-8 py-2.5 text-sm focus:outline-none focus:border-[#0D4A1F]"
+                        />
+                        {investorPickerSearch && (
+                          <button
+                            type="button"
+                            onClick={() => setInvestorPickerSearch('')}
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="max-h-56 overflow-y-auto grid grid-cols-1 md:grid-cols-2 gap-2 pr-1">
+                        {filteredPickerInvestors.map((inv) => {
+                          const selected = investorId === inv.id;
+                          const invPlansCount = proposals.filter((pr) => pr.investor_id === inv.id).length;
+                          return (
+                            <button
+                              key={inv.id}
+                              type="button"
+                              onClick={() => setInvestorId(inv.id)}
+                              className={`text-left p-3 rounded-xl border transition cursor-pointer ${
+                                selected
+                                  ? 'bg-[#ECF6D5] border-[#0D4A1F] ring-1 ring-[#0D4A1F]'
+                                  : 'bg-white border-slate-200 hover:border-[#0D4A1F]/60'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-bold text-sm text-slate-900 truncate">{inv.full_name}</span>
+                                <span className="shrink-0 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[#0D4A1F] text-[#C4E344]">
+                                  {invPlansCount} Plan{invPlansCount === 1 ? '' : 's'}
+                                </span>
+                              </div>
+                              <div className="text-xs text-slate-600 mt-0.5 truncate">
+                                {inv.investor_code} • NIC: {inv.nic_or_passport} • {inv.phone}
+                              </div>
+                            </button>
+                          );
+                        })}
+                        {filteredPickerInvestors.length === 0 && (
+                          <div className="md:col-span-2 py-6 text-center text-xs text-slate-500 space-y-2">
+                            <div>No investor matched &ldquo;{investorPickerSearch}&rdquo;.</div>
+                            <button
+                              type="button"
+                              onClick={() => setInvestorMode('new')}
+                              className="px-3 py-1.5 rounded-lg bg-[#0D4A1F] text-[#C4E344] font-bold cursor-pointer"
+                            >
+                              + Register New Investor
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
                   ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3 bg-[#F8FAFC] p-4 rounded-xl border border-[#E2E8F0]">
-                      <input
-                        placeholder="Full Legal Name *"
-                        value={newInv.full_name}
-                        onChange={(e) => setNewInv({ ...newInv, full_name: e.target.value })}
-                        className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
-                      />
-                      <input
-                        placeholder="NIC / Driving License / Passport No *"
-                        value={newInv.nic_or_passport}
-                        onChange={(e) => setNewInv({ ...newInv, nic_or_passport: e.target.value })}
-                        className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
-                      />
-                      <input
-                        placeholder="Mobile Phone *"
-                        value={newInv.phone}
-                        onChange={(e) => setNewInv({ ...newInv, phone: e.target.value })}
-                        className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
-                      />
-                      <input
-                        placeholder="Email Address"
-                        value={newInv.email}
-                        onChange={(e) => setNewInv({ ...newInv, email: e.target.value })}
-                        className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
-                      />
-                      <input
-                        placeholder="Residential Address *"
-                        value={newInv.residential_address}
-                        onChange={(e) => setNewInv({ ...newInv, residential_address: e.target.value })}
-                        className="md:col-span-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
-                      />
-                      <input
-                        placeholder="Nominee Full Name"
-                        value={newInv.nominee_name}
-                        onChange={(e) => setNewInv({ ...newInv, nominee_name: e.target.value })}
-                        className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
-                      />
-                      <input
-                        placeholder="Nominee Relationship"
-                        value={newInv.nominee_relationship}
-                        onChange={(e) => setNewInv({ ...newInv, nominee_relationship: e.target.value })}
-                        className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
-                      />
-                      <input
-                        placeholder="Bank Name"
-                        value={newInv.bank_name}
-                        onChange={(e) => setNewInv({ ...newInv, bank_name: e.target.value })}
-                        className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
-                      />
-                      <input
-                        placeholder="Bank Branch"
-                        value={newInv.bank_branch}
-                        onChange={(e) => setNewInv({ ...newInv, bank_branch: e.target.value })}
-                        className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
-                      />
-                      <input
-                        placeholder="Bank Account Number"
-                        value={newInv.bank_account_no}
-                        onChange={(e) => setNewInv({ ...newInv, bank_account_no: e.target.value })}
-                        className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
-                      />
-                      <input
-                        placeholder="Account Holder Name"
-                        value={newInv.bank_account_holder}
-                        onChange={(e) => setNewInv({ ...newInv, bank_account_holder: e.target.value })}
-                        className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
-                      />
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 bg-[#F8FAFC] p-4 rounded-xl border border-[#E2E8F0]">
+                        <input
+                          placeholder="Full Legal Name *"
+                          value={newInv.full_name}
+                          onChange={(e) => setNewInv({ ...newInv, full_name: e.target.value })}
+                          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                        />
+                        <input
+                          placeholder="NIC / Driving License / Passport No *"
+                          value={newInv.nic_or_passport}
+                          onChange={(e) => setNewInv({ ...newInv, nic_or_passport: e.target.value })}
+                          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                        />
+                        <input
+                          placeholder="Mobile Phone *"
+                          value={newInv.phone}
+                          onChange={(e) => setNewInv({ ...newInv, phone: e.target.value })}
+                          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                        />
+                        <input
+                          placeholder="Email Address"
+                          value={newInv.email}
+                          onChange={(e) => setNewInv({ ...newInv, email: e.target.value })}
+                          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                        />
+                        <input
+                          placeholder="Residential Address *"
+                          value={newInv.residential_address}
+                          onChange={(e) => setNewInv({ ...newInv, residential_address: e.target.value })}
+                          className="md:col-span-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                        />
+                        <input
+                          placeholder="Nominee Full Name"
+                          value={newInv.nominee_name}
+                          onChange={(e) => setNewInv({ ...newInv, nominee_name: e.target.value })}
+                          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                        />
+                        <input
+                          placeholder="Nominee Relationship"
+                          value={newInv.nominee_relationship}
+                          onChange={(e) => setNewInv({ ...newInv, nominee_relationship: e.target.value })}
+                          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                        />
+                        <input
+                          placeholder="Bank Name"
+                          value={newInv.bank_name}
+                          onChange={(e) => setNewInv({ ...newInv, bank_name: e.target.value })}
+                          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                        />
+                        <input
+                          placeholder="Bank Branch"
+                          value={newInv.bank_branch}
+                          onChange={(e) => setNewInv({ ...newInv, bank_branch: e.target.value })}
+                          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                        />
+                        <input
+                          placeholder="Bank Account Number"
+                          value={newInv.bank_account_no}
+                          onChange={(e) => setNewInv({ ...newInv, bank_account_no: e.target.value })}
+                          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                        />
+                        <input
+                          placeholder="Account Holder Name"
+                          value={newInv.bank_account_holder}
+                          onChange={(e) => setNewInv({ ...newInv, bank_account_holder: e.target.value })}
+                          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                        />
+                      </div>
+
+                      {duplicateInvestorMatch && (
+                        <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-300 text-xs text-rose-900 flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex items-start gap-2 flex-1 min-w-[220px]">
+                            <AlertTriangle className="w-4 h-4 text-rose-700 shrink-0 mt-0.5" />
+                            <div>
+                              <div className="font-extrabold">Duplicate Investor Detected — Creation Blocked</div>
+                              <div className="mt-0.5">{duplicateInvestorMatch.message}</div>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setInvestorMode('existing');
+                              setInvestorId(duplicateInvestorMatch.investor.id);
+                              setInvestorPickerSearch(duplicateInvestorMatch.investor.nic_or_passport);
+                              setModalError(null);
+                            }}
+                            className="px-3.5 py-2 rounded-xl bg-[#0D4A1F] text-[#C4E344] font-extrabold cursor-pointer shrink-0"
+                          >
+                            Select Existing: {duplicateInvestorMatch.investor.full_name} →
+                          </button>
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -1261,15 +1378,20 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                             setModalError('Please select a registered investor or click "+ New Investor".');
                             return;
                           }
-                          if (
-                            investorMode === 'new' &&
-                            (!newInv.full_name.trim() ||
+                          if (investorMode === 'new') {
+                            if (
+                              !newInv.full_name.trim() ||
                               !newInv.nic_or_passport.trim() ||
                               !newInv.phone.trim() ||
-                              !newInv.residential_address.trim())
-                          ) {
-                            setModalError('Please fill Full Name, NIC / ID, Mobile Phone, and Residential Address.');
-                            return;
+                              !newInv.residential_address.trim()
+                            ) {
+                              setModalError('Please fill Full Name, NIC / ID, Mobile Phone, and Residential Address.');
+                              return;
+                            }
+                            if (duplicateInvestorMatch) {
+                              setModalError(duplicateInvestorMatch.message);
+                              return;
+                            }
                           }
                         }
                         if (createStep === 2 && Number(principalAmount) < 1000) {
