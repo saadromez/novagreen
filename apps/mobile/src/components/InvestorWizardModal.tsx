@@ -4,6 +4,7 @@ import { Camera, CheckCircle2, Trash2, X } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
 import type { DocType } from '@novagreen/shared';
 import { API_BASE_URL, supabaseMobile } from '../supabase';
+import { uploadMobileVaultFile } from '../vaultStorage';
 import { NGZ_THEME } from '../theme';
 
 interface InvestorWizardModalProps {
@@ -135,18 +136,15 @@ export function InvestorWizardModal({
       if (kycFiles.length > 0 && sessionToken) {
         const savedNames: string[] = [];
         for (const docItem of kycFiles) {
-          const fd = new FormData();
-          fd.append('file', { uri: docItem.uri, name: docItem.name, type: 'image/jpeg' } as unknown as Blob);
-          fd.append('category', 'kyc');
-          fd.append('entityId', created.id);
-          fd.append('docType', docItem.docType);
-          const upRes = await fetch(`${API_BASE_URL}/api/storage/upload`, {
-            method: 'POST',
-            headers: { Authorization: `Bearer ${sessionToken}` },
-            body: fd,
+          const up = await uploadMobileVaultFile({
+            uri: docItem.uri,
+            name: docItem.name,
+            mimeType: 'image/jpeg',
+            category: 'kyc',
+            entityId: created.id,
+            docType: docItem.docType,
+            sessionToken,
           });
-          const up = await upRes.json();
-          if (!upRes.ok) throw new Error(up.error || `Could not save ${docItem.label}`);
           const storedName = `${docItem.prefix || ''}${up.originalName}`;
           savedNames.push(docItem.label);
           await supabaseMobile.from('investor_documents').insert({

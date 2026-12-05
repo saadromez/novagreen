@@ -15,8 +15,18 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: 'fileName parameter is required' }, { status: 400 });
     }
 
-    const url = await getB2SignedDownloadUrl(fileName, 3600);
-    return NextResponse.json({ ok: true, url });
+    try {
+      const url = await getB2SignedDownloadUrl(fileName, 3600);
+      return NextResponse.json({ ok: true, url });
+    } catch {
+      const { data: sbSigned, error: sbErr } = await auth.supabaseAdmin.storage
+        .from('novagreen-vault')
+        .createSignedUrl(fileName, 3600);
+      if (sbErr || !sbSigned?.signedUrl) {
+        return NextResponse.json({ error: sbErr?.message || 'Document not found in vault' }, { status: 404 });
+      }
+      return NextResponse.json({ ok: true, url: sbSigned.signedUrl });
+    }
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Failed to sign URL';
     return NextResponse.json({ error: msg }, { status: 500 });

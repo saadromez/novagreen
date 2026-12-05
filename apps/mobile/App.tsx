@@ -70,6 +70,7 @@ import {
   type Zone,
 } from '@novagreen/shared';
 import { API_BASE_URL, isMobileSupabaseReady, supabaseMobile } from './src/supabase';
+import { resolveMobileDocumentSignedUrl, uploadMobileVaultFile } from './src/vaultStorage';
 import { useResponsiveLayout } from './src/responsive';
 import { NGZ_THEME } from './src/theme';
 import { SriLankaNativeMap } from './src/components/SriLankaNativeMap';
@@ -115,7 +116,10 @@ export default function App() {
   const [adminSub, setAdminSub] = useState<AdminSubId>('menu');
   const [searchText, setSearchText] = useState('');
   const [proposalFilter, setProposalFilter] = useState<'all' | 'pending' | 'approved' | 'returned'>('all');
-  const [paymentSub, setPaymentSub] = useState<'due' | 'paid' | 'commissions'>('due');
+  const [paymentSub, setPaymentSub] = useState<'month' | 'by_investor' | 'due' | 'paid' | 'commissions'>('month');
+  const [mobileCalMonth, setMobileCalMonth] = useState<string>(new Date().toISOString().slice(0, 7));
+  const [expandedMobileProposalIds, setExpandedMobileProposalIds] = useState<Record<string, boolean>>({});
+  const [mobilePayLimit, setMobilePayLimit] = useState<number>(25);
   const [showRemindersSheet, setShowRemindersSheet] = useState(false);
 
   // Auth inputs
@@ -130,6 +134,14 @@ export default function App() {
   const [approvalSignedPhoto, setApprovalSignedPhoto] = useState<{ uri: string; name: string } | null>(null);
   const [attachingProposalDoc, setAttachingProposalDoc] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
+
+  const [previewDocModal, setPreviewDocModal] = useState<{
+    title: string;
+    subtitle?: string;
+    url: string;
+    isPdf: boolean;
+  } | null>(null);
+  const [docThumbUrls, setDocThumbUrls] = useState<Record<string, string>>({});
 
   const [showProposalWizard, setShowProposalWizard] = useState(false);
   const [showInvestorWizard, setShowInvestorWizard] = useState(false);
@@ -214,17 +226,17 @@ export default function App() {
 
           if (isNewerGh) {
             const apkAsset = (rel.assets || []).find((a) => a.name.toLowerCase().endsWith('.apk'));
-            const dlUrl = apkAsset?.browser_download_url || rel.html_url || 'https://github.com/saadromez/novagreen/releases';
-            setUpdateBanner(`GitHub v${ghVer} Ready — Tap to Download`);
+            const dlUrl = apkAsset?.browser_download_url || rel.html_url || '';
+            setUpdateBanner(`Update v${ghVer} Ready — Tap to Install`);
             Alert.alert(
               `Nova Green Zest v${ghVer} Available`,
-              `${rel.body ? `${rel.body.slice(0, 220)}\n\n` : ''}Download the updated Android APK directly from GitHub (saadromez/novagreen)?`,
+              `${rel.body ? `${rel.body.slice(0, 220)}\n\n` : ''}A newer version of Nova Green Zest is available to download and install.`,
               [
                 { text: 'Later', style: 'cancel' },
                 {
-                  text: 'Download & Install APK',
+                  text: 'Download & Install Update',
                   onPress: () => {
-                    void Linking.openURL(dlUrl);
+                    if (dlUrl) void Linking.openURL(dlUrl);
                   },
                 },
               ]
@@ -233,7 +245,7 @@ export default function App() {
           }
         }
       } catch {
-        // Offline or GitHub rate-limit: fall back cleanly to cloud manifest check
+        // Offline or release feed unreachable: fall back cleanly
       }
 
       const stored = await AsyncStorage.getItem('ng_mobile_delta_hashes');
@@ -251,20 +263,40 @@ export default function App() {
           for (const f of info.deltaFiles || []) nextHashes[f.path] = f.sha256;
           await AsyncStorage.setItem('ng_mobile_delta_hashes', JSON.stringify(nextHashes));
           await AsyncStorage.setItem('ng_mobile_delta_ver', info.latestVersion || installedVer);
-          setUpdateBanner(`v${info.latestVersion} synced (${info.deltaFiles?.length || 0} changed, ${deltaKb} KB)`);
-          if (manual) Alert.alert(`Updated to v${info.latestVersion}`, `Synced ${deltaKb} KB delta update.`);
+          setUpdateBanner(`v${info.latestVersion} synced (${info.deltaFiles?.length || 0} updated)`);
+          if (manual) Alert.alert(`Updated to v${info.latestVersion}`, `Synced ${deltaKb} KB module updates.`);
         } else if (manual) {
-          Alert.alert('Up to Date', `Nova Green Zest v${installedVer} is up to date (GitHub: saadromez/novagreen).`);
+          Alert.alert('Up to Date', `Nova Green Zest v${installedVer} is already on the latest version.`);
         }
       } else if (manual) {
-        Alert.alert('Up to Date', `Nova Green Zest v${installedVer} is up to date (GitHub: saadromez/novagreen).`);
+        Alert.alert('Up to Date', `Nova Green Zest v${installedVer} is already on the latest version.`);
       }
     } catch {
-      if (manual) Alert.alert('Update Check', 'Unable to reach GitHub or update service right now.');
+      if (manual) Alert.alert('Update Check', 'Unable to check for updates right now. Please try again later.');
     } finally {
       setCheckingUpdate(false);
     }
   }, []);
+
+  useEffect(() => {
+    const activeInvId = selectedProposal?.investor_id || selectedInvestor360?.id;
+    const activePropId = selectedProposal?.id;
+    if (!activeInvId) return;
+    const relevant = investorDocuments.filter(
+      (d) =>
+        (d.investor_id === activeInvId || (activePropId && d.proposal_id === activePropId)) &&
+        !d.file_name.startsWith('[PAYOUT_RECEIPT:')
+    );
+    relevant.forEach((doc) => {
+      if (!docThumbUrls[doc.b2_file_name]) {
+        void resolveMobileDocumentSignedUrl(doc.b2_file_name, sessionToken).then((url) => {
+          if (url) {
+            setDocThumbUrls((prev) => ({ ...prev, [doc.b2_file_name]: url }));
+          }
+        });
+      }
+    });
+  }, [selectedProposal, selectedInvestor360, investorDocuments, docThumbUrls, sessionToken]);
 
   const loadLiveCloud = useCallback(async (userId: string) => {
     const [
@@ -372,24 +404,35 @@ export default function App() {
     await loadLiveCloud(data.session.user.id);
   };
 
-  const openMobileDocumentUrl = async (b2FileName: string) => {
+  const openMobileDocumentUrl = async (
+    b2FileName: string,
+    title = 'Document Preview',
+    subtitle?: string,
+    mimeType?: string
+  ) => {
     if (!sessionToken) {
       Alert.alert('Session Required', 'Please sign in again to open saved files.');
       return;
     }
     try {
-      const res = await fetch(
-        `${API_BASE_URL}/api/storage/signed-url?fileName=${encodeURIComponent(b2FileName)}`,
-        { headers: { Authorization: `Bearer ${sessionToken}` } }
-      );
-      const json = await res.json();
-      if (!res.ok || !json.url) {
-        Alert.alert('Unavailable', json.error || 'Could not open receipt or document.');
+      const signedUrl =
+        docThumbUrls[b2FileName] || (await resolveMobileDocumentSignedUrl(b2FileName, sessionToken));
+      if (!signedUrl) {
+        Alert.alert(
+          'Unavailable',
+          'Could not load document image. Verify your internet connection or Cloud Vault permissions.'
+        );
         return;
       }
-      await Linking.openURL(json.url);
+      const isPdf = mimeType === 'application/pdf' || /\.pdf(\?|$)/i.test(b2FileName);
+      setPreviewDocModal({
+        title,
+        subtitle,
+        url: signedUrl,
+        isPdf,
+      });
     } catch {
-      Alert.alert('Network Error', 'Unable to open document viewer.');
+      Alert.alert('Network Error', 'Unable to open document preview.');
     }
   };
 
@@ -536,18 +579,15 @@ export default function App() {
     asset: { uri: string; name: string }
   ) => {
     if (!sessionToken || !currentUser) return;
-    const fd = new FormData();
-    fd.append('file', { uri: asset.uri, name: asset.name, type: 'image/jpeg' } as unknown as Blob);
-    fd.append('category', 'kyc');
-    fd.append('entityId', prop.investor_id);
-    fd.append('docType', 'signed_agreement');
-    const upRes = await fetch(`${API_BASE_URL}/api/storage/upload`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${sessionToken}` },
-      body: fd,
+    const up = await uploadMobileVaultFile({
+      uri: asset.uri,
+      name: asset.name,
+      mimeType: 'image/jpeg',
+      category: 'kyc',
+      entityId: prop.investor_id,
+      docType: 'signed_agreement',
+      sessionToken,
     });
-    const up = await upRes.json();
-    if (!upRes.ok) throw new Error(up.error || 'Could not save scanned agreement');
 
     const { error } = await supabaseMobile.from('investor_documents').insert({
       investor_id: prop.investor_id,
@@ -1234,114 +1274,311 @@ export default function App() {
             </View>
           )}
 
-          {/* TAB 4: PAYMENTS & COMMISSIONS (Step-by-Step Settlement) */}
-          {activeTab === 'payments' && (
-            <View style={{ gap: layout.gridGap }}>
-              <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
-                {([
-                  { id: 'due', label: `Due (${payouts.filter((p) => p.status !== 'paid').length})` },
-                  { id: 'paid', label: 'Paid History' },
-                  { id: 'commissions', label: 'Staff Commissions' },
-                ] as const).map((sub) => (
-                  <TouchableOpacity
-                    key={sub.id}
-                    onPress={() => setPaymentSub(sub.id)}
-                    style={[styles.filterChip, paymentSub === sub.id && styles.filterChipActive]}
-                  >
-                    <Text style={[styles.filterChipText, paymentSub === sub.id && { color: NGZ_THEME.lime }]}>
-                      {sub.label}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
+          {/* TAB 4: PAYMENTS & COMMISSIONS (Scalable Month / By-Investor / Due Queue) */}
+          {activeTab === 'payments' && (() => {
+            const todayIso = new Date().toISOString().slice(0, 10);
+            const q = searchText.trim().toLowerCase();
+            const matchingPayouts = payouts
+              .filter((p) => {
+                if (!q) return true;
+                const inv = investors.find((i) => i.id === p.investor_id);
+                const prop = proposals.find((pr) => pr.id === p.proposal_id);
+                return (
+                  inv?.full_name.toLowerCase().includes(q) ||
+                  inv?.nic_or_passport.toLowerCase().includes(q) ||
+                  prop?.proposal_no.toLowerCase().includes(q) ||
+                  p.due_date.includes(q)
+                );
+              })
+              .sort((a, b) => a.due_date.localeCompare(b.due_date) || a.installment_no - b.installment_no);
 
-              {paymentSub !== 'commissions' ? (
-                <View style={styles.gridWrap}>
-                  {payouts
-                    .filter((p) => (paymentSub === 'due' ? p.status !== 'paid' : p.status === 'paid'))
-                    .slice(0, 60)
-                    .map((pay) => {
-                      const inv = investors.find((i) => i.id === pay.investor_id);
-                      const isOverdue = pay.status !== 'paid' && pay.due_date < new Date().toISOString().slice(0, 10);
-                      const slipDoc = investorDocuments.find((d) =>
-                        d.file_name.startsWith(`[PAYOUT_RECEIPT:${pay.id}]`)
-                      );
+            const overdueTotal = matchingPayouts
+              .filter((p) => p.status !== 'paid' && p.due_date <= todayIso)
+              .reduce((s, p) => s + Number(p.amount || 0), 0);
+            const monthDueList = matchingPayouts.filter(
+              (p) => p.status !== 'paid' && p.due_date.startsWith(mobileCalMonth)
+            );
+            const allDueList = matchingPayouts.filter((p) => p.status !== 'paid');
+            const paidList = matchingPayouts.filter((p) => p.status === 'paid');
+
+            const shiftMobileMonth = (delta: number) => {
+              const [yr, mo] = mobileCalMonth.split('-').map(Number);
+              const d = new Date(yr || 2026, (mo || 1) - 1 + delta, 1);
+              setMobileCalMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+              setMobilePayLimit(25);
+            };
+
+            const renderMobilePayoutCard = (pay: InvestorPayout) => {
+              const inv = investors.find((i) => i.id === pay.investor_id);
+              const prop = proposals.find((pr) => pr.id === pay.proposal_id);
+              const isOverdue = pay.status !== 'paid' && pay.due_date < todayIso;
+              const slipDoc = investorDocuments.find((d) =>
+                d.file_name.startsWith(`[PAYOUT_RECEIPT:${pay.id}]`)
+              );
+              return (
+                <View key={pay.id} style={[styles.gridCard, cardWidthStyle, { padding: layout.cardPad }]}>
+                  <View style={styles.rowBetween}>
+                    <Text style={styles.cardTitle}>{inv?.full_name || 'Investor'}</Text>
+                    <Text style={[styles.cardValue, { color: isOverdue ? NGZ_THEME.roseInk : NGZ_THEME.forest }]}>
+                      {formatLKR(pay.amount)}
+                    </Text>
+                  </View>
+                  <Text style={[styles.cardSub, { marginTop: 2 }]}>
+                    {prop?.proposal_no || '—'} • Inst #{pay.installment_no} ({pay.payout_type})
+                  </Text>
+                  <View style={[styles.rowBetween, { marginTop: 4, flexWrap: 'wrap', gap: 6 }]}>
+                    <Text style={styles.cardSub}>
+                      Due: {pay.due_date}{isOverdue ? ' (OVERDUE)' : ''}{pay.bank_reference ? ` • ${pay.bank_reference}` : ''}
+                    </Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      {slipDoc && (
+                        <TouchableOpacity
+                          onPress={() =>
+                            void openMobileDocumentUrl(
+                              slipDoc.b2_file_name,
+                              `Payment Slip • ${inv?.full_name || 'Investor'}`,
+                              `${prop?.proposal_no || ''} • #${pay.installment_no}`,
+                              slipDoc.mime_type || undefined
+                            )
+                          }
+                          style={{ backgroundColor: NGZ_THEME.creamAlt, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 10 }}
+                        >
+                          <Text style={{ fontSize: 10.5, fontWeight: '800', color: NGZ_THEME.forest }}>View Slip</Text>
+                        </TouchableOpacity>
+                      )}
+                      {pay.status !== 'paid' && canPerform(permissions, 'payouts', 'mark_paid') ? (
+                        <TouchableOpacity
+                          onPress={() => setActivePayTarget(pay)}
+                          style={{ backgroundColor: NGZ_THEME.lime, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 10 }}
+                        >
+                          <Text style={{ fontSize: 11, fontWeight: '800', color: NGZ_THEME.forest }}>Pay</Text>
+                        </TouchableOpacity>
+                      ) : (
+                        <Text style={{ fontSize: 10.5, fontWeight: '800', color: NGZ_THEME.emeraldInk, textTransform: 'uppercase' }}>
+                          {pay.status}
+                        </Text>
+                      )}
+                    </View>
+                  </View>
+                </View>
+              );
+            };
+
+            const investorMap = new Map<
+              string,
+              {
+                key: string;
+                investorName: string;
+                proposalNo: string;
+                paidCount: number;
+                leftTotal: number;
+                nextDue?: InvestorPayout;
+                items: InvestorPayout[];
+              }
+            >();
+            for (const p of matchingPayouts) {
+              const inv = investors.find((i) => i.id === p.investor_id);
+              const prop = proposals.find((pr) => pr.id === p.proposal_id);
+              const key = p.proposal_id || p.investor_id;
+              if (!investorMap.has(key)) {
+                investorMap.set(key, {
+                  key,
+                  investorName: inv?.full_name || 'Investor',
+                  proposalNo: prop?.proposal_no || '—',
+                  paidCount: 0,
+                  leftTotal: 0,
+                  items: [],
+                });
+              }
+              const grp = investorMap.get(key)!;
+              grp.items.push(p);
+              if (p.status === 'paid') grp.paidCount += 1;
+              else {
+                grp.leftTotal += Number(p.amount || 0);
+                if (!grp.nextDue || p.due_date < grp.nextDue.due_date) grp.nextDue = p;
+              }
+            }
+            const groupedInvestors = Array.from(investorMap.values()).sort((a, b) =>
+              (a.nextDue?.due_date || '9999-12-31').localeCompare(b.nextDue?.due_date || '9999-12-31')
+            );
+
+            const activeFlatList =
+              paymentSub === 'month'
+                ? monthDueList
+                : paymentSub === 'due'
+                ? allDueList
+                : paidList;
+
+            return (
+              <View style={{ gap: layout.gridGap }}>
+                {/* Compact Action Summary Strip */}
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <View style={[styles.detailBox, { flex: 1, paddingVertical: 10 }]}>
+                    <Text style={{ fontSize: 10, fontWeight: '800', color: NGZ_THEME.roseInk }}>OVERDUE / DUE NOW</Text>
+                    <Text style={{ fontSize: 14, fontWeight: '900', color: NGZ_THEME.ink }}>{formatLKR(overdueTotal, true)}</Text>
+                  </View>
+                  <View style={[styles.detailBox, { flex: 1, paddingVertical: 10 }]}>
+                    <Text style={{ fontSize: 10, fontWeight: '800', color: NGZ_THEME.forest }}>{mobileCalMonth} DUE</Text>
+                    <Text style={{ fontSize: 14, fontWeight: '900', color: NGZ_THEME.forest }}>
+                      {monthDueList.length} ({formatLKR(monthDueList.reduce((s, p) => s + Number(p.amount || 0), 0), true)})
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+                  {([
+                    { id: 'month', label: `Month (${monthDueList.length})` },
+                    { id: 'by_investor', label: `By Investor (${groupedInvestors.length})` },
+                    { id: 'due', label: `All Due (${allDueList.length})` },
+                    { id: 'paid', label: `Paid (${paidList.length})` },
+                    { id: 'commissions', label: 'Commissions' },
+                  ] as const).map((sub) => (
+                    <TouchableOpacity
+                      key={sub.id}
+                      onPress={() => {
+                        setPaymentSub(sub.id);
+                        setMobilePayLimit(25);
+                      }}
+                      style={[styles.filterChip, paymentSub === sub.id && styles.filterChipActive]}
+                    >
+                      <Text style={[styles.filterChipText, paymentSub === sub.id && { color: NGZ_THEME.lime }]}>
+                        {sub.label}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+
+                {paymentSub === 'month' && (
+                  <View style={[styles.detailBox, styles.rowBetween, { paddingVertical: 8 }]}>
+                    <TouchableOpacity
+                      onPress={() => shiftMobileMonth(-1)}
+                      style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 10, backgroundColor: NGZ_THEME.creamAlt }}
+                    >
+                      <Text style={{ fontWeight: '800', color: NGZ_THEME.ink }}>← Prev</Text>
+                    </TouchableOpacity>
+                    <Text style={{ fontWeight: '900', fontSize: 13.5, color: NGZ_THEME.forest }}>
+                      {mobileCalMonth} Schedule
+                    </Text>
+                    <TouchableOpacity
+                      onPress={() => shiftMobileMonth(1)}
+                      style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 10, backgroundColor: NGZ_THEME.creamAlt }}
+                    >
+                      <Text style={{ fontWeight: '800', color: NGZ_THEME.ink }}>Next →</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
+
+                {paymentSub === 'by_investor' ? (
+                  <View style={{ gap: 10 }}>
+                    {groupedInvestors.slice(0, mobilePayLimit).map((grp) => {
+                      const isOpen = Boolean(expandedMobileProposalIds[grp.key]);
                       return (
-                        <View key={pay.id} style={[styles.gridCard, cardWidthStyle, { padding: layout.cardPad }]}>
-                          <View style={styles.rowBetween}>
-                            <Text style={styles.cardTitle}>{inv?.full_name || 'Investor'}</Text>
-                            <Text style={[styles.cardValue, { color: isOverdue ? NGZ_THEME.roseInk : NGZ_THEME.forest }]}>
-                              {formatLKR(pay.amount)}
-                            </Text>
-                          </View>
-                          <View style={[styles.rowBetween, { marginTop: 4, flexWrap: 'wrap', gap: 6 }]}>
-                            <Text style={styles.cardSub}>
-                              Inst #{pay.installment_no} ({pay.payout_type}) • Due {pay.due_date}
-                              {pay.bank_reference ? ` • Ref: ${pay.bank_reference}` : ''}
-                            </Text>
-                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                              {slipDoc && (
+                        <View key={grp.key} style={[styles.gridCard, { width: '100%', padding: layout.cardPad }]}>
+                          <TouchableOpacity
+                            onPress={() =>
+                              setExpandedMobileProposalIds((prev) => ({ ...prev, [grp.key]: !prev[grp.key] }))
+                            }
+                            style={{ gap: 4 }}
+                          >
+                            <View style={styles.rowBetween}>
+                              <Text style={styles.cardTitle}>{grp.investorName}</Text>
+                              <Text style={{ fontSize: 11, fontWeight: '800', color: NGZ_THEME.forest }}>
+                                {grp.paidCount}/{grp.items.length} Paid {isOpen ? '▲' : '▼'}
+                              </Text>
+                            </View>
+                            <View style={styles.rowBetween}>
+                              <Text style={styles.cardSub}>
+                                {grp.proposalNo} • Next: {grp.nextDue ? `${grp.nextDue.due_date}` : 'Settled'}
+                              </Text>
+                              <Text style={{ fontSize: 12, fontWeight: '800', color: NGZ_THEME.amberInk }}>
+                                Left: {formatLKR(grp.leftTotal, true)}
+                              </Text>
+                            </View>
+                          </TouchableOpacity>
+                          {isOpen && (
+                            <View style={{ marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: NGZ_THEME.border, gap: 8 }}>
+                              {grp.items.map((pay) => renderMobilePayoutCard(pay))}
+                            </View>
+                          )}
+                        </View>
+                      );
+                    })}
+                    {groupedInvestors.length > mobilePayLimit && (
+                      <TouchableOpacity
+                        onPress={() => setMobilePayLimit((n) => n + 25)}
+                        style={[styles.filterChip, { alignSelf: 'center', paddingHorizontal: 20 }]}
+                      >
+                        <Text style={styles.filterChipText}>
+                          Show More Investors ({groupedInvestors.length - mobilePayLimit} remaining)
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                    {groupedInvestors.length === 0 && (
+                      <Text style={styles.cardSub}>No investor payout schedules match.</Text>
+                    )}
+                  </View>
+                ) : paymentSub !== 'commissions' ? (
+                  <View style={{ gap: 10 }}>
+                    <View style={styles.gridWrap}>
+                      {activeFlatList.slice(0, mobilePayLimit).map((pay) => renderMobilePayoutCard(pay))}
+                    </View>
+                    {activeFlatList.length > mobilePayLimit && (
+                      <TouchableOpacity
+                        onPress={() => setMobilePayLimit((n) => n + 25)}
+                        style={[styles.filterChip, { alignSelf: 'center', paddingHorizontal: 20 }]}
+                      >
+                        <Text style={styles.filterChipText}>
+                          Load More ({activeFlatList.length - mobilePayLimit} remaining)
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                    {activeFlatList.length === 0 && (
+                      <View style={styles.detailBox}>
+                        <Text style={styles.cardSub}>
+                          {paymentSub === 'month'
+                            ? `No pending payouts due in ${mobileCalMonth}. Use Next → to browse upcoming months.`
+                            : 'No matching payouts found.'}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+                ) : (
+                  <View style={styles.gridWrap}>
+                    {commissions
+                      .filter((c) => canPerform(permissions, 'commissions', 'view_all') || c.staff_id === currentUser.id)
+                      .map((c) => {
+                        const staff = staffUsers.find((u) => u.id === c.staff_id);
+                        return (
+                          <View key={c.id} style={[styles.gridCard, cardWidthStyle, { padding: layout.cardPad }]}>
+                            <View style={styles.rowBetween}>
+                              <Text style={styles.cardTitle}>{staff?.full_name || c.tier_label}</Text>
+                              <Text style={[styles.cardValue, { color: NGZ_THEME.forest }]}>{formatLKR(c.commission_amount)}</Text>
+                            </View>
+                            <View style={[styles.rowBetween, { marginTop: 4 }]}>
+                              <Text style={styles.cardSub}>{c.tier_label} ({c.rate_pct}%)</Text>
+                              {c.status !== 'paid' && canPerform(permissions, 'commissions', 'mark_paid') ? (
                                 <TouchableOpacity
-                                  onPress={() => void openMobileDocumentUrl(slipDoc.b2_file_name)}
-                                  style={{ backgroundColor: NGZ_THEME.creamAlt, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 10 }}
+                                  onPress={() => void handlePayCommission(c.id)}
+                                  style={{ backgroundColor: NGZ_THEME.forest, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 10 }}
                                 >
-                                  <Text style={{ fontSize: 10.5, fontWeight: '800', color: NGZ_THEME.forest }}>View Slip</Text>
-                                </TouchableOpacity>
-                              )}
-                              {pay.status !== 'paid' && canPerform(permissions, 'payouts', 'mark_paid') ? (
-                                <TouchableOpacity
-                                  onPress={() => setActivePayTarget(pay)}
-                                  style={{ backgroundColor: NGZ_THEME.lime, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 10 }}
-                                >
-                                  <Text style={{ fontSize: 11, fontWeight: '800', color: NGZ_THEME.forest }}>Pay Step-by-Step</Text>
+                                  <Text style={{ fontSize: 10.5, fontWeight: '800', color: NGZ_THEME.lime }}>Mark Paid</Text>
                                 </TouchableOpacity>
                               ) : (
                                 <Text style={{ fontSize: 10.5, fontWeight: '800', color: NGZ_THEME.emeraldInk, textTransform: 'uppercase' }}>
-                                  {pay.status}
+                                  {c.status}
                                 </Text>
                               )}
                             </View>
                           </View>
-                        </View>
-                      );
-                    })}
-                </View>
-              ) : (
-                <View style={styles.gridWrap}>
-                  {commissions
-                    .filter((c) => canPerform(permissions, 'commissions', 'view_all') || c.staff_id === currentUser.id)
-                    .map((c) => {
-                      const staff = staffUsers.find((u) => u.id === c.staff_id);
-                      return (
-                        <View key={c.id} style={[styles.gridCard, cardWidthStyle, { padding: layout.cardPad }]}>
-                          <View style={styles.rowBetween}>
-                            <Text style={styles.cardTitle}>{staff?.full_name || c.tier_label}</Text>
-                            <Text style={[styles.cardValue, { color: NGZ_THEME.forest }]}>{formatLKR(c.commission_amount)}</Text>
-                          </View>
-                          <View style={[styles.rowBetween, { marginTop: 4 }]}>
-                            <Text style={styles.cardSub}>{c.tier_label} ({c.rate_pct}%)</Text>
-                            {c.status !== 'paid' && canPerform(permissions, 'commissions', 'mark_paid') ? (
-                              <TouchableOpacity
-                                onPress={() => void handlePayCommission(c.id)}
-                                style={{ backgroundColor: NGZ_THEME.forest, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 10 }}
-                              >
-                                <Text style={{ fontSize: 10.5, fontWeight: '800', color: NGZ_THEME.lime }}>Mark Paid</Text>
-                              </TouchableOpacity>
-                            ) : (
-                              <Text style={{ fontSize: 10.5, fontWeight: '800', color: NGZ_THEME.emeraldInk, textTransform: 'uppercase' }}>
-                                {c.status}
-                              </Text>
-                            )}
-                          </View>
-                        </View>
-                      );
-                    })}
-                </View>
-              )}
-            </View>
-          )}
+                        );
+                      })}
+                  </View>
+                )}
+              </View>
+            );
+          })()}
 
-          {/* TAB 5: ADMIN HUB (Icon Grid Menu -> Projects, Expenses, Territories, OTA) */}
+          {/* TAB 5: ADMIN HUB */}
           {activeTab === 'admin' && (
             <View style={{ gap: layout.gridGap }}>
               {adminSub !== 'menu' && (
@@ -1382,10 +1619,10 @@ export default function App() {
                       <RefreshCw size={20} color={NGZ_THEME.forest} />
                     </View>
                     <Text style={{ fontSize: 15, fontWeight: '800', color: '#FFFFFF' }}>
-                      {checkingUpdate ? 'Checking GitHub Releases...' : 'GitHub Updates & APK Sync'}
+                      {checkingUpdate ? 'Checking Updates...' : 'App Updates & Sync'}
                     </Text>
                     <Text style={{ fontSize: 12, color: '#D1E7D6' }}>
-                      Check github.com/saadromez/novagreen for new APK releases
+                      Check for latest Nova Green Zest app releases &amp; sync cloud records
                     </Text>
                   </TouchableOpacity>
                 </View>
@@ -1673,14 +1910,23 @@ export default function App() {
                           {propDocs.length === 0 ? (
                             <Text style={styles.cardSub}>No KYC or agreement files uploaded yet.</Text>
                           ) : (
-                            <View style={{ gap: 6, marginTop: 4 }}>
+                            <View style={{ gap: 8, marginTop: 4 }}>
                               {propDocs.map((d) => {
                                 const label = docLabelFor(d.doc_type, d.file_name);
                                 const cleanFile = d.file_name.replace(/^\[(DRIVING_LICENSE|SIGNATURE)\]\s*/i, '');
+                                const isPdf = d.mime_type === 'application/pdf' || /\.pdf$/i.test(d.file_name);
+                                const thumbUrl = docThumbUrls[d.b2_file_name];
                                 return (
                                   <TouchableOpacity
                                     key={d.id}
-                                    onPress={() => void openMobileDocumentUrl(d.b2_file_name)}
+                                    onPress={() =>
+                                      void openMobileDocumentUrl(
+                                        d.b2_file_name,
+                                        `${label} — ${selectedProposal.proposal_no}`,
+                                        cleanFile,
+                                        d.mime_type || undefined
+                                      )
+                                    }
                                     style={{
                                       flexDirection: 'row',
                                       alignItems: 'center',
@@ -1688,15 +1934,34 @@ export default function App() {
                                       backgroundColor: '#FFFFFF',
                                       borderWidth: 1,
                                       borderColor: NGZ_THEME.border,
-                                      borderRadius: 10,
+                                      borderRadius: 12,
                                       paddingHorizontal: 10,
                                       paddingVertical: 8,
                                     }}
                                   >
-                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
-                                      <FileText size={16} color={NGZ_THEME.forest} />
+                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+                                      {!isPdf && thumbUrl ? (
+                                        <Image
+                                          source={{ uri: thumbUrl }}
+                                          style={{ width: 46, height: 46, borderRadius: 8, backgroundColor: NGZ_THEME.creamAlt }}
+                                          resizeMode="cover"
+                                        />
+                                      ) : (
+                                        <View
+                                          style={{
+                                            width: 46,
+                                            height: 46,
+                                            borderRadius: 8,
+                                            backgroundColor: isPdf ? NGZ_THEME.roseBg : NGZ_THEME.creamAlt,
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                          }}
+                                        >
+                                          <FileText size={20} color={isPdf ? NGZ_THEME.roseInk : NGZ_THEME.forest} />
+                                        </View>
+                                      )}
                                       <View style={{ flex: 1 }}>
-                                        <Text style={{ fontSize: 12, fontWeight: '800', color: NGZ_THEME.forest }}>{label}</Text>
+                                        <Text style={{ fontSize: 12.5, fontWeight: '800', color: NGZ_THEME.forest }}>{label}</Text>
                                         <Text numberOfLines={1} style={{ fontSize: 11, color: NGZ_THEME.muted }}>{cleanFile}</Text>
                                       </View>
                                     </View>
@@ -2152,6 +2417,69 @@ export default function App() {
         maxWidth={layout.modalMaxWidth}
         onSaved={() => loadLiveCloud(currentUser.id)}
       />
+
+      {/* IN-APP FULL SCREEN DOCUMENT & RECEIPT PREVIEW MODAL */}
+      <Modal visible={Boolean(previewDocModal)} animationType="fade" transparent>
+        <View style={[styles.modalBackdrop, { backgroundColor: 'rgba(6, 20, 12, 0.92)' }]}>
+          <View style={[styles.modalCard, { maxWidth: layout.modalMaxWidth, maxHeight: '92%', backgroundColor: '#FFFFFF' }]}>
+            {previewDocModal && (
+              <>
+                <View style={styles.modalHead}>
+                  <View style={{ flex: 1, paddingRight: 10 }}>
+                    <Text numberOfLines={1} style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 14 }}>
+                      {previewDocModal.title}
+                    </Text>
+                    {previewDocModal.subtitle ? (
+                      <Text numberOfLines={1} style={{ color: NGZ_THEME.lime, fontSize: 11 }}>
+                        {previewDocModal.subtitle}
+                      </Text>
+                    ) : null}
+                  </View>
+                  <TouchableOpacity onPress={() => setPreviewDocModal(null)}>
+                    <X size={20} color="#FFFFFF" />
+                  </TouchableOpacity>
+                </View>
+
+                <View style={{ padding: 14, alignItems: 'center', justifyContent: 'center', minHeight: 340, backgroundColor: '#F8FAFC' }}>
+                  {previewDocModal.isPdf ? (
+                    <View style={{ alignItems: 'center', gap: 12, paddingVertical: 28 }}>
+                      <FileText size={54} color={NGZ_THEME.forest} />
+                      <Text style={{ fontWeight: '800', fontSize: 14, color: NGZ_THEME.ink }}>PDF Document Ready</Text>
+                      <TouchableOpacity
+                        onPress={() => void Linking.openURL(previewDocModal.url)}
+                        style={{ backgroundColor: NGZ_THEME.forest, paddingHorizontal: 18, paddingVertical: 11, borderRadius: 12 }}
+                      >
+                        <Text style={{ color: NGZ_THEME.lime, fontWeight: '800', fontSize: 13 }}>Open PDF Document</Text>
+                      </TouchableOpacity>
+                    </View>
+                  ) : (
+                    <Image
+                      source={{ uri: previewDocModal.url }}
+                      style={{ width: '100%', height: 420, borderRadius: 12, backgroundColor: '#FFFFFF' }}
+                      resizeMode="contain"
+                    />
+                  )}
+                </View>
+
+                <View style={{ padding: 12, borderTopWidth: 1, borderTopColor: NGZ_THEME.border, flexDirection: 'row', gap: 10 }}>
+                  <TouchableOpacity
+                    onPress={() => void Linking.openURL(previewDocModal.url)}
+                    style={{ flex: 1, backgroundColor: NGZ_THEME.creamAlt, borderRadius: 12, paddingVertical: 10, alignItems: 'center' }}
+                  >
+                    <Text style={{ fontWeight: '700', color: NGZ_THEME.ink, fontSize: 12.5 }}>Open Externally</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => setPreviewDocModal(null)}
+                    style={{ flex: 1, backgroundColor: NGZ_THEME.forest, borderRadius: 12, paddingVertical: 10, alignItems: 'center' }}
+                  >
+                    <Text style={{ fontWeight: '800', color: NGZ_THEME.lime, fontSize: 12.5 }}>Close Preview</Text>
+                  </TouchableOpacity>
+                </View>
+              </>
+            )}
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }

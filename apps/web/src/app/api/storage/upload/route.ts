@@ -58,11 +58,17 @@ export async function POST(req: Request) {
     const cleanFileName = finalOriginalName.replace(/[^a-zA-Z0-9._-]/g, '_');
     const b2Path = `novagreen/${category}/${entityId}/${docType}-${Date.now()}-${cleanFileName}`;
 
-    const result = await uploadFileToB2({
-      fileName: b2Path,
-      buffer: finalBuffer,
-      contentType: finalMimeType,
-    });
+    const [result] = await Promise.all([
+      uploadFileToB2({
+        fileName: b2Path,
+        buffer: finalBuffer,
+        contentType: finalMimeType,
+      }),
+      auth.supabaseAdmin.storage
+        .from('novagreen-vault')
+        .upload(b2Path, finalBuffer, { contentType: finalMimeType, upsert: true })
+        .catch(() => null),
+    ]);
 
     return NextResponse.json({
       ok: true,

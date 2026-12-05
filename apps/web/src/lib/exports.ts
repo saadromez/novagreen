@@ -109,7 +109,7 @@ export interface PdfReportConfig {
   orientation?: 'portrait' | 'landscape';
 }
 
-export function exportBrandedPdf(config: PdfReportConfig) {
+export async function exportBrandedPdf(config: PdfReportConfig) {
   const doc = new jsPDF({
     orientation: config.orientation || 'landscape',
     unit: 'pt',
@@ -117,22 +117,30 @@ export function exportBrandedPdf(config: PdfReportConfig) {
   });
 
   const pageWidth = doc.internal.pageSize.getWidth();
+  const logoUrl = await fetchNgzLogoDataUrl();
+  drawPdfWatermark(doc, logoUrl, 260);
 
-  doc.setFillColor(8, 36, 25);
+  doc.setFillColor(13, 74, 31);
   doc.rect(0, 0, pageWidth, 64, 'F');
-  doc.setFillColor(34, 197, 94);
+  doc.setFillColor(196, 227, 68);
   doc.rect(0, 62, pageWidth, 4, 'F');
+
+  if (logoUrl) {
+    doc.setFillColor(255, 255, 255);
+    doc.roundedRect(24, 10, 44, 44, 6, 6, 'F');
+    doc.addImage(logoUrl, 'PNG', 26, 12, 40, 40);
+  }
 
   doc.setTextColor(255, 255, 255);
   doc.setFontSize(16);
   doc.setFont('helvetica', 'bold');
-  doc.text('NOVA GREEN ZEST (PVT) LTD — ENTERPRISE ACCOUNTING', 32, 28);
+  doc.text('NOVA GREEN ZEST (PVT) LTD — ENTERPRISE ACCOUNTING', logoUrl ? 78 : 32, 28);
 
-  doc.setTextColor(74, 222, 128);
+  doc.setTextColor(196, 227, 68);
   doc.setFontSize(11);
-  doc.text(config.title, 32, 48);
+  doc.text(config.title, logoUrl ? 78 : 32, 48);
 
-  doc.setTextColor(180, 210, 195);
+  doc.setTextColor(210, 232, 218);
   doc.setFontSize(9);
   doc.setFont('helvetica', 'normal');
   doc.text(`Generated: ${new Date().toLocaleString('en-LK')}`, pageWidth - 32, 28, { align: 'right' });
@@ -153,7 +161,7 @@ export function exportBrandedPdf(config: PdfReportConfig) {
       doc.setFontSize(8);
       doc.setFont('helvetica', 'normal');
       doc.text(c.label.toUpperCase(), x + 10, currentY + 16);
-      doc.setTextColor(8, 36, 25);
+      doc.setTextColor(13, 74, 31);
       doc.setFontSize(11);
       doc.setFont('helvetica', 'bold');
       doc.text(c.value, x + 10, currentY + 34);
@@ -172,12 +180,12 @@ export function exportBrandedPdf(config: PdfReportConfig) {
       textColor: [30, 41, 59],
     },
     headStyles: {
-      fillColor: [8, 36, 25],
-      textColor: [74, 222, 128],
+      fillColor: [13, 74, 31],
+      textColor: [196, 227, 68],
       fontStyle: 'bold',
     },
     alternateRowStyles: {
-      fillColor: [246, 251, 248],
+      fillColor: [248, 250, 252],
     },
     margin: { left: 32, right: 32 },
   });
@@ -185,23 +193,31 @@ export function exportBrandedPdf(config: PdfReportConfig) {
   doc.save(config.filename.endsWith('.pdf') ? config.filename : `${config.filename}.pdf`);
 }
 
-export function exportWhtCertificatePdf(row: WhtScheduleRow, companyName = 'Nova Green Zest (Pvt) Ltd.') {
+export async function exportWhtCertificatePdf(row: WhtScheduleRow, companyName = 'Nova Green Zest (Pvt) Ltd.') {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
   const pw = doc.internal.pageSize.getWidth();
+  const logoUrl = await fetchNgzLogoDataUrl();
+  drawPdfWatermark(doc, logoUrl, 300);
 
-  doc.setFillColor(8, 36, 25);
+  doc.setFillColor(13, 74, 31);
   doc.rect(0, 0, pw, 82, 'F');
-  doc.setFillColor(34, 197, 94);
+  doc.setFillColor(196, 227, 68);
   doc.rect(0, 80, pw, 4, 'F');
+
+  if (logoUrl) {
+    doc.setFillColor(255, 255, 255);
+    doc.roundedRect(32, 16, 50, 50, 8, 8, 'F');
+    doc.addImage(logoUrl, 'PNG', 35, 19, 44, 44);
+  }
 
   doc.setTextColor(255, 255, 255);
   doc.setFontSize(16);
   doc.setFont('helvetica', 'bold');
-  doc.text(companyName.toUpperCase(), 36, 34);
+  doc.text(companyName.toUpperCase(), logoUrl ? 94 : 36, 34);
 
-  doc.setTextColor(74, 222, 128);
+  doc.setTextColor(196, 227, 68);
   doc.setFontSize(11);
-  doc.text('CERTIFICATE OF ADVANCE INCOME / WITHHOLDING TAX (WHT / AIT)', 36, 58);
+  doc.text('CERTIFICATE OF ADVANCE INCOME / WITHHOLDING TAX (WHT / AIT)', logoUrl ? 94 : 36, 58);
 
   doc.setTextColor(30, 41, 59);
   doc.setFont('helvetica', 'normal');
@@ -227,7 +243,7 @@ export function exportWhtCertificatePdf(row: WhtScheduleRow, companyName = 'Nova
       ['Net Interest Disbursed (LKR)', formatLKR(row.netPayable)],
     ],
     theme: 'grid',
-    headStyles: { fillColor: [8, 36, 25], textColor: [74, 222, 128] },
+    headStyles: { fillColor: [13, 74, 31], textColor: [196, 227, 68] },
     styles: { fontSize: 10, cellPadding: 8 },
     margin: { left: 36, right: 36 },
   });
@@ -261,6 +277,46 @@ async function fetchNgzLogoDataUrl(): Promise<string | null> {
   }
 }
 
+function drawPdfWatermark(doc: jsPDF, logoUrl: string | null, size = 300) {
+  if (!logoUrl) return;
+  const pw = doc.internal.pageSize.getWidth();
+  const ph = doc.internal.pageSize.getHeight();
+  const x = (pw - size) / 2;
+  const y = (ph - size) / 2;
+  try {
+    const anyDoc = doc as unknown as {
+      saveGraphicsState?: () => void;
+      restoreGraphicsState?: () => void;
+      setGState?: (g: unknown) => void;
+      GState?: new (opts: { opacity: number }) => unknown;
+    };
+    if (anyDoc.saveGraphicsState && anyDoc.setGState && anyDoc.GState && anyDoc.restoreGraphicsState) {
+      anyDoc.saveGraphicsState();
+      anyDoc.setGState(new anyDoc.GState({ opacity: 0.08 }));
+      doc.addImage(logoUrl, 'PNG', x, y, size, size);
+      anyDoc.restoreGraphicsState();
+      return;
+    }
+  } catch {
+    // Fallback below if graphics state unavailable
+  }
+  doc.addImage(logoUrl, 'PNG', x, y, size, size);
+}
+
+function drawCheckOption(doc: jsPDF, x: number, y: number, label: string, checked: boolean) {
+  doc.setDrawColor(100, 116, 139);
+  doc.setLineWidth(0.8);
+  doc.rect(x, y - 8, 9, 9);
+  if (checked) {
+    doc.setFillColor(13, 74, 31);
+    doc.rect(x + 1.5, y - 6.5, 6, 6, 'F');
+  }
+  doc.setTextColor(15, 23, 42);
+  doc.setFont('helvetica', checked ? 'bold' : 'normal');
+  doc.setFontSize(8.5);
+  doc.text(label, x + 13, y);
+}
+
 export async function exportNGZProposalPdf(params: {
   proposalNo: string;
   agreementNo?: string;
@@ -289,113 +345,253 @@ export async function exportNGZProposalPdf(params: {
   advisorBranch?: string;
   advisorRegion?: string;
   advisorZone?: string;
+  status?: string;
 }) {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
   const pw = doc.internal.pageSize.getWidth();
   const logoUrl = await fetchNgzLogoDataUrl();
+  drawPdfWatermark(doc, logoUrl, 310);
 
+  // PAGE 1 — Matches official "Proposal__Final _.pdf" structure
   if (logoUrl) {
-    doc.addImage(logoUrl, 'PNG', 32, 22, 62, 62);
+    doc.addImage(logoUrl, 'PNG', 34, 24, 64, 64);
   }
 
-  doc.setTextColor(21, 101, 52);
+  doc.setTextColor(13, 74, 31);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(14);
-  doc.text('NOVA GREEN ZEST (PVT) - LTD', 106, 36);
+  doc.text('NOVA GREEN ZEST (PVT) - LTD', 110, 38);
 
   doc.setTextColor(51, 65, 85);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
-  doc.text('Head Office : No.86/C/1/1, Barns Rathwaththa Mawatha, Balangoda.', 106, 50);
-  doc.text('Hot Line    : +94 452289814   |   Email : info@novagreenzest.com', 106, 62);
-  doc.text('Web         : www.novagreenzest.com', 106, 74);
+  doc.text('Head Office : No.86/C/1/1, Barns Rathwaththa Mawatha, Balangoda.', 110, 52);
+  doc.text('Hot Line    : +94 452289814', 110, 64);
+  doc.text('Email       : info@novagreenzest.com   |   Web : www.novagreenzest.com', 110, 76);
 
-  // Right metadata box (Register No / Proposal No / Agreement No)
-  doc.setFillColor(219, 234, 254);
-  doc.rect(pw - 160, 22, 128, 66, 'F');
+  // Right slate-blue header box (Register No, Proposal No, Agreement No)
+  doc.setFillColor(148, 179, 206);
+  doc.rect(pw - 178, 22, 144, 68, 'F');
   doc.setTextColor(15, 23, 42);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
-  doc.text('Register No : PV 00349123', pw - 152, 36);
-  doc.text(`Proposal No : ${params.proposalNo}`, pw - 152, 54);
-  doc.text(`Agreement   : ${params.agreementNo || params.proposalNo.replace('PROP', 'NGZ')}`, pw - 152, 72);
+  doc.setFontSize(8.2);
+  doc.text('Register No : PV 00349123', pw - 106, 36, { align: 'center' });
+  doc.setFillColor(255, 255, 255);
+  doc.rect(pw - 170, 41, 128, 15, 'F');
+  doc.rect(pw - 170, 68, 128, 15, 'F');
+  doc.setFontSize(7.5);
+  doc.text(`Proposal No : ${params.proposalNo}`, pw - 166, 51);
+  doc.text(
+    `Agreement No : ${params.agreementNo || params.proposalNo.replace('PROP', 'NGZ')}`,
+    pw - 166,
+    78
+  );
 
   doc.setTextColor(15, 23, 42);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
-  doc.text('Cultivation Investment Proposal Form', pw / 2, 104, { align: 'center' });
+  doc.text('Cultivation Investment Proposal Form', pw / 2, 108, { align: 'center' });
+
+  const initialsName = params.investorName
+    .trim()
+    .split(/\s+/)
+    .map((p, idx, arr) => (idx === arr.length - 1 ? p : `${p[0].toUpperCase()}.`))
+    .join(' ');
+
+  // 01. Details of Proposer
+  autoTable(doc, {
+    startY: 120,
+    head: [['01. Details of Proposer', 'Recorded Particulars']],
+    body: [
+      ['1.1  Full Name', params.investorName.toUpperCase()],
+      ['1.2  Name with Initials', initialsName.toUpperCase()],
+      ['1.3  Residential Address', params.address],
+      ['1.4  Phone No', `${params.phone}     |     1.5 Date of Birth : ${params.dob || '—'}`],
+      ['1.6  NIC / Driving License / Passport', params.nicOrPassport],
+      ['1.7  Occupation', params.occupation || '—'],
+    ],
+    theme: 'grid',
+    headStyles: { fillColor: [197, 224, 180], textColor: [15, 23, 42], fontStyle: 'bold' },
+    styles: { fontSize: 8.6, cellPadding: 5.5, textColor: [15, 23, 42] },
+    columnStyles: { 0: { cellWidth: 168, fontStyle: 'bold' } },
+    margin: { left: 34, right: 34 },
+  });
+
+  // 02. Details of Nominee
+  autoTable(doc, {
+    startY: (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 12,
+    head: [['02. Details of Nominee (Full Name)', 'ID No / Date of Birth', 'Relationship', '%']],
+    body: [
+      [params.nomineeName || '—', params.nomineeNic || '—', params.nomineeRelationship || '—', params.nomineeName ? '100%' : '—'],
+      ['', '', '', ''],
+      ['', '', '', ''],
+    ],
+    theme: 'grid',
+    headStyles: { fillColor: [197, 224, 180], textColor: [15, 23, 42], fontStyle: 'bold' },
+    styles: { fontSize: 8.5, cellPadding: 5.5, minCellHeight: 18 },
+    columnStyles: { 3: { halign: 'center', cellWidth: 42 } },
+    margin: { left: 34, right: 34 },
+  });
+
+  // 03. Details of Cultivation Investment Header Strip
+  let yCur = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 14;
+  doc.setFillColor(197, 224, 180);
+  doc.rect(34, yCur, pw - 68, 20, 'F');
+  doc.setTextColor(15, 23, 42);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.text('03. Details of Cultivation Investment', 42, yCur + 13);
+
+  yCur += 36;
+  const pnLower = (params.planName || '').toLowerCase();
+  const isAgar = pnLower.includes('agar');
+  const isPriv1 = pnLower.includes('01') || pnLower.includes('priv') && !pnLower.includes('02');
+  const isPriv2 = pnLower.includes('02');
+  const isGold = pnLower.includes('gold');
+  const isOther = !isAgar && !isPriv1 && !isPriv2 && !isGold;
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.8);
+  doc.text('3.1  Investment Type :', 36, yCur);
+  drawCheckOption(doc, 165, yCur, 'Agarwood Plan', isAgar);
+  drawCheckOption(doc, 325, yCur, 'Golden Harvest Plan', isGold);
+  drawCheckOption(doc, 165, yCur + 18, 'Privilege Plan 01', isPriv1);
+  drawCheckOption(doc, 325, yCur + 18, `Other (${isOther ? params.planName : '—'})`, isOther);
+  drawCheckOption(doc, 165, yCur + 36, 'Privilege Plan 02', isPriv2);
+
+  yCur += 62;
+  doc.setFont('helvetica', 'bold');
+  doc.text(`3.2  Investment Period : ${(params.tenureMonths / 12).toFixed(1)} Year(s) (${params.tenureMonths} Months)`, 36, yCur);
+  doc.text('3.3  Payment Method :', 300, yCur);
+  drawCheckOption(doc, 405, yCur, 'Cash / Transfer', true);
+  drawCheckOption(doc, 495, yCur, 'Cheque', false);
+
+  yCur += 24;
+  doc.text('3.4  Investment Method :', 36, yCur);
+  drawCheckOption(doc, 165, yCur, 'Single Installment', true);
+  doc.text(`Commencement Date : ${params.startDate}`, 325, yCur);
+
+  // PAGE 2 — Investment Financials, Bank Details & Head Office Sign-Off
+  doc.addPage();
+  drawPdfWatermark(doc, logoUrl, 310);
 
   const totalInterest = params.principalAmount * (params.annualInterestRate / 100) * (params.tenureMonths / 12);
   const benefitMonthly = totalInterest / Math.max(1, params.tenureMonths);
+  const periodicAmount =
+    params.payoutFrequency === 'annual'
+      ? benefitMonthly * 12
+      : params.payoutFrequency === 'at_maturity'
+      ? totalInterest
+      : benefitMonthly;
+
+  let y2 = 42;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.2);
+  doc.setTextColor(15, 23, 42);
+  doc.text('3.5  Investment Amount (Rs.) :', 36, y2);
+  doc.setDrawColor(100, 116, 139);
+  doc.rect(195, y2 - 12, 220, 18);
+  doc.text(formatLKR(params.principalAmount), 204, y2);
+
+  y2 += 30;
+  doc.text('3.6  Benefit Method :', 36, y2);
+  drawCheckOption(doc, 150, y2, 'Monthly', params.payoutFrequency === 'monthly');
+  drawCheckOption(doc, 150, y2 + 18, 'Annually / Quarterly', params.payoutFrequency === 'annual' || params.payoutFrequency === 'quarterly');
+  drawCheckOption(doc, 150, y2 + 36, 'At Maturity', params.payoutFrequency === 'at_maturity');
+  doc.setFont('helvetica', 'bold');
+  doc.text(`3.7  Benefit Date : ${params.startDate.slice(8, 10)} Day of Month`, 335, y2);
+
+  y2 += 60;
+  doc.text('3.8  Benefit Amount :', 36, y2);
+  doc.rect(195, y2 - 12, 220, 18);
+  doc.text(formatLKR(periodicAmount), 204, y2);
+
+  y2 += 28;
+  doc.text('3.9  Investment Maturity Date :', 36, y2);
+  doc.rect(195, y2 - 12, 220, 18);
+  doc.text(params.maturityDate, 204, y2);
+
+  y2 += 28;
+  doc.text('3.10 Investment Maturity Benefits :', 36, y2);
+  doc.rect(195, y2 - 12, 220, 18);
+  doc.text(formatLKR(params.principalAmount + totalInterest), 204, y2);
 
   autoTable(doc, {
-    startY: 118,
-    head: [['01. Details of Proposer', 'Particulars']],
+    startY: y2 + 24,
+    head: [['04. Bank Details (Copy of Passbook / Statement Required)', 'Account Information']],
     body: [
-      ['1.1 Full Legal Name', params.investorName],
-      ['1.2 Residential Address', params.address],
-      ['1.3 Phone Number', params.phone],
-      ['1.4 Date of Birth', params.dob || '—'],
-      ['1.5 NIC / DL / Passport', params.nicOrPassport],
-      ['1.6 Occupation', params.occupation || '—'],
+      ['Account Holder Name', params.bankHolder || params.investorName],
+      ['Bank Name', params.bankName || '—'],
+      ['Bank Account No', params.bankAccountNo || '—'],
+      ['Bank Branch', params.bankBranch || '—'],
     ],
     theme: 'grid',
-    headStyles: { fillColor: [187, 214, 150], textColor: [15, 23, 42] },
-    styles: { fontSize: 8.5, cellPadding: 5 },
-    margin: { left: 32, right: 32 },
+    headStyles: { fillColor: [197, 224, 180], textColor: [15, 23, 42], fontStyle: 'bold' },
+    styles: { fontSize: 8.8, cellPadding: 6 },
+    columnStyles: { 0: { cellWidth: 195, fontStyle: 'bold' } },
+    margin: { left: 34, right: 34 },
   });
 
-  autoTable(doc, {
-    startY: (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 10,
-    head: [['02. Details of Nominee', 'NIC / DOB', 'Relationship', '%']],
-    body: [[params.nomineeName || '—', params.nomineeNic || '—', params.nomineeRelationship || '—', params.nomineeName ? '100%' : '—']],
-    theme: 'grid',
-    headStyles: { fillColor: [187, 214, 150], textColor: [15, 23, 42] },
-    styles: { fontSize: 8.5, cellPadding: 5 },
-    margin: { left: 32, right: 32 },
-  });
+  const declY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 18;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.2);
+  doc.setTextColor(51, 65, 85);
+  doc.text(
+    'I hereby declare that the particulars given above are true and accurate, and confirm that I have read, understood, and accepted the terms and conditions prior to signing.',
+    36,
+    declY,
+    { maxWidth: pw - 72 }
+  );
 
-  autoTable(doc, {
-    startY: (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 10,
-    head: [['03. Details of Cultivation Investment', 'Approved Schedule Values']],
-    body: [
-      ['3.1 Investment Type / Plan', params.planName],
-      ['3.2 Investment Period', `${(params.tenureMonths / 12).toFixed(1)} Year(s) (${params.tenureMonths} Months)`],
-      ['3.3 Benefit / Payout Method', params.payoutFrequency.replace('_', ' ').toUpperCase()],
-      ['3.4 Commencement Date', params.startDate],
-      ['3.5 Investment Amount (Rs.)', formatLKR(params.principalAmount)],
-      ['3.6 Periodic / Monthly Benefit', formatLKR(benefitMonthly)],
-      ['3.7 Investment Maturity Date', params.maturityDate],
-      ['3.8 Maturity Total Benefits (Rs.)', formatLKR(params.principalAmount + totalInterest)],
-    ],
-    theme: 'grid',
-    headStyles: { fillColor: [187, 214, 150], textColor: [15, 23, 42] },
-    styles: { fontSize: 8.5, cellPadding: 5 },
-    margin: { left: 32, right: 32 },
-  });
+  doc.setFontSize(8.8);
+  doc.setTextColor(15, 23, 42);
+  doc.text('.................................................', 44, declY + 46);
+  doc.setFont('helvetica', 'bold');
+  doc.text('Signature of Applicant', 44, declY + 60);
+  doc.text('.................................................', pw - 196, declY + 46);
+  doc.text('Date', pw - 196, declY + 60);
 
-  autoTable(doc, {
-    startY: (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 10,
-    head: [['04. Bank Details & Advisor Allocation', 'Details']],
-    body: [
-      ['Bank Account Holder', params.bankHolder || params.investorName],
-      ['Bank Name & Branch', `${params.bankName || '—'} — ${params.bankBranch || '—'}`],
-      ['Bank Account Number', params.bankAccountNo || '—'],
-      ['Advisor Name / Code', `${params.advisorName || '—'} (${params.advisorCode || '—'})`],
-      ['Advisor Branch / Region / Zone', `${params.advisorBranch || '—'} / ${params.advisorRegion || '—'} / ${params.advisorZone || '—'}`],
-    ],
-    theme: 'grid',
-    headStyles: { fillColor: [187, 214, 150], textColor: [15, 23, 42] },
-    styles: { fontSize: 8.5, cellPadding: 5 },
-    margin: { left: 32, right: 32 },
-  });
+  // Advisor Details Box (Left) + FOR HEAD OFFICE USE ONLY Box (Right)
+  const boxY = declY + 88;
+  doc.setFillColor(197, 224, 180);
+  doc.rect(34, boxY, 310, 18, 'F');
+  doc.setFontSize(8.8);
+  doc.text('Advisor Details', 42, boxY + 12);
+  doc.setDrawColor(148, 163, 184);
+  doc.rect(34, boxY, 310, 154);
 
-  const finalY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 34;
-  doc.setFontSize(9);
-  doc.text('.................................................', 44, finalY);
-  doc.text('Signature of Applicant / Investor', 44, finalY + 14);
-  doc.text('.................................................', pw - 196, finalY);
-  doc.text('Authorised Officer (Head Office)', pw - 196, finalY + 14);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.3);
+  doc.text(`Advisor Name   : ${params.advisorName || '—'}`, 42, boxY + 34);
+  doc.text(`Advisor Code   : ${params.advisorCode || '—'}`, 42, boxY + 50);
+  doc.text(`Advisor Branch : ${params.advisorBranch || '—'}`, 42, boxY + 66);
+  doc.text(`Advisor Region : ${params.advisorRegion || '—'}`, 42, boxY + 82);
+  doc.text(`Advisor Zone   : ${params.advisorZone || '—'}`, 42, boxY + 98);
+  doc.text('Date : ..................   Signature : ........................', 42, boxY + 122);
+  doc.text('Signature of ZM / RM : ....................................', 42, boxY + 142);
+
+  doc.setFillColor(148, 179, 206);
+  doc.rect(356, boxY, pw - 390, 154, 'F');
+  doc.setTextColor(15, 23, 42);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.8);
+  const hoCenterX = 356 + (pw - 390) / 2;
+  doc.text('FOR HEAD OFFICE USE ONLY', hoCenterX, boxY + 18, { align: 'center' });
+
+  doc.setFontSize(8);
+  doc.text('Data Checked', hoCenterX, boxY + 38, { align: 'center' });
+  doc.setFillColor(255, 255, 255);
+  doc.rect(372, boxY + 43, pw - 422, 18, 'F');
+
+  doc.text('Data Entered', hoCenterX, boxY + 76, { align: 'center' });
+  doc.rect(372, boxY + 81, pw - 422, 18, 'F');
+
+  doc.text('Proposal Approved', hoCenterX, boxY + 114, { align: 'center' });
+  doc.rect(372, boxY + 119, pw - 422, 18, 'F');
+  if (params.status === 'approved') {
+    doc.setTextColor(13, 74, 31);
+    doc.text('APPROVED & SCHEDULED', hoCenterX, boxY + 131, { align: 'center' });
+  }
 
   doc.save(`NGZ_Proposal_Form_${params.proposalNo}.pdf`);
 }
@@ -426,54 +622,47 @@ export async function exportNGZAgreementSchedulePdf(params: {
   securityText?: string;
   executionTown?: string;
 }) {
-  // Legal Size Document: 8.5" x 14" (612 x 1008 pt)
+  // Legal Size Document: 8.5" x 14" (612 x 1008 pt) — matches Agreement.pdf
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'legal' });
   const pw = doc.internal.pageSize.getWidth();
   const ph = doc.internal.pageSize.getHeight();
   const logoUrl = await fetchNgzLogoDataUrl();
+  drawPdfWatermark(doc, logoUrl, 340);
 
-  // Branded NGZ Forest Header Rule
-  doc.setFillColor(8, 36, 25);
-  doc.rect(0, 0, pw, 10, 'F');
+  doc.setFillColor(13, 74, 31);
+  doc.rect(0, 0, pw, 8, 'F');
 
-  doc.setTextColor(8, 36, 25);
+  doc.setTextColor(13, 74, 31);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(15);
-  doc.text('NOVA GREEN ZEST (PVT) - LTD', 40, 44);
+  doc.text('NOVA GREEN ZEST (PVT) - LTD', 44, 46);
 
   if (logoUrl) {
-    doc.addImage(logoUrl, 'PNG', pw - 106, 22, 66, 66);
+    doc.addImage(logoUrl, 'PNG', pw - 112, 24, 68, 68);
   }
 
-  doc.setTextColor(51, 65, 85);
+  doc.setTextColor(30, 41, 59);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);
-  doc.text('Register No : PV 00349123   |   Incorporated under Companies Act No. 07 of 2007', 40, 60);
-  doc.text('Head Office : No.86/C/1/1, Barns Rathwaththa Mawatha, Balangoda.', 40, 73);
-  doc.text('Hot Line    : +94-452289814   |   Email : info@novagreenzest.com   |   www.novagreenzest.com', 40, 86);
+  doc.text('Register No : PV 00349123', 44, 61);
+  doc.text('Head Office : No.86/C/1/1, Barns Rathwaththa Mawatha, Balangoda.', 44, 74);
+  doc.text('Hot Line    : +94-452289814   |   Email : info@novagreenzest.com', 44, 87);
+  doc.text('Web         : www.novagreenzest.com', 44, 100);
 
-  doc.setDrawColor(22, 163, 74);
-  doc.setLineWidth(1.5);
-  doc.line(40, 102, pw - 40, 102);
-
-  // Legal Schedule & Agreement No Banner
-  doc.setFillColor(240, 253, 244);
-  doc.roundedRect(40, 112, pw - 80, 42, 4, 4, 'F');
-  doc.setTextColor(8, 36, 25);
+  doc.setTextColor(15, 23, 42);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(11.5);
-  doc.text('SCHEDULE — CULTIVATION AGREEMENT (LEGAL)', 52, 132);
-  doc.setFontSize(9);
-  doc.setTextColor(21, 128, 61);
-  doc.text(`PRODUCT - ${params.planName.toUpperCase()}`, 52, 146);
-
-  doc.setTextColor(8, 36, 25);
   doc.setFontSize(10.5);
-  doc.text(`AGREEMENT NO : ${params.agreementNo}`, pw - 52, 132, { align: 'right' });
+  doc.text('SCHEDULE', 44, 128);
+  doc.text(`AGREEMENT NO : ${params.agreementNo}`, pw - 44, 128, { align: 'right' });
+
+  doc.setFontSize(10);
+  doc.setTextColor(13, 74, 31);
+  doc.text(`PRODUCT - ${params.planName.toUpperCase()}`, 44, 152);
   if (params.proposalNo) {
-    doc.setFontSize(8.5);
     doc.setFont('helvetica', 'normal');
-    doc.text(`Proposal Ref : ${params.proposalNo}`, pw - 52, 146, { align: 'right' });
+    doc.setFontSize(8.5);
+    doc.setTextColor(71, 85, 105);
+    doc.text(`Proposal Ref : ${params.proposalNo}`, pw - 44, 152, { align: 'right' });
   }
 
   const totalInterest = params.principalAmount * (params.annualInterestRate / 100) * (params.tenureMonths / 12);
@@ -493,30 +682,30 @@ export async function exportNGZAgreementSchedulePdf(params: {
     params.beneficiaryText || `${params.nomineeName || '—'} (NIC - ${params.nomineeNic || '—'})`;
 
   autoTable(doc, {
-    startY: 164,
-    head: [['Schedule Item (Agreement.pdf Clauses 01–10)', 'Executed Particulars']],
+    startY: 166,
+    head: [['Schedule Clause (Agreement Clauses 01–10)', 'Executed Particulars']],
     body: [
-      ['01.i   Purchaser Full Name', params.investorName],
+      ['01.i   Personal Details — Full Name ("Purchaser")', params.investorName],
       ['01.ii  Name with Initials', initialsName],
       ['01.iii Residential Address', params.address],
       ['01.iv  NIC / Passport No', params.nicOrPassport],
-      ['01.v   Beneficiary & NIC', beneficiaryLine],
-      ['02.i   Date of Commencement', params.startDate],
-      ['02.ii  Date of Termination / Maturity', params.maturityDate],
-      ['03.    Total Contribution for Period', formatLKR(params.principalAmount)],
+      ['01.v   Name of Beneficiary', beneficiaryLine],
+      ['02.i   Date of Commencement of this Agreement', params.startDate],
+      ['02.ii  Date of Termination of this Agreement', params.maturityDate],
+      ['03.    Total Contribution for Period', `${formatLKR(params.principalAmount)} (${numberToWordsLKR(params.principalAmount)})`],
       ['04.    Cultivation Term', termLabel],
       ['05.    Mode of Payment', modeLabel],
-      ['06.    Average Total Investment Value at End', formatLKR(endValue)],
-      ['07.    Monthly Average Harvest Income', formatLKR(monthlyIncome)],
-      ['08.    Harvest Income Due Date', dueDay],
-      ['09.    Allocated Extent of Land / Trees', params.allocatedExtent || 'Designated Nova Green Zest Estate Block'],
-      ['10.    Security', params.securityText || 'Land as security will be provided based on total payment amount (as per Agreement Clauses 07–11).'],
+      ['06.    Average Total Investment Value at End', `${formatLKR(endValue)} (${numberToWordsLKR(endValue)})`],
+      ['07.    Monthly Average Harvest Income', `${formatLKR(monthlyIncome)} (${numberToWordsLKR(monthlyIncome)})`],
+      ['08.    Monthly Average Harvest Income Due Date', dueDay],
+      ['09.    Allocated Extent of the Land / Trees', params.allocatedExtent || 'Designated Nova Green Zest Estate Block'],
+      ['10.    Security', params.securityText || 'Land as security will be provided based on the total payment amount (as per Agreement Clauses 07–11).'],
     ],
     theme: 'grid',
-    headStyles: { fillColor: [8, 36, 25], textColor: [74, 222, 128], fontStyle: 'bold' },
+    headStyles: { fillColor: [13, 74, 31], textColor: [196, 227, 68], fontStyle: 'bold' },
     styles: { fontSize: 8.6, cellPadding: 5, textColor: [15, 23, 42] },
-    columnStyles: { 0: { cellWidth: 205, fontStyle: 'bold' } },
-    margin: { left: 40, right: 40 },
+    columnStyles: { 0: { cellWidth: 210, fontStyle: 'bold' } },
+    margin: { left: 44, right: 44 },
   });
 
   const yearsCount = Math.max(1, Math.ceil(params.tenureMonths / 12));
@@ -528,57 +717,73 @@ export async function exportNGZAgreementSchedulePdf(params: {
   ]);
 
   autoTable(doc, {
-    startY: (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 10,
-    head: [['11. Payment Structure — Year', 'Total Contribution for Period', 'Monthly Average Harvest Income', 'Investment Value at End']],
+    startY: (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 12,
+    head: [['11. Payment Structure — Year', 'Total Contribution for Period', 'Monthly Average Harvest Income', 'Investment Value at the End of Agreement']],
     body: yearRows,
     theme: 'grid',
-    headStyles: { fillColor: [22, 163, 74], textColor: [255, 255, 255], fontStyle: 'bold' },
-    styles: { fontSize: 8.5, halign: 'center', cellPadding: 4.5 },
-    margin: { left: 40, right: 40 },
+    headStyles: { fillColor: [21, 94, 42], textColor: [255, 255, 255], fontStyle: 'bold' },
+    styles: { fontSize: 8.5, halign: 'center', cellPadding: 5 },
+    margin: { left: 44, right: 44 },
   });
 
-  let legalY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 18;
+  const sig1Y = Math.max((doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 52, ph - 90);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.2);
-  doc.setTextColor(8, 36, 25);
-  doc.text('KEY AGREEMENT COVENANTS & CLAUSE 06 EARLY TERMINATION TERMS', 40, legalY);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.setTextColor(51, 65, 85);
-  const clauses = [
-    '• Management (Clauses 1–3): Vendor cultivates, maintains, harvests, and markets produce on allocated land, remitting monthly harvest income on the due date in Clause 08 and returning the Principal contribution upon final settlement.',
-    '• Early Cancellation / Termination Penalty (Clause 6): Under the Agreement, the Purchaser has no automatic right to demand unconditional refund during the active term. Any early termination approved at Vendor discretion is subject to Company early-termination penalty, deduction of benefits already paid, and administrative charges.',
-    `• Execution & Jurisdiction (Clause 20): Governed by the Laws of Sri Lanka. Executed at ${params.executionTown || 'Moratuwa / Balangoda'}, with disputes subject to Ratnapura or Colombo District Jurisdiction.`,
-  ];
-  legalY += 12;
-  clauses.forEach((c) => {
-    const wrapped = doc.splitTextToSize(c, pw - 80) as string[];
-    doc.text(wrapped, 40, legalY);
-    legalY += wrapped.length * 10 + 3;
-  });
-
-  const signY = Math.max(legalY + 24, ph - 115);
-  doc.setFontSize(8.8);
+  doc.setFontSize(9);
   doc.setTextColor(15, 23, 42);
-  doc.text('..................................................', 40, signY);
-  doc.setFont('helvetica', 'bold');
-  doc.text('12. Vendor Signature (Nova Green Zest (Pvt) Ltd)', 40, signY + 13);
-  doc.setFont('helvetica', 'normal');
-  doc.text('NIC / Authorisation & Company Seal', 40, signY + 25);
+  doc.text('12. Vendor Signature : .....................................', 44, sig1Y);
+  doc.text('Purchaser Signature : .....................................', pw - 270, sig1Y);
 
-  doc.text('..................................................', pw - 245, signY);
-  doc.setFont('helvetica', 'bold');
-  doc.text(`Purchaser : ${params.investorName}`, pw - 245, signY + 13);
-  doc.setFont('helvetica', 'normal');
-  doc.text(`NIC No : ${params.nicOrPassport}`, pw - 245, signY + 25);
+  // PAGE 2 — Legal Terms & Covenants + Witnesses
+  doc.addPage();
+  drawPdfWatermark(doc, logoUrl, 340);
 
-  doc.text('Witness 1 : Name / NIC / Sig ......................', 40, signY + 54);
-  doc.text('Witness 2 : Name / NIC / Sig ......................', pw - 245, signY + 54);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.setTextColor(13, 74, 31);
+  doc.text(`AGREEMENT NO : ${params.agreementNo}`, pw - 44, 44, { align: 'right' });
+  doc.text('CULTIVATION & INVESTMENT AGREEMENT — KEY LEGAL COVENANTS', 44, 68);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.8);
+  doc.setTextColor(30, 41, 59);
+  const clauses = [
+    '• Parties & Purpose (Clauses 1–3): Executed between Nova Green Zest (Pvt) Ltd (Reg: PV 00349123, Balangoda) ("Vendor / Lessor") and the Purchaser named in Schedule Clause 01. The Vendor cultivates, maintains, harvests, and markets agricultural produce and distributes monthly harvest income on Clause 08 dates, settling the final Principal Contribution on maturity.',
+    '• Term Extension & Force Majeure (Clauses 4 & 16): Should natural disasters or statutory events outside the Vendor’s control disrupt cultivation for more than six (6) months, an equitable maintenance extension applies to preserve crop yield.',
+    '• Receipts & Payments (Clause 5): All contributions remitted to the Vendor are acknowledged strictly by official printed or digital Company receipts issued by Nova Green Zest (Pvt) Ltd.',
+    '• Early Cancellation / Termination Penalty (Clause 6): The Purchaser acknowledges that funds deployed into cultivation cannot be demanded as an unconditional refund prior to maturity; any discretionary early termination is subject to applicable penalty deductions, recovery of benefits disbursed, and administrative charges.',
+    '• Land Security & Cultivation Inspection (Clauses 7–15): For qualifying long-term agreements, leasehold land security applies per Clause 09–11, and Purchaser/representatives may inspect allocated blocks with 5 days prior written notice (Clause 15).',
+    '• Notices & Death of Purchaser (Clauses 18–19): Upon documented demise of the Purchaser, benefits continue strictly to the verified Beneficiary recorded in Schedule Clause 01.v.',
+    `• Governing Law & Execution (Clause 20): Governed by the Laws of the Democratic Socialist Republic of Sri Lanka. Disputes fall under Ratnapura or Colombo District Jurisdiction. Executed at ${params.executionTown || 'Moratuwa / Balangoda'}.`,
+  ];
+
+  let cy = 94;
+  clauses.forEach((c) => {
+    const wrapped = doc.splitTextToSize(c, pw - 88) as string[];
+    doc.text(wrapped, 44, cy);
+    cy += wrapped.length * 12 + 8;
+  });
+
+  const signY2 = Math.max(cy + 40, ph - 200);
+  doc.setFontSize(9);
+  doc.setTextColor(15, 23, 42);
+  doc.text('..................................................', 44, signY2);
+  doc.setFont('helvetica', 'bold');
+  doc.text('Vendor (Nova Green Zest (Pvt) Ltd)', 44, signY2 + 14);
+  doc.setFont('helvetica', 'normal');
+  doc.text('Authorised Director / Seal', 44, signY2 + 27);
+
+  doc.text('..................................................', pw - 250, signY2);
+  doc.setFont('helvetica', 'bold');
+  doc.text(`Purchaser : ${params.investorName}`, pw - 250, signY2 + 14);
+  doc.setFont('helvetica', 'normal');
+  doc.text(`NIC No : ${params.nicOrPassport}`, pw - 250, signY2 + 27);
+
+  doc.text('Witness 1 : Name / NIC / Sig ......................', 44, signY2 + 72);
+  doc.text('Witness 2 : Name / NIC / Sig ......................', pw - 250, signY2 + 72);
 
   doc.setFontSize(7.5);
   doc.setTextColor(100, 116, 139);
-  doc.text(`Legal Size Printout (8.5" x 14") | Agreement No: ${params.agreementNo} | Nova Green Zest (Pvt) Ltd.`, pw / 2, ph - 18, {
+  doc.text(`Legal Size Printout (8.5" x 14") | Agreement No: ${params.agreementNo} | Nova Green Zest (Pvt) Ltd.`, pw / 2, ph - 22, {
     align: 'center',
   });
 
@@ -606,10 +811,11 @@ export async function exportTerminationSettlementPdf(params: {
   const pw = doc.internal.pageSize.getWidth();
   const ph = doc.internal.pageSize.getHeight();
   const logoUrl = await fetchNgzLogoDataUrl();
+  drawPdfWatermark(doc, logoUrl, 300);
 
   doc.setFillColor(127, 29, 29);
   doc.rect(0, 0, pw, 88, 'F');
-  doc.setFillColor(8, 36, 25);
+  doc.setFillColor(13, 74, 31);
   doc.rect(0, 88, pw, 4, 'F');
 
   if (logoUrl) {
@@ -638,7 +844,7 @@ export async function exportTerminationSettlementPdf(params: {
       ['Termination Grounds / Mutual Note', params.reason],
     ],
     theme: 'grid',
-    headStyles: { fillColor: [8, 36, 25], textColor: [74, 222, 128] },
+    headStyles: { fillColor: [13, 74, 31], textColor: [196, 227, 68] },
     styles: { fontSize: 9, cellPadding: 6 },
     columnStyles: { 0: { cellWidth: 190, fontStyle: 'bold' } },
     margin: { left: 36, right: 36 },
@@ -683,7 +889,7 @@ export async function exportTerminationSettlementPdf(params: {
 }
 
 /**
- * Official A4 Size Benefit / Harvest Income Payment Receipt (595 x 842 pt)
+ * Executive Official Payment Receipt / Invoice (Upgraded from Receipt Format.pdf)
  */
 export async function exportBenefitPayoutReceiptPdf(params: {
   receiptNo: string;
@@ -707,6 +913,9 @@ export async function exportBenefitPayoutReceiptPdf(params: {
   grossAmount: number;
   whtDeducted?: number;
   netPaidAmount: number;
+  businessAmount?: number;
+  balanceDue?: number;
+  paymentMethod?: 'Cash' | 'Bank Transfer' | 'Cheque' | 'Other';
   amountInWords?: string;
   issuedBy?: string;
 }) {
@@ -714,123 +923,156 @@ export async function exportBenefitPayoutReceiptPdf(params: {
   const pw = doc.internal.pageSize.getWidth();
   const ph = doc.internal.pageSize.getHeight();
   const logoUrl = await fetchNgzLogoDataUrl();
+  drawPdfWatermark(doc, logoUrl, 310);
 
-  // Dark Forest Top Header Banner
-  doc.setFillColor(8, 36, 25);
-  doc.rect(0, 0, pw, 96, 'F');
-  doc.setFillColor(34, 197, 94);
-  doc.rect(0, 96, pw, 4, 'F');
+  // Executive Emerald Top Band + Zest Lime Rule
+  doc.setFillColor(13, 74, 31);
+  doc.rect(0, 0, pw, 102, 'F');
+  doc.setFillColor(196, 227, 68);
+  doc.rect(0, 102, pw, 4, 'F');
 
   if (logoUrl) {
     doc.setFillColor(255, 255, 255);
-    doc.roundedRect(36, 18, 60, 60, 8, 8, 'F');
-    doc.addImage(logoUrl, 'PNG', 40, 22, 52, 52);
+    doc.roundedRect(36, 18, 66, 66, 10, 10, 'F');
+    doc.addImage(logoUrl, 'PNG', 40, 22, 58, 58);
   }
 
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(16);
-  doc.text('NOVA GREEN ZEST (PVT) LTD.', 108, 36);
+  doc.setFontSize(16.5);
+  doc.text('NOVA GREEN ZEST (PVT) LTD.', 116, 36);
 
-  doc.setTextColor(187, 247, 208);
-  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(196, 227, 68);
   doc.setFontSize(8.5);
-  doc.text('Reg No: PV 00349123  |  No.86/C/1/1, Barns Rathwaththa Mawatha, Balangoda', 108, 52);
-  doc.text('Hotline: +94 452289814  |  Email: info@novagreenzest.com  |  www.novagreenzest.com', 108, 66);
+  doc.text('Be Today Be Nature   |   Company Reg No : PV 00349123', 116, 51);
 
-  doc.setTextColor(74, 222, 128);
+  doc.setTextColor(226, 232, 240);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.2);
+  doc.text('Head Office: No.86/C/1/1, Barns Rathwaththa Mawatha, Balangoda', 116, 66);
+  doc.text('Hotline: +94 45 228 9814   •   info@novagreenzest.com   •   www.novagreenzest.com', 116, 79);
+
+  // Right Invoice / Receipt Badge
+  const isPaid = params.status === 'paid';
+  doc.setFillColor(196, 227, 68);
+  doc.roundedRect(pw - 188, 22, 152, 22, 4, 4, 'F');
+  doc.setTextColor(13, 74, 31);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10);
-  doc.text('BENEFIT PAYMENT RECEIPT', pw - 36, 36, { align: 'right' });
-  doc.setTextColor(255, 255, 255);
-  doc.setFontSize(9);
-  doc.text(`Receipt No: ${params.receiptNo}`, pw - 36, 52, { align: 'right' });
-  doc.setFontSize(8);
-  doc.text(`Paper Size: A4 Official Copy`, pw - 36, 66, { align: 'right' });
+  doc.text(isPaid ? 'OFFICIAL PAYMENT RECEIPT' : 'PAYMENT VOUCHER / INVOICE', pw - 112, 36, { align: 'center' });
 
-  // Receipt Title Strip & Stamp Badge
-  doc.setFillColor(240, 253, 244);
-  doc.roundedRect(36, 118, pw - 72, 46, 6, 6, 'F');
-  doc.setTextColor(8, 36, 25);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(12);
-  doc.text('HARVEST INCOME / BENEFIT DISBURSEMENT RECEIPT', 48, 138);
+  doc.setTextColor(255, 255, 255);
   doc.setFontSize(8.5);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(71, 85, 105);
-  doc.text(
-    `Issued Date: ${new Date().toLocaleDateString('en-LK')}   |   Agreement No: ${params.agreementNo}   |   Proposal: ${params.proposalNo}`,
-    48,
-    154
-  );
+  doc.text(`Ref No : ${params.receiptNo}`, pw - 36, 60, { align: 'right' });
+  const dateObj = params.paidAt ? new Date(params.paidAt) : new Date();
+  doc.text(`Date   : ${dateObj.toISOString().slice(0, 10)}   Time : ${dateObj.toTimeString().slice(0, 5)}`, pw - 36, 74, {
+    align: 'right',
+  });
 
-  // Status Stamp
-  const isPaid = params.status === 'paid';
-  doc.setFillColor(isPaid ? 22 : 217, isPaid ? 163 : 119, isPaid ? 74 : 6);
-  doc.roundedRect(pw - 134, 126, 86, 26, 4, 4, 'F');
-  doc.setTextColor(255, 255, 255);
+  // 2-Column Clean Summary Cards (Investor Particulars + Settlement Snapshot)
+  const cardY = 122;
+  doc.setDrawColor(226, 232, 240);
+  doc.setFillColor(248, 250, 252);
+  doc.roundedRect(36, cardY, (pw - 84) * 0.58, 92, 6, 6, 'FD');
+  doc.roundedRect(36 + (pw - 84) * 0.58 + 12, cardY, (pw - 84) * 0.42, 92, 6, 6, 'FD');
+
+  doc.setTextColor(13, 74, 31);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9);
-  doc.text(isPaid ? 'PAID & CREDITED' : params.status.toUpperCase(), pw - 91, 143, { align: 'center' });
+  doc.setFontSize(8.2);
+  doc.text('ISSUED TO / INVESTOR DETAILS', 48, cardY + 16);
 
-  autoTable(doc, {
-    startY: 180,
-    head: [['Customer & Agreement Details', 'Recorded Particulars']],
-    body: [
-      ['Customer / Investor Name', `${params.investorName} (${params.investorCode || 'Registered Investor'})`],
-      ['NIC / Passport No', params.nicOrPassport],
-      ['Residential Address / Phone', `${params.address || '—'}   |   Tel: ${params.phone || '—'}`],
-      ['Agreement No / Proposal No', `${params.agreementNo}   (Ref: ${params.proposalNo})`],
-      ['Cultivation Plan', params.planName],
-    ],
-    theme: 'grid',
-    headStyles: { fillColor: [8, 36, 25], textColor: [74, 222, 128] },
-    styles: { fontSize: 9, cellPadding: 6 },
-    columnStyles: { 0: { cellWidth: 180, fontStyle: 'bold' } },
-    margin: { left: 36, right: 36 },
+  doc.setTextColor(15, 23, 42);
+  doc.setFontSize(10.5);
+  doc.text(params.investorName, 48, cardY + 32);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.3);
+  doc.setTextColor(51, 65, 85);
+  doc.text(`NIC / ID : ${params.nicOrPassport}   •   Tel : ${params.phone || '—'}`, 48, cardY + 46);
+  doc.text(doc.splitTextToSize(`Address  : ${params.address || 'Registered on file'}`, (pw - 84) * 0.54), 48, cardY + 60);
+
+  const rightX = 36 + (pw - 84) * 0.58 + 24;
+  doc.setTextColor(13, 74, 31);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.2);
+  doc.text('AGREEMENT & STATUS', rightX, cardY + 16);
+  doc.setTextColor(15, 23, 42);
+  doc.setFontSize(8.8);
+  doc.text(`Agreement No : ${params.agreementNo}`, rightX, cardY + 33);
+  doc.text(`Proposal Ref : ${params.proposalNo}`, rightX, cardY + 47);
+  doc.text(`Plan         : ${params.planName.slice(0, 24)}`, rightX, cardY + 61);
+
+  doc.setFillColor(isPaid ? 22 : 217, isPaid ? 163 : 119, isPaid ? 74 : 6);
+  doc.roundedRect(rightX, cardY + 69, 96, 16, 3, 3, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFontSize(7.8);
+  doc.text(isPaid ? 'STATUS : SETTLED' : `STATUS : ${params.status.toUpperCase()}`, rightX + 48, cardY + 80, {
+    align: 'center',
   });
 
+  // Main Itemized Financial Table (Matching & upgrading Receipt Format.pdf fields)
   const wht = Number(params.whtDeducted || 0);
+  const businessAmt = Number(params.businessAmount || 0);
+  const balanceRemaining = Number(params.balanceDue || 0);
+
+  const tableRows: Array<[string, string]> = [
+    ['Purpose of Payment', `Short-Term Crop Harvest / Benefit Settlement — Inst #${params.installmentNo} (${params.payoutType.replace(/_/g, ' ').toUpperCase()})`],
+    ['Payment Reference / Bank Ref', params.bankReference || 'Scheduled Settlement'],
+    ['Scheduled Date / Settlement Date', `${params.dueDate}   →   ${params.paidAt ? params.paidAt.slice(0, 10) : 'Pending Disbursement'}`],
+    ['Credited Bank & Account No', `${params.bankName || 'Nominated Bank'} (${params.bankBranch || 'Main'}) — Acc: ${params.bankAccountNo || 'KYC Mandate'}`],
+    ...(businessAmt > 0 ? [['Contract Business / Principal Amount', formatLKR(businessAmt)] as [string, string]] : []),
+    ['Gross Benefit Amount', formatLKR(params.grossAmount)],
+    ['Statutory Tax / WHT Deducted', formatLKR(wht)],
+    ['NET PAYMENT DISBURSED / RECEIVED', formatLKR(params.netPaidAmount)],
+    ...(params.balanceDue !== undefined ? [['Remaining Contract Balance Due', formatLKR(balanceRemaining)] as [string, string]] : []),
+  ];
+
   autoTable(doc, {
-    startY: (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 14,
-    head: [['Benefit Settlement Particulars', 'Payment Details']],
-    body: [
-      ['Installment Number & Type', `Installment #${params.installmentNo} — ${params.payoutType.replace(/_/g, ' ').toUpperCase()}`],
-      ['Scheduled Due Date', params.dueDate],
-      ['Actual Settlement / Paid Date', params.paidAt ? params.paidAt.slice(0, 10) : 'Pending Disbursement'],
-      ['Bank Settlement / SLIPS Ref', params.bankReference || 'Scheduled Transfer'],
-      ['Credited Bank & Branch', `${params.bankName || 'Nominated Bank'} — ${params.bankBranch || 'Main Branch'}`],
-      ['Credited Account Number', params.bankAccountNo || 'As Per KYC Mandate'],
-      ['Gross Harvest Income Benefit', formatLKR(params.grossAmount)],
-      ['Withholding / Statutory Deduction', formatLKR(wht)],
-      ['NET BENEFIT AMOUNT PAID', formatLKR(params.netPaidAmount)],
-    ],
+    startY: cardY + 108,
+    head: [['Transaction & Settlement Particulars', 'Verified Details']],
+    body: tableRows,
     theme: 'grid',
-    headStyles: { fillColor: [22, 163, 74], textColor: [255, 255, 255] },
-    styles: { fontSize: 9.5, cellPadding: 6.5 },
-    columnStyles: { 0: { cellWidth: 195, fontStyle: 'bold' } },
+    headStyles: { fillColor: [13, 74, 31], textColor: [196, 227, 68], fontStyle: 'bold' },
+    styles: { fontSize: 9, cellPadding: 6.5, textColor: [15, 23, 42] },
+    columnStyles: { 0: { cellWidth: 205, fontStyle: 'bold' } },
     margin: { left: 36, right: 36 },
   });
 
-  let yPos = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 18;
+  let yPos = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 16;
+
+  // Payment Method Strip (Upgrading Cash / Cheque / Other from Receipt Format.pdf)
+  doc.setDrawColor(226, 232, 240);
+  doc.setFillColor(248, 250, 252);
+  doc.roundedRect(36, yPos, pw - 72, 30, 5, 5, 'FD');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.setTextColor(13, 74, 31);
+  doc.text('Payment Method :', 48, yPos + 18);
+  const pm = params.paymentMethod || (params.bankReference ? 'Bank Transfer' : 'Cash');
+  drawCheckOption(doc, 148, yPos + 18, 'Bank Transfer / SLIPS', pm === 'Bank Transfer');
+  drawCheckOption(doc, 290, yPos + 18, 'Cash', pm === 'Cash');
+  drawCheckOption(doc, 355, yPos + 18, 'Cheque', pm === 'Cheque');
+  drawCheckOption(doc, 430, yPos + 18, 'Other', pm === 'Other');
+
+  yPos += 40;
 
   if (params.amountInWords) {
-    doc.setFillColor(248, 250, 252);
-    doc.roundedRect(36, yPos, pw - 72, 34, 4, 4, 'F');
+    doc.setFillColor(240, 253, 244);
+    doc.roundedRect(36, yPos, pw - 72, 32, 5, 5, 'F');
     doc.setFontSize(8.5);
-    doc.setTextColor(71, 85, 105);
+    doc.setTextColor(13, 74, 31);
     doc.setFont('helvetica', 'bold');
-    doc.text(`AMOUNT IN WORDS : ${params.amountInWords.toUpperCase()}`, 46, yPos + 20);
-    yPos += 52;
+    doc.text(`AMOUNT IN WORDS : ${params.amountInWords.toUpperCase()}`, 48, yPos + 20);
+    yPos += 48;
   }
 
-  const signY = Math.max(yPos + 28, ph - 135);
+  const signY = Math.max(yPos + 34, ph - 132);
   doc.setTextColor(15, 23, 42);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);
   doc.text('.................................................', 40, signY);
   doc.setFont('helvetica', 'bold');
-  doc.text('Authorised Accountant / Finance Officer', 40, signY + 14);
+  doc.text('Checked By / Authorised Finance Officer', 40, signY + 14);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
   doc.text(`Prepared by: ${params.issuedBy || 'Nova Green Zest Treasury'}`, 40, signY + 26);
@@ -848,7 +1090,7 @@ export async function exportBenefitPayoutReceiptPdf(params: {
   doc.setFontSize(7.5);
   doc.setTextColor(100, 116, 139);
   doc.text(
-    'This is an official A4 computer-generated benefit payment receipt issued by Nova Green Zest (Pvt) Ltd. Queries: +94 452289814 | info@novagreenzest.com',
+    'Nova Green Zest (Pvt) Ltd. • Official A4 Payment Receipt (Reg: PV 00349123) • info@novagreenzest.com • www.novagreenzest.com',
     pw / 2,
     ph - 32,
     { align: 'center' }
@@ -944,7 +1186,7 @@ export function fmtPdfMoney(n: number | string | null | undefined): string {
   return formatLKR(n);
 }
 
-export function exportInvestorStatementPdf(params: {
+export async function exportInvestorStatementPdf(params: {
   investor: Investor;
   proposals: Proposal[];
   payouts: InvestorPayout[];
@@ -969,6 +1211,9 @@ export function exportInvestorStatementPdf(params: {
   });
 
   const pageWidth = doc.internal.pageSize.getWidth();
+  const logoUrl = await fetchNgzLogoDataUrl();
+  drawPdfWatermark(doc, logoUrl, 300);
+
   const invProposals = proposals.filter((p) => p.investor_id === investor.id);
   const allInvPayouts = payouts
     .filter((pay) => pay.investor_id === investor.id)
@@ -1005,13 +1250,19 @@ export function exportInvestorStatementPdf(params: {
   doc.setFillColor(196, 227, 68);
   doc.rect(0, 72, pageWidth, 4, 'F');
 
+  if (logoUrl) {
+    doc.setFillColor(255, 255, 255);
+    doc.roundedRect(26, 12, 50, 50, 7, 7, 'F');
+    doc.addImage(logoUrl, 'PNG', 29, 15, 44, 44);
+  }
+
   doc.setTextColor(255, 255, 255);
   doc.setFontSize(15);
   doc.setFont('helvetica', 'bold');
-  doc.text('NOVA GREEN ZEST (PVT) LTD', 32, 28);
+  doc.text('NOVA GREEN ZEST (PVT) LTD', logoUrl ? 86 : 32, 28);
   doc.setTextColor(196, 227, 68);
   doc.setFontSize(10);
-  doc.text(subtitleByScope[scope], 32, 48);
+  doc.text(subtitleByScope[scope], logoUrl ? 86 : 32, 48);
   doc.setTextColor(220, 238, 224);
   doc.setFontSize(8.5);
   doc.setFont('helvetica', 'normal');
@@ -1022,7 +1273,7 @@ export function exportInvestorStatementPdf(params: {
 
   // Investor Particulars Box
   let y = 90;
-  doc.setFillColor(249, 248, 240);
+  doc.setFillColor(248, 250, 252);
   doc.roundedRect(32, y, pageWidth - 64, 78, 6, 6, 'F');
   doc.setTextColor(13, 74, 31);
   doc.setFontSize(11);
@@ -1053,7 +1304,7 @@ export function exportInvestorStatementPdf(params: {
   const cw = (pageWidth - 64 - 20) / 3;
   cards.forEach((c, idx) => {
     const x = 32 + idx * (cw + 10);
-    doc.setDrawColor(229, 227, 211);
+    doc.setDrawColor(226, 232, 240);
     doc.setFillColor(255, 255, 255);
     doc.roundedRect(x, y, cw, 44, 5, 5, 'FD');
     doc.setTextColor(90, 109, 94);
@@ -1176,6 +1427,7 @@ export async function exportExpenseVoucherPdf(params: {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
   const pw = doc.internal.pageSize.getWidth();
   const logoUrl = await fetchNgzLogoDataUrl();
+  drawPdfWatermark(doc, logoUrl, 300);
 
   doc.setFillColor(13, 74, 31);
   doc.rect(0, 0, pw, 86, 'F');
@@ -1183,7 +1435,9 @@ export async function exportExpenseVoucherPdf(params: {
   doc.rect(0, 86, pw, 4, 'F');
 
   if (logoUrl) {
-    doc.addImage(logoUrl, 'PNG', 32, 16, 52, 52);
+    doc.setFillColor(255, 255, 255);
+    doc.roundedRect(30, 14, 56, 56, 8, 8, 'F');
+    doc.addImage(logoUrl, 'PNG', 34, 18, 48, 48);
   }
 
   doc.setTextColor(255, 255, 255);

@@ -4,6 +4,7 @@ import { Camera, CheckCircle2, X } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { formatLKR, type Branch, type ExpenseScope, type Project } from '@novagreen/shared';
 import { API_BASE_URL, supabaseMobile } from '../supabase';
+import { uploadMobileVaultFile } from '../vaultStorage';
 import { NGZ_THEME } from '../theme';
 
 interface ProjectActionModalProps {
@@ -204,17 +205,15 @@ export function AddExpenseModal({
       let receiptMeta: { fileId?: string; fileName?: string; bucketName?: string } = {};
 
       if (receipt && sessionToken) {
-        const fd = new FormData();
-        fd.append('file', { uri: receipt.uri, name: receipt.name, type: 'image/jpeg' } as unknown as Blob);
-        fd.append('category', 'expenses');
-        fd.append('entityId', code);
-        const upRes = await fetch(`${API_BASE_URL}/api/storage/upload`, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${sessionToken}` },
-          body: fd,
+        const upJson = await uploadMobileVaultFile({
+          uri: receipt.uri,
+          name: receipt.name,
+          mimeType: 'image/jpeg',
+          category: 'expense',
+          entityId: code,
+          docType: 'receipt',
+          sessionToken,
         });
-        const upJson = await upRes.json();
-        if (!upRes.ok) throw new Error(upJson.error || 'Could not save expense receipt photo');
         receiptMeta = upJson;
       }
 

@@ -12,6 +12,7 @@ import {
   type UserProfile,
 } from '@novagreen/shared';
 import { API_BASE_URL, supabaseMobile } from '../supabase';
+import { uploadMobileVaultFile } from '../vaultStorage';
 import { NGZ_THEME } from '../theme';
 
 interface ProposalWizardModalProps {
@@ -201,18 +202,15 @@ export function ProposalWizardModal({
       }
 
       if (kycUri && sessionToken) {
-        const fd = new FormData();
-        fd.append('file', { uri: kycUri.uri, name: kycUri.name, type: 'image/jpeg' } as unknown as Blob);
-        fd.append('category', 'kyc');
-        fd.append('entityId', targetInvId);
-        fd.append('docType', kycUri.docType);
-        const upRes = await fetch(`${API_BASE_URL}/api/storage/upload`, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${sessionToken}` },
-          body: fd,
+        const upJson = await uploadMobileVaultFile({
+          uri: kycUri.uri,
+          name: kycUri.name,
+          mimeType: 'image/jpeg',
+          category: 'kyc',
+          entityId: targetInvId,
+          docType: kycUri.docType,
+          sessionToken,
         });
-        const upJson = await upRes.json();
-        if (!upRes.ok) throw new Error(upJson.error || 'Could not save KYC document attachment');
         await supabaseMobile.from('investor_documents').insert({
           investor_id: targetInvId,
           proposal_id: propRow.id,

@@ -50,6 +50,7 @@ export function PayoutsCommissionsView({ searchQuery }: { searchQuery: string })
   const [queueScope, setQueueScope] = useState<'action_due' | 'overdue' | 'scheduled' | 'paid' | 'all'>('action_due');
   const [expandedProposalIds, setExpandedProposalIds] = useState<Record<string, boolean>>({});
   const [queuePage, setQueuePage] = useState(1);
+  const [investorPage, setInvestorPage] = useState(1);
 
   const [bankRefInput, setBankRefInput] = useState<Record<string, string>>({});
   const [slipFileInput, setSlipFileInput] = useState<Record<string, File | null>>({});
@@ -74,6 +75,9 @@ export function PayoutsCommissionsView({ searchQuery }: { searchQuery: string })
       (prop ? `NGZ${prop.start_date.slice(2, 4)}-${prop.proposal_no.replace(/\D/g, '').slice(-4) || '0101'}` : 'NGZ-AGR');
     const receiptNo = `NGZ-RCP-${new Date().getFullYear()}-${String(pay.installment_no).padStart(2, '0')}-${pay.id.slice(0, 5).toUpperCase()}`;
     const amt = Number(pay.amount || 0);
+    const propBalanceDue = payouts
+      .filter((p) => p.proposal_id === pay.proposal_id && p.status !== 'paid')
+      .reduce((s, p) => s + Number(p.amount || 0), 0);
 
     await exportBenefitPayoutReceiptPdf({
       receiptNo,
@@ -97,6 +101,9 @@ export function PayoutsCommissionsView({ searchQuery }: { searchQuery: string })
       grossAmount: amt,
       whtDeducted: 0,
       netPaidAmount: amt,
+      businessAmount: prop ? Number(prop.principal_amount || 0) : undefined,
+      balanceDue: propBalanceDue,
+      paymentMethod: pay.bank_reference ? 'Bank Transfer' : 'Cash',
       amountInWords: numberToWordsLKR(amt),
       issuedBy: currentUser?.full_name || 'Nova Green Zest Treasury',
     });
@@ -749,6 +756,23 @@ export function PayoutsCommissionsView({ searchQuery }: { searchQuery: string })
                 >
                   <ChevronRight className="w-4 h-4 text-slate-700" />
                 </button>
+                {(() => {
+                  const firstPending = visiblePayouts.find((p) => p.status !== 'paid');
+                  const targetYm = firstPending?.due_date.slice(0, 7);
+                  if (!targetYm || targetYm === calMonth) return null;
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCalMonth(targetYm);
+                        setSelectedDay(null);
+                      }}
+                      className="ml-1 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 hover:border-[#0D4A1F] text-[11px] font-bold text-[#0D4A1F] cursor-pointer"
+                    >
+                      Next Due ({targetYm})
+                    </button>
+                  );
+                })()}
                 {selectedDay && (
                   <button
                     type="button"
@@ -915,83 +939,120 @@ export function PayoutsCommissionsView({ searchQuery }: { searchQuery: string })
           )}
 
           {/* VIEW 2: GROUPED BY INVESTOR / AGREEMENT ACCORDION */}
-          {calendarViewMode === 'by_investor' && (
-            <div className="space-y-3">
-              {investorGroups.length === 0 ? (
-                <div className="bg-white rounded-2xl border border-[#E2E8F0] p-8 text-center text-xs text-slate-400">
-                  No investor payout schedules match your search.
-                </div>
-              ) : (
-                investorGroups.map((grp) => {
-                  const isOpen = Boolean(expandedProposalIds[grp.proposalId]);
-                  return (
-                    <div
-                      key={grp.proposalId}
-                      className="bg-white rounded-2xl border border-[#E2E8F0] shadow-2xs overflow-hidden"
-                    >
+          {calendarViewMode === 'by_investor' && (() => {
+            const INVESTORS_PER_PAGE = 20;
+            const totalPages = Math.max(1, Math.ceil(investorGroups.length / INVESTORS_PER_PAGE));
+            const safePage = Math.min(investorPage, totalPages);
+            const pagedInvestors = investorGroups.slice(
+              (safePage - 1) * INVESTORS_PER_PAGE,
+              safePage * INVESTORS_PER_PAGE
+            );
+
+            return (
+              <div className="space-y-3">
+                {pagedInvestors.length === 0 ? (
+                  <div className="bg-white rounded-2xl border border-[#E2E8F0] p-8 text-center text-xs text-slate-400">
+                    No investor payout schedules match your search.
+                  </div>
+                ) : (
+                  pagedInvestors.map((grp) => {
+                    const isOpen = Boolean(expandedProposalIds[grp.proposalId]);
+                    return (
+                      <div
+                        key={grp.proposalId}
+                        className="bg-white rounded-2xl border border-[#E2E8F0] shadow-2xs overflow-hidden"
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedProposalIds((prev) => ({
+                              ...prev,
+                              [grp.proposalId]: !prev[grp.proposalId],
+                            }))
+                          }
+                          className="w-full px-5 py-4 flex flex-wrap items-center justify-between gap-4 text-left hover:bg-[#F8FAFC]/80 transition cursor-pointer"
+                        >
+                          <div className="space-y-0.5 min-w-[210px]">
+                            <div className="flex items-center gap-2">
+                              <span className="font-bold text-slate-900">{grp.investorName}</span>
+                              <span className="px-2 py-0.5 rounded-full bg-[#0D4A1F] text-[#C4E344] text-[10px] font-bold">
+                                {grp.proposalNo}
+                              </span>
+                              {grp.agreementNo && (
+                                <span className="text-[11px] font-mono text-slate-500">({grp.agreementNo})</span>
+                              )}
+                            </div>
+                            <div className="text-xs text-slate-500">
+                              NIC: {grp.nic} • {grp.bankText}
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-5 text-xs">
+                            <div>
+                              <div className="text-[10px] uppercase text-slate-400 font-bold">Progress</div>
+                              <div className="font-bold text-slate-800">
+                                {grp.paidCount} / {grp.items.length} Paid
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-[10px] uppercase text-slate-400 font-bold">Paid So Far</div>
+                              <div className="font-bold text-emerald-700">{formatLKR(grp.paidTotal)}</div>
+                            </div>
+                            <div>
+                              <div className="text-[10px] uppercase text-slate-400 font-bold">Left To Pay</div>
+                              <div className="font-bold text-amber-700">{formatLKR(grp.leftTotal)}</div>
+                            </div>
+                            <div>
+                              <div className="text-[10px] uppercase text-slate-400 font-bold">Next Due</div>
+                              <div className="font-bold text-[#0D4A1F]">
+                                {grp.nextDue ? `${grp.nextDue.due_date} (${formatLKR(grp.nextDue.amount)})` : 'All Settled'}
+                              </div>
+                            </div>
+                            <div className="p-1.5 rounded-lg bg-slate-100 text-slate-700">
+                              {isOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                            </div>
+                          </div>
+                        </button>
+
+                        {isOpen && (
+                          <div className="border-t border-slate-100">
+                            {renderPayoutTable(grp.items, 'No installments found.')}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+
+                {investorGroups.length > INVESTORS_PER_PAGE && (
+                  <div className="px-4 py-3 bg-white rounded-2xl border border-[#E2E8F0] flex items-center justify-between text-xs">
+                    <span className="text-slate-600 font-semibold">
+                      Showing Investors {(safePage - 1) * INVESTORS_PER_PAGE + 1}–
+                      {Math.min(safePage * INVESTORS_PER_PAGE, investorGroups.length)} of {investorGroups.length}
+                    </span>
+                    <div className="flex gap-2">
                       <button
                         type="button"
-                        onClick={() =>
-                          setExpandedProposalIds((prev) => ({
-                            ...prev,
-                            [grp.proposalId]: !prev[grp.proposalId],
-                          }))
-                        }
-                        className="w-full px-5 py-4 flex flex-wrap items-center justify-between gap-4 text-left hover:bg-[#F8FAFC]/80 transition cursor-pointer"
+                        disabled={safePage <= 1}
+                        onClick={() => setInvestorPage(safePage - 1)}
+                        className="px-3 py-1 rounded-lg border border-slate-200 bg-white font-bold disabled:opacity-40 cursor-pointer"
                       >
-                        <div className="space-y-0.5 min-w-[210px]">
-                          <div className="flex items-center gap-2">
-                            <span className="font-bold text-slate-900">{grp.investorName}</span>
-                            <span className="px-2 py-0.5 rounded-full bg-[#0D4A1F] text-[#C4E344] text-[10px] font-bold">
-                              {grp.proposalNo}
-                            </span>
-                            {grp.agreementNo && (
-                              <span className="text-[11px] font-mono text-slate-500">({grp.agreementNo})</span>
-                            )}
-                          </div>
-                          <div className="text-xs text-slate-500">
-                            NIC: {grp.nic} • {grp.bankText}
-                          </div>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-5 text-xs">
-                          <div>
-                            <div className="text-[10px] uppercase text-slate-400 font-bold">Progress</div>
-                            <div className="font-bold text-slate-800">
-                              {grp.paidCount} / {grp.items.length} Paid
-                            </div>
-                          </div>
-                          <div>
-                            <div className="text-[10px] uppercase text-slate-400 font-bold">Paid So Far</div>
-                            <div className="font-bold text-emerald-700">{formatLKR(grp.paidTotal)}</div>
-                          </div>
-                          <div>
-                            <div className="text-[10px] uppercase text-slate-400 font-bold">Left To Pay</div>
-                            <div className="font-bold text-amber-700">{formatLKR(grp.leftTotal)}</div>
-                          </div>
-                          <div>
-                            <div className="text-[10px] uppercase text-slate-400 font-bold">Next Due</div>
-                            <div className="font-bold text-[#0D4A1F]">
-                              {grp.nextDue ? `${grp.nextDue.due_date} (${formatLKR(grp.nextDue.amount)})` : 'All Settled'}
-                            </div>
-                          </div>
-                          <div className="p-1.5 rounded-lg bg-slate-100 text-slate-700">
-                            {isOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                          </div>
-                        </div>
+                        Previous
                       </button>
-
-                      {isOpen && (
-                        <div className="border-t border-slate-100">
-                          {renderPayoutTable(grp.items, 'No installments found.')}
-                        </div>
-                      )}
+                      <button
+                        type="button"
+                        disabled={safePage >= totalPages}
+                        onClick={() => setInvestorPage(safePage + 1)}
+                        className="px-3 py-1 rounded-lg border border-slate-200 bg-white font-bold disabled:opacity-40 cursor-pointer"
+                      >
+                        Next
+                      </button>
                     </div>
-                  );
-                })
-              )}
-            </div>
-          )}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {/* VIEW 3: PAGINATED ACTION DUE QUEUE */}
           {calendarViewMode === 'queue' && (

@@ -1,0 +1,147 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { API_BASE_URL, supabaseMobile } from './supabase';
+
+export const PORTAL_URL_STORAGE_KEY = 'ng_portal_server_url';
+
+export async function getConfiguredPortalUrl(): Promise<string> {
+  try {
+    const saved = await AsyncStorage.getItem(PORTAL_URL_STORAGE_KEY);
+    if (saved && saved.trim().startsWith('http')) {
+      return saved.trim().replace(/\/+$/, '');
+    }
+  } catch {}
+  return API_BASE_URL.replace(/\/+$/, '');
+}
+
+export async function saveConfiguredPortalUrl(url: string): Promise<void> {
+  const clean = url.trim().replace(/\/+$/, '');
+  if (!clean) {
+    await AsyncStorage.removeItem(PORTAL_URL_STORAGE_KEY);
+  } else {
+    await AsyncStorage.setItem(PORTAL_URL_STORAGE_KEY, clean);
+  }
+}
+
+async function fetchWithTimeout(input: string, init: RequestInit, timeoutMs = 4500): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(input, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export interface MobileUploadedFileResult {
+  fileId: string;
+  fileName: string;
+  bucketName: string;
+  originalName: string;
+  mimeType: string;
+  contentLength: number;
+}
+
+export async function uploadMobileVaultFile(params: {
+  uri: string;
+  name: string;
+  mimeType?: string;
+  category: 'kyc' | 'expense' | 'payout';
+  entityId: string;
+  docType: string;
+  sessionToken: string | null;
+}): Promise<MobileUploadedFileResult> {
+  const cleanName = (params.name || `doc_${Date.now()}.jpg`).replace(/[^a-zA-Z0-9._-]/g, '_');
+  const mime = params.mimeType || (/\.pdf$/i.test(cleanName) ? 'application/pdf' : 'image/jpeg');
+  const storagePath = `novagreen/${params.category}/${params.entityId}/${params.docType}-${Date.now()}-${cleanName}`;
+
+  // Attempt 1: Server WebP/PDF optimization pipeline when a portal endpoint is reachable
+  const portalUrl = await getConfiguredPortalUrl();
+  if (params.sessionToken && portalUrl) {
+    try {
+      const fd = new FormData();
+      fd.append('file', { uri: params.uri, name: cleanName, type: mime } as unknown as Blob);
+      fd.append('category', params.category);
+      fd.append('entityId', params.entityId);
+      fd.append('docType', params.docType);
+      const res = await fetchWithTimeout(
+        `${portalUrl}/api/storage/upload`,
+        {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${params.sessionToken}` },
+          body: fd,
+        },
+        6000
+      );
+      if (res.ok) {
+        const j = await res.json();
+        if (j?.fileName) {
+          return {
+            fileId: j.fileId || storagePath,
+            fileName: j.fileName,
+            bucketName: j.bucketName || 'novagreen-vault',
+            originalName: j.originalName || cleanName,
+            mimeType: j.mimeType || mime,
+            contentLength: Number(j.contentLength || 0),
+          };
+        }
+      }
+    } catch {
+      // Fall through cleanly to direct encrypted cloud vault upload
+    }
+  }
+
+  // Attempt 2: Direct authenticated upload into Nova Green Zest encrypted cloud vault
+  const fileRes = await fetch(params.uri);
+  const arrayBuffer = await fileRes.arrayBuffer();
+  const { error } = await supabaseMobile.storage
+    .from('novagreen-vault')
+    .upload(storagePath, arrayBuffer, { contentType: mime, upsert: true });
+
+  if (error) {
+    throw new Error(
+      'Unable to upload file to Document Vault. Verify Cloud Vault access policy or Portal Server URL in App Preferences.'
+    );
+  }
+
+  return {
+    fileId: storagePath,
+    fileName: storagePath,
+    bucketName: 'novagreen-vault',
+    originalName: cleanName,
+    mimeType: mime,
+    contentLength: arrayBuffer.byteLength,
+  };
+}
+
+export async function resolveMobileDocumentSignedUrl(
+  vaultFileName: string,
+  sessionToken: string | null
+): Promise<string | null> {
+  if (!vaultFileName) return null;
+
+  // Attempt 1: Encrypted cloud vault signed URL (works on any Wi-Fi / 4G phone without local PC)
+  try {
+    const { data, error } = await supabaseMobile.storage
+      .from('novagreen-vault')
+      .createSignedUrl(vaultFileName, 3600);
+    if (!error && data?.signedUrl) {
+      return data.signedUrl;
+    }
+  } catch {}
+
+  // Attempt 2: Configured Portal Server signed URL endpoint
+  const portalUrl = await getConfiguredPortalUrl();
+  if (sessionToken && portalUrl) {
+    try {
+      const res = await fetchWithTimeout(
+        `${portalUrl}/api/storage/signed-url?fileName=${encodeURIComponent(vaultFileName)}`,
+        { headers: { Authorization: `Bearer ${sessionToken}` } },
+        5000
+      );
+      const j = await res.json().catch(() => ({}));
+      if (res.ok && j?.url) return j.url;
+    } catch {}
+  }
+
+  return null;
+}

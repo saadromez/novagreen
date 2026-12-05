@@ -4,6 +4,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { Camera, CheckCircle2, ImagePlus, Landmark, X } from 'lucide-react-native';
 import { formatLKR, type Investor, type InvestorPayout } from '@novagreen/shared';
 import { API_BASE_URL, supabaseMobile } from '../supabase';
+import { uploadMobileVaultFile } from '../vaultStorage';
 import { NGZ_THEME } from '../theme';
 
 interface StepPayoutModalProps {
@@ -62,18 +63,15 @@ export function StepPayoutModal({
       const ref = bankRef.trim() || `SLIPS-${Date.now().toString().slice(-6)}`;
 
       if (slipPhoto && sessionToken) {
-        const fd = new FormData();
-        fd.append('file', { uri: slipPhoto.uri, name: slipPhoto.name, type: 'image/jpeg' } as unknown as Blob);
-        fd.append('category', 'payout');
-        fd.append('entityId', payout.investor_id);
-        fd.append('docType', 'receipt');
-        const upRes = await fetch(`${API_BASE_URL}/api/storage/upload`, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${sessionToken}` },
-          body: fd,
+        const upJson = await uploadMobileVaultFile({
+          uri: slipPhoto.uri,
+          name: slipPhoto.name,
+          mimeType: 'image/jpeg',
+          category: 'payout',
+          entityId: payout.investor_id,
+          docType: 'receipt',
+          sessionToken,
         });
-        const upJson = await upRes.json();
-        if (!upRes.ok) throw new Error(upJson.error || 'Could not save attached payment slip');
         await supabaseMobile.from('investor_documents').insert({
           investor_id: payout.investor_id,
           proposal_id: payout.proposal_id,
