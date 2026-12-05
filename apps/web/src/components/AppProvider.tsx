@@ -1,0 +1,305 @@
+'use client';
+
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import type { Session } from '@supabase/supabase-js';
+import {
+  DEFAULT_ROLE_PERMISSIONS,
+  resolveEffectivePermissions,
+  type AuditLog,
+  type Branch,
+  type Commission,
+  type Expense,
+  type InvestmentPlan,
+  type Investor,
+  type InvestorDocument,
+  type InvestorPayout,
+  type PermissionMatrix,
+  type Project,
+  type ProjectAllocation,
+  type ProjectRevenue,
+  type Proposal,
+  type Region,
+  type RoleTemplate,
+  type UserProfile,
+  type Zone,
+} from '@novagreen/shared';
+import { getSupabaseBrowser, isSupabaseConfigured, setRuntimeSupabaseConfig } from '@/lib/supabase';
+
+const FALLBACK_ROLE_TEMPLATES: RoleTemplate[] = [
+  { role: 'super_admin', label: 'Super Admin / Head Office', hierarchy_level: 1, default_commission_pct: 0, permissions: DEFAULT_ROLE_PERMISSIONS.super_admin },
+  { role: 'zonal_manager', label: 'Zonal Manager', hierarchy_level: 2, default_commission_pct: 1.0, permissions: DEFAULT_ROLE_PERMISSIONS.zonal_manager },
+  { role: 'regional_manager', label: 'Regional Manager', hierarchy_level: 3, default_commission_pct: 1.5, permissions: DEFAULT_ROLE_PERMISSIONS.regional_manager },
+  { role: 'branch_manager', label: 'Branch Manager', hierarchy_level: 4, default_commission_pct: 3.5, permissions: DEFAULT_ROLE_PERMISSIONS.branch_manager },
+  { role: 'bdo', label: 'Business Development Officer (BDO)', hierarchy_level: 5, default_commission_pct: 9.0, permissions: DEFAULT_ROLE_PERMISSIONS.bdo },
+];
+
+interface AppContextValue {
+  loading: boolean;
+  supabaseReady: boolean;
+  session: Session | null;
+  currentUser: UserProfile | null;
+  permissions: PermissionMatrix;
+  zones: Zone[];
+  regions: Region[];
+  branches: Branch[];
+  users: UserProfile[];
+  roleTemplates: RoleTemplate[];
+  plans: InvestmentPlan[];
+  investors: Investor[];
+  investorDocuments: InvestorDocument[];
+  proposals: Proposal[];
+  commissions: Commission[];
+  payouts: InvestorPayout[];
+  projects: Project[];
+  allocations: ProjectAllocation[];
+  revenues: ProjectRevenue[];
+  expenses: Expense[];
+  auditLogs: AuditLog[];
+  approvalMode: 'hierarchical' | 'direct_to_admin';
+  signIn: (email: string, password: string) => Promise<{ error?: string }>;
+  signOut: () => Promise<void>;
+  refreshAll: () => Promise<void>;
+  apiFetch: (path: string, init?: RequestInit) => Promise<Response>;
+}
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+export function AppProvider({ children }: { children: React.ReactNode }) {
+  const [supabaseReady, setSupabaseReady] = useState(() => isSupabaseConfigured());
+  const [loading, setLoading] = useState(true);
+  const [session, setSession] = useState<Session | null>(null);
+
+  const [zones, setZones] = useState<Zone[]>([]);
+  const [regions, setRegions] = useState<Region[]>([]);
+  const [branches, setBranches] = useState<Branch[]>([]);
+  const [users, setUsers] = useState<UserProfile[]>([]);
+  const [roleTemplates, setRoleTemplates] = useState<RoleTemplate[]>(FALLBACK_ROLE_TEMPLATES);
+  const [plans, setPlans] = useState<InvestmentPlan[]>([]);
+  const [investors, setInvestors] = useState<Investor[]>([]);
+  const [investorDocuments, setInvestorDocuments] = useState<InvestorDocument[]>([]);
+  const [proposals, setProposals] = useState<Proposal[]>([]);
+  const [commissions, setCommissions] = useState<Commission[]>([]);
+  const [payouts, setPayouts] = useState<InvestorPayout[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [allocations, setAllocations] = useState<ProjectAllocation[]>([]);
+  const [revenues, setRevenues] = useState<ProjectRevenue[]>([]);
+  const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+  const [approvalMode, setApprovalMode] = useState<'hierarchical' | 'direct_to_admin'>('direct_to_admin');
+  const [liveProfile, setLiveProfile] = useState<UserProfile | null>(null);
+
+  const refreshAll = useCallback(async () => {
+    if (!isSupabaseConfigured()) return;
+    const sb = getSupabaseBrowser();
+    const { data: sessData } = await sb.auth.getSession();
+    const activeSession = sessData.session;
+    if (!activeSession) return;
+
+    const [
+      profileRes,
+      rolesRes,
+      settingsRes,
+      zonesRes,
+      regionsRes,
+      branchesRes,
+      usersRes,
+      plansRes,
+      investorsRes,
+      docsRes,
+      proposalsRes,
+      commissionsRes,
+      payoutsRes,
+      projectsRes,
+      allocRes,
+      revRes,
+      expRes,
+      auditRes,
+    ] = await Promise.all([
+      sb.from('user_profiles').select('*').eq('id', activeSession.user.id).single(),
+      sb.from('role_templates').select('*').order('hierarchy_level'),
+      sb.from('system_settings').select('*'),
+      sb.from('zones').select('*').order('name'),
+      sb.from('regions').select('*').order('name'),
+      sb.from('branches').select('*').order('name'),
+      sb.from('user_profiles').select('*').order('full_name'),
+      sb.from('investment_plans').select('*').order('name'),
+      sb.from('investors').select('*').order('created_at', { ascending: false }),
+      sb.from('investor_documents').select('*').order('created_at', { ascending: false }),
+      sb.from('proposals').select('*').order('created_at', { ascending: false }),
+      sb.from('commissions').select('*').order('created_at', { ascending: false }),
+      sb.from('investor_payouts').select('*').order('due_date', { ascending: true }),
+      sb.from('projects').select('*').order('created_at', { ascending: false }),
+      sb.from('project_allocations').select('*').order('allocation_date', { ascending: false }),
+      sb.from('project_revenues').select('*').order('received_date', { ascending: false }),
+      sb.from('expenses').select('*').order('expense_date', { ascending: false }),
+      sb.from('audit_logs').select('*').order('created_at', { ascending: false }).limit(100),
+    ]);
+
+    if (profileRes.data) setLiveProfile(profileRes.data as UserProfile);
+    if (rolesRes.data?.length) setRoleTemplates(rolesRes.data as RoleTemplate[]);
+    if (settingsRes.data) {
+      const company = settingsRes.data.find((s) => s.key === 'company_profile');
+      if (company?.value?.approval_mode) {
+        setApprovalMode(company.value.approval_mode);
+      }
+    }
+    if (zonesRes.data) setZones(zonesRes.data as Zone[]);
+    if (regionsRes.data) setRegions(regionsRes.data as Region[]);
+    if (branchesRes.data) setBranches(branchesRes.data as Branch[]);
+    if (usersRes.data) setUsers(usersRes.data as UserProfile[]);
+    if (plansRes.data) setPlans(plansRes.data as InvestmentPlan[]);
+    if (investorsRes.data) setInvestors(investorsRes.data as Investor[]);
+    if (docsRes.data) setInvestorDocuments(docsRes.data as InvestorDocument[]);
+    if (proposalsRes.data) setProposals(proposalsRes.data as Proposal[]);
+    if (commissionsRes.data) setCommissions(commissionsRes.data as Commission[]);
+    if (payoutsRes.data) setPayouts(payoutsRes.data as InvestorPayout[]);
+    if (projectsRes.data) setProjects(projectsRes.data as Project[]);
+    if (allocRes.data) setAllocations(allocRes.data as ProjectAllocation[]);
+    if (revRes.data) setRevenues(revRes.data as ProjectRevenue[]);
+    if (expRes.data) setExpenses(expRes.data as Expense[]);
+    if (auditRes.data) setAuditLogs(auditRes.data as AuditLog[]);
+  }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    async function init() {
+      try {
+        const res = await fetch('/api/runtime-config', { cache: 'no-store' });
+        if (res.ok) {
+          const cfg = await res.json();
+          if (cfg.supabaseUrl && !cfg.supabaseUrl.includes('YOUR_PROJECT_ID')) {
+            setRuntimeSupabaseConfig(cfg.supabaseUrl, cfg.supabaseAnonKey);
+            if (mounted) setSupabaseReady(true);
+          }
+        }
+      } catch {
+        // Ignore runtime fetch errors
+      }
+
+      const readyNow = isSupabaseConfigured();
+      if (mounted && readyNow !== supabaseReady) {
+        setSupabaseReady(readyNow);
+      }
+
+      if (!readyNow) {
+        if (mounted) setLoading(false);
+        return;
+      }
+
+      if (typeof window !== 'undefined') {
+        try {
+          for (const k of Object.keys(window.localStorage)) {
+            if (k.startsWith('sb-')) window.localStorage.removeItem(k);
+          }
+        } catch {}
+      }
+
+      const sb = getSupabaseBrowser();
+      const { data } = await sb.auth.getSession();
+      if (mounted) {
+        setSession(data.session);
+        if (data.session) {
+          await refreshAll();
+        }
+        setLoading(false);
+      }
+
+      const { data: listener } = sb.auth.onAuthStateChange(async (_event, nextSession) => {
+        setSession(nextSession);
+        if (nextSession) {
+          await refreshAll();
+        } else {
+          setLiveProfile(null);
+        }
+      });
+
+      return () => {
+        listener.subscription.unsubscribe();
+      };
+    }
+    init();
+    return () => {
+      mounted = false;
+    };
+  }, [supabaseReady, refreshAll]);
+
+  const signIn = useCallback(
+    async (email: string, password: string) => {
+      if (!isSupabaseConfigured()) {
+        return { error: 'Service is currently unavailable. Please contact your system administrator.' };
+      }
+      const sb = getSupabaseBrowser();
+      const { error } = await sb.auth.signInWithPassword({ email, password });
+      if (error) return { error: error.message };
+      await refreshAll();
+      return {};
+    },
+    [refreshAll]
+  );
+
+  const signOut = useCallback(async () => {
+    if (isSupabaseConfigured()) {
+      await getSupabaseBrowser().auth.signOut();
+    }
+    setSession(null);
+    setLiveProfile(null);
+  }, []);
+
+  const permissions = useMemo(
+    () => resolveEffectivePermissions(liveProfile, roleTemplates),
+    [liveProfile, roleTemplates]
+  );
+
+  const apiFetch = useCallback(
+    async (path: string, init?: RequestInit) => {
+      const headers = new Headers(init?.headers || {});
+      let token = session?.access_token;
+      if (!token && isSupabaseConfigured()) {
+        const { data } = await getSupabaseBrowser().auth.getSession();
+        token = data.session?.access_token;
+      }
+      if (token) {
+        headers.set('Authorization', `Bearer ${token}`);
+      }
+      return fetch(path, { ...init, headers });
+    },
+    [session]
+  );
+
+  const value: AppContextValue = {
+    loading,
+    supabaseReady,
+    session,
+    currentUser: liveProfile,
+    permissions,
+    zones,
+    regions,
+    branches,
+    users,
+    roleTemplates,
+    plans,
+    investors,
+    investorDocuments,
+    proposals,
+    commissions,
+    payouts,
+    projects,
+    allocations,
+    revenues,
+    expenses,
+    auditLogs,
+    approvalMode,
+    signIn,
+    signOut,
+    refreshAll,
+    apiFetch,
+  };
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+}
+
+export function useApp() {
+  const ctx = useContext(AppContext);
+  if (!ctx) throw new Error('useApp must be used inside AppProvider');
+  return ctx;
+}

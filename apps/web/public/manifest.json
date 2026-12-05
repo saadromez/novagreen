@@ -1,0 +1,16 @@
+{
+  "name": "Nova Green Zest (Pvt) Ltd.",
+  "short_name": "Nova Green Zest",
+  "description": "Cultivation Investment, Commission & Plantation Management Suite",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#13161F",
+  "theme_color": "#C4F53A",
+  "icons": [
+    {
+      "src": "/ngz-logo.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

@@ -1,0 +1,402 @@
+import React, { useState } from 'react';
+import { Alert, Modal, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Camera, CheckCircle2, Trash2, X } from 'lucide-react-native';
+import * as ImagePicker from 'expo-image-picker';
+import type { DocType } from '@novagreen/shared';
+import { API_BASE_URL, supabaseMobile } from '../supabase';
+import { NGZ_THEME } from '../theme';
+
+interface InvestorWizardModalProps {
+  visible: boolean;
+  onClose: () => void;
+  userId: string;
+  branchId: string | null | undefined;
+  sessionToken: string | null;
+  maxWidth: number;
+  onCreated: () => Promise<void>;
+}
+
+const MOBILE_KYC_KINDS: Array<{ key: string; label: string; docType: DocType; prefix?: string }> = [
+  { key: 'nic_front', label: 'NIC Front', docType: 'nic_front' },
+  { key: 'nic_back', label: 'NIC Back', docType: 'nic_back' },
+  { key: 'driving_license', label: 'Driving License', docType: 'other', prefix: '[DRIVING_LICENSE] ' },
+  { key: 'passport', label: 'Passport', docType: 'passport' },
+  { key: 'investor_photo', label: 'Investor Photo', docType: 'photo' },
+  { key: 'signature', label: 'Signature', docType: 'other', prefix: '[SIGNATURE] ' },
+];
+
+export function InvestorWizardModal({
+  visible,
+  onClose,
+  userId,
+  branchId,
+  sessionToken,
+  maxWidth,
+  onCreated,
+}: InvestorWizardModalProps) {
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [busy, setBusy] = useState(false);
+
+  // Step 1: Bio-Data
+  const [fullName, setFullName] = useState('');
+  const [nic, setNic] = useState('');
+  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [address, setAddress] = useState('');
+
+  // Step 2: Nominee & Bank
+  const [nomineeName, setNomineeName] = useState('');
+  const [nomineeRel, setNomineeRel] = useState('');
+  const [bankName, setBankName] = useState('');
+  const [bankBranch, setBankBranch] = useState('');
+  const [bankAccountNo, setBankAccountNo] = useState('');
+
+  // Step 3: Multi-Document KYC Upload
+  const [selectedDocKind, setSelectedDocKind] = useState(MOBILE_KYC_KINDS[0]);
+  const [kycFiles, setKycFiles] = useState<
+    Array<{ uri: string; name: string; label: string; docType: DocType; prefix?: string }>
+  >([]);
+
+  const resetAndClose = () => {
+    setStep(1);
+    setFullName('');
+    setNic('');
+    setPhone('');
+    setEmail('');
+    setAddress('');
+    setNomineeName('');
+    setNomineeRel('');
+    setBankName('');
+    setBankBranch('');
+    setBankAccountNo('');
+    setSelectedDocKind(MOBILE_KYC_KINDS[0]);
+    setKycFiles([]);
+    onClose();
+  };
+
+  const pickKyc = async (camera: boolean) => {
+    const perm = camera
+      ? await ImagePicker.requestCameraPermissionsAsync()
+      : await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) {
+      Alert.alert('Permission Needed', 'Allow Camera or Gallery access to upload KYC.');
+      return;
+    }
+    const res = camera
+      ? await ImagePicker.launchCameraAsync({ quality: 0.78 })
+      : await ImagePicker.launchImageLibraryAsync({ quality: 0.78 });
+    if (!res.canceled && res.assets[0]) {
+      const extName = `${selectedDocKind.key}_${Date.now()}.jpg`;
+      setKycFiles((prev) => [
+        ...prev,
+        {
+          uri: res.assets[0].uri,
+          name: extName,
+          label: selectedDocKind.label,
+          docType: selectedDocKind.docType,
+          prefix: selectedDocKind.prefix,
+        },
+      ]);
+    }
+  };
+
+  const handleSaveInvestor = async () => {
+    if (!fullName.trim() || !nic.trim() || !phone.trim() || !address.trim()) {
+      Alert.alert('Required Details', 'Full Name, NIC/Passport, Phone, and Address are required.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const code = `INV-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+      const { data: created, error } = await supabaseMobile
+        .from('investors')
+        .insert({
+          investor_code: code,
+          full_name: fullName.trim(),
+          nic_or_passport: nic.trim(),
+          phone: phone.trim(),
+          email: email.trim() || null,
+          residential_address: address.trim(),
+          nominee_name: nomineeName.trim() || null,
+          nominee_relationship: nomineeRel.trim() || null,
+          bank_name: bankName.trim() || null,
+          bank_branch: bankBranch.trim() || null,
+          bank_account_no: bankAccountNo.trim() || null,
+          bank_account_holder: fullName.trim(),
+          assigned_bdo_id: userId,
+          branch_id: branchId || null,
+          created_by: userId,
+        })
+        .select()
+        .single();
+
+      if (error || !created) throw new Error(error?.message || 'Unable to register investor');
+
+      if (kycFiles.length > 0 && sessionToken) {
+        const savedNames: string[] = [];
+        for (const docItem of kycFiles) {
+          const fd = new FormData();
+          fd.append('file', { uri: docItem.uri, name: docItem.name, type: 'image/jpeg' } as unknown as Blob);
+          fd.append('category', 'kyc');
+          fd.append('entityId', created.id);
+          fd.append('docType', docItem.docType);
+          const upRes = await fetch(`${API_BASE_URL}/api/storage/upload`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${sessionToken}` },
+            body: fd,
+          });
+          const up = await upRes.json();
+          if (!upRes.ok) throw new Error(up.error || `Could not save ${docItem.label}`);
+          const storedName = `${docItem.prefix || ''}${up.originalName}`;
+          savedNames.push(docItem.label);
+          await supabaseMobile.from('investor_documents').insert({
+            investor_id: created.id,
+            doc_type: docItem.docType,
+            file_name: storedName,
+            b2_file_id: up.fileId,
+            b2_file_name: up.fileName,
+            b2_bucket: up.bucketName,
+            mime_type: up.mimeType,
+            file_size: up.contentLength,
+            uploaded_by: userId,
+          });
+        }
+        fetch(`${API_BASE_URL}/api/notifications/approval-email`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sessionToken}` },
+          body: JSON.stringify({
+            eventType: 'document_uploaded',
+            title: `New Investor KYC Documents (${savedNames.join(', ')})`,
+            referenceNo: code,
+            investorOrVendor: fullName.trim(),
+            documentName: `${savedNames.length} KYC file(s)`,
+            notes: 'Submitted via Android Investor Registration Wizard',
+          }),
+        }).catch(() => {});
+      }
+
+      if (sessionToken && phone.trim()) {
+        fetch(`${API_BASE_URL}/api/sms/send`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sessionToken}` },
+          body: JSON.stringify({
+            triggerEvent: 'client_created',
+            templateId: 'client_welcome',
+            recipients: [{ phone: phone.trim(), name: fullName.trim() }],
+            vars: { fullName: fullName.trim(), investorCode: code },
+            entityId: created.id,
+            isAutoTrigger: true,
+          }),
+        }).catch(() => {});
+      }
+
+      await onCreated();
+      Alert.alert('Investor Registered', `${fullName.trim()} (${code}) saved successfully.`);
+      resetAndClose();
+    } catch (err: unknown) {
+      Alert.alert('Registration Failed', err instanceof Error ? err.message : 'Unable to save');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal visible={visible} animationType="slide" transparent>
+      <View style={{ flex: 1, backgroundColor: 'rgba(13,74,31,0.55)', justifyContent: 'center', alignItems: 'center', padding: 14 }}>
+        <View style={{ width: '100%', maxWidth, maxHeight: '92%', backgroundColor: NGZ_THEME.card, borderRadius: 24, overflow: 'hidden', borderWidth: 1, borderColor: NGZ_THEME.border }}>
+          <View style={{ backgroundColor: NGZ_THEME.forest, paddingHorizontal: 18, paddingVertical: 14, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <View>
+              <Text style={{ color: NGZ_THEME.lime, fontSize: 10.5, fontWeight: '800', letterSpacing: 1 }}>
+                STEP {step} OF 3 • ADD INVESTOR
+              </Text>
+              <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '800', marginTop: 2 }}>
+                {step === 1 ? 'Personal & Contact Details' : step === 2 ? 'Nominee & Bank Account' : 'KYC Photo & Confirmation'}
+              </Text>
+            </View>
+            <TouchableOpacity onPress={resetAndClose} style={{ padding: 4 }}>
+              <X size={20} color="#FFFFFF" />
+            </TouchableOpacity>
+          </View>
+
+          {/* Step Indicator Bar */}
+          <View style={{ flexDirection: 'row', gap: 6, paddingHorizontal: 18, paddingTop: 12 }}>
+            {[1, 2, 3].map((s) => (
+              <View
+                key={s}
+                style={{
+                  flex: 1,
+                  height: 5,
+                  borderRadius: 99,
+                  backgroundColor: step >= s ? NGZ_THEME.forest : NGZ_THEME.creamAlt,
+                }}
+              />
+            ))}
+          </View>
+
+          <ScrollView contentContainerStyle={{ padding: 18, gap: 11 }} keyboardShouldPersistTaps="handled">
+            {step === 1 && (
+              <>
+                <TextInput placeholder="Full Legal Name *" placeholderTextColor={NGZ_THEME.subtle} value={fullName} onChangeText={setFullName} style={inputStyle} />
+                <TextInput placeholder="NIC / Passport No *" placeholderTextColor={NGZ_THEME.subtle} value={nic} onChangeText={setNic} style={inputStyle} />
+                <TextInput placeholder="Mobile Phone * (e.g. 0771234567)" placeholderTextColor={NGZ_THEME.subtle} keyboardType="phone-pad" value={phone} onChangeText={setPhone} style={inputStyle} />
+                <TextInput placeholder="Email Address (Optional)" placeholderTextColor={NGZ_THEME.subtle} keyboardType="email-address" value={email} onChangeText={setEmail} style={inputStyle} />
+                <TextInput placeholder="Residential Address *" placeholderTextColor={NGZ_THEME.subtle} value={address} onChangeText={setAddress} multiline style={[inputStyle, { minHeight: 68 }]} />
+              </>
+            )}
+
+            {step === 2 && (
+              <>
+                <TextInput placeholder="Nominee Full Name" placeholderTextColor={NGZ_THEME.subtle} value={nomineeName} onChangeText={setNomineeName} style={inputStyle} />
+                <TextInput placeholder="Nominee Relationship (e.g. Spouse)" placeholderTextColor={NGZ_THEME.subtle} value={nomineeRel} onChangeText={setNomineeRel} style={inputStyle} />
+                <TextInput placeholder="Bank Name (e.g. Commercial Bank)" placeholderTextColor={NGZ_THEME.subtle} value={bankName} onChangeText={setBankName} style={inputStyle} />
+                <TextInput placeholder="Bank Branch" placeholderTextColor={NGZ_THEME.subtle} value={bankBranch} onChangeText={setBankBranch} style={inputStyle} />
+                <TextInput placeholder="Bank Account Number" placeholderTextColor={NGZ_THEME.subtle} keyboardType="numeric" value={bankAccountNo} onChangeText={setBankAccountNo} style={inputStyle} />
+              </>
+            )}
+
+            {step === 3 && (
+              <>
+                <View style={{ backgroundColor: NGZ_THEME.cream, borderRadius: 16, padding: 14, borderWidth: 1, borderColor: NGZ_THEME.border, gap: 4 }}>
+                  <Text style={{ fontSize: 10.5, fontWeight: '800', color: NGZ_THEME.forest }}>INVESTOR SUMMARY</Text>
+                  <Text style={{ fontSize: 15, fontWeight: '800', color: NGZ_THEME.ink }}>{fullName}</Text>
+                  <Text style={{ fontSize: 12, color: NGZ_THEME.muted }}>NIC: {nic} • {phone}</Text>
+                  <Text style={{ fontSize: 12, color: NGZ_THEME.muted }}>{address}</Text>
+                  {bankName ? <Text style={{ fontSize: 11.5, color: NGZ_THEME.forest, fontWeight: '700', marginTop: 4 }}>Bank: {bankName} ({bankAccountNo || 'No Acc'})</Text> : null}
+                </View>
+
+                <Text style={{ fontSize: 11.5, fontWeight: '800', color: NGZ_THEME.forest }}>SELECT KYC DOCUMENT TYPE</Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                  {MOBILE_KYC_KINDS.map((kind) => {
+                    const active = selectedDocKind.key === kind.key;
+                    return (
+                      <TouchableOpacity
+                        key={kind.key}
+                        onPress={() => setSelectedDocKind(kind)}
+                        style={{
+                          paddingHorizontal: 10,
+                          paddingVertical: 7,
+                          borderRadius: 10,
+                          backgroundColor: active ? NGZ_THEME.forest : NGZ_THEME.creamAlt,
+                          borderWidth: 1,
+                          borderColor: active ? NGZ_THEME.forest : NGZ_THEME.border,
+                        }}
+                      >
+                        <Text style={{ fontSize: 11.5, fontWeight: '700', color: active ? NGZ_THEME.lime : NGZ_THEME.ink }}>
+                          {kind.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                <View style={{ flexDirection: 'row', gap: 10 }}>
+                  <TouchableOpacity onPress={() => void pickKyc(true)} style={[btnLimeStyle, { flex: 1, flexDirection: 'row', gap: 6 }]}>
+                    <Camera size={16} color={NGZ_THEME.forest} />
+                    <Text style={{ color: NGZ_THEME.forest, fontWeight: '800', fontSize: 12 }}>Camera ({selectedDocKind.label})</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity onPress={() => void pickKyc(false)} style={[btnCreamStyle, { flex: 1 }]}>
+                    <Text style={{ color: NGZ_THEME.ink, fontWeight: '700', fontSize: 12 }}>Gallery</Text>
+                  </TouchableOpacity>
+                </View>
+
+                {kycFiles.length > 0 && (
+                  <View style={{ gap: 6 }}>
+                    {kycFiles.map((item, idx) => (
+                      <View
+                        key={`${item.name}-${idx}`}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          backgroundColor: NGZ_THEME.limeSoft,
+                          padding: 10,
+                          borderRadius: 12,
+                        }}
+                      >
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+                          <CheckCircle2 size={16} color={NGZ_THEME.forest} />
+                          <Text numberOfLines={1} style={{ fontSize: 12, fontWeight: '700', color: NGZ_THEME.forest, flex: 1 }}>
+                            {item.label}: {item.name}
+                          </Text>
+                        </View>
+                        <TouchableOpacity
+                          onPress={() => setKycFiles((prev) => prev.filter((_, i) => i !== idx))}
+                          style={{ padding: 4 }}
+                        >
+                          <Trash2 size={15} color={NGZ_THEME.roseInk} />
+                        </TouchableOpacity>
+                      </View>
+                    ))}
+                  </View>
+                )}
+              </>
+            )}
+
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 8 }}>
+              {step > 1 && (
+                <TouchableOpacity onPress={() => setStep((s) => (s - 1) as 1 | 2)} style={[btnCreamStyle, { flex: 1 }]}>
+                  <Text style={{ fontWeight: '700', color: NGZ_THEME.ink }}>← Back</Text>
+                </TouchableOpacity>
+              )}
+              {step < 3 ? (
+                <TouchableOpacity
+                  onPress={() => {
+                    if (step === 1 && (!fullName.trim() || !nic.trim() || !phone.trim() || !address.trim())) {
+                      Alert.alert('Missing Fields', 'Please complete Name, NIC, Phone, and Address first.');
+                      return;
+                    }
+                    setStep((s) => (s + 1) as 2 | 3);
+                  }}
+                  style={[btnForestStyle, { flex: 1.5 }]}
+                >
+                  <Text style={{ fontWeight: '800', color: NGZ_THEME.lime }}>Continue Step →</Text>
+                </TouchableOpacity>
+              ) : (
+                <TouchableOpacity disabled={busy} onPress={() => void handleSaveInvestor()} style={[btnForestStyle, { flex: 1.5, opacity: busy ? 0.65 : 1 }]}>
+                  <Text style={{ fontWeight: '800', color: NGZ_THEME.lime }}>
+                    {busy ? 'Registering...' : 'Complete & Register'}
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+const inputStyle = {
+  backgroundColor: NGZ_THEME.cream,
+  borderWidth: 1,
+  borderColor: NGZ_THEME.border,
+  borderRadius: 14,
+  paddingHorizontal: 14,
+  paddingVertical: 11,
+  fontSize: 13.5,
+  color: NGZ_THEME.ink,
+};
+
+const btnForestStyle = {
+  backgroundColor: NGZ_THEME.forest,
+  borderRadius: 14,
+  paddingVertical: 13,
+  alignItems: 'center' as const,
+  justifyContent: 'center' as const,
+};
+
+const btnLimeStyle = {
+  backgroundColor: NGZ_THEME.lime,
+  borderRadius: 14,
+  paddingVertical: 12,
+  alignItems: 'center' as const,
+  justifyContent: 'center' as const,
+};
+
+const btnCreamStyle = {
+  backgroundColor: NGZ_THEME.creamAlt,
+  borderRadius: 14,
+  paddingVertical: 12,
+  alignItems: 'center' as const,
+  justifyContent: 'center' as const,
+};

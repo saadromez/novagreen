@@ -1,0 +1,2026 @@
+'use client';
+
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  FileText,
+  Plus,
+  CheckCircle2,
+  XCircle,
+  RotateCcw,
+  Eye,
+  Upload,
+  Download,
+  Clock,
+  X,
+} from 'lucide-react';
+import {
+  DEFAULT_TERMINATION_POLICY,
+  calculateEarlyTermination,
+  calculateProposalPreview,
+  canPerform,
+  formatLKR,
+  formatNameWithInitials,
+  numberToWordsLKR,
+  type AgreementCustomFields,
+  type DocType,
+  type Investor,
+  type PayoutFrequency,
+  type Proposal,
+  type ProposalStatus,
+  type TerminationPolicyConfig,
+  type TerminationSettlementRecord,
+} from '@novagreen/shared';
+import { useApp } from '@/components/AppProvider';
+import { getSupabaseBrowser } from '@/lib/supabase';
+import {
+  allocateAgreementNumberForProposal,
+  loadAgreementNumberState,
+  saveAgreementCustomFields,
+} from '@/lib/agreementNumbering';
+import {
+  exportBrandedPdf,
+  exportMultiSheetExcel,
+  exportNGZAgreementSchedulePdf,
+  exportNGZProposalPdf,
+  exportTerminationSettlementPdf,
+} from '@/lib/exports';
+import { optimizeUploadFileToWebp } from '@/lib/imageWebp';
+import { ReceiptPreviewModal, type ReceiptPreviewTarget } from '@/components/ReceiptPreviewModal';
+
+const STATUS_BADGE: Record<ProposalStatus, string> = {
+  draft: 'bg-slate-100 text-slate-700',
+  pending_branch: 'bg-amber-100 text-amber-800',
+  pending_region: 'bg-orange-100 text-orange-800',
+  pending_zone: 'bg-blue-100 text-blue-800',
+  pending_admin: 'bg-purple-100 text-purple-800',
+  returned: 'bg-rose-100 text-rose-700',
+  approved: 'bg-lime-100 text-lime-900',
+  rejected: 'bg-red-100 text-red-800',
+};
+
+export function ProposalsView({ searchQuery }: { searchQuery: string }) {
+  const {
+    currentUser,
+    permissions,
+    proposals,
+    investors,
+    investorDocuments,
+    plans,
+    users,
+    branches,
+    regions,
+    zones,
+    payouts,
+    commissions,
+    approvalMode,
+    refreshAll,
+    apiFetch,
+  } = useApp();
+
+  const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [showCreate, setShowCreate] = useState(false);
+  const [createStep, setCreateStep] = useState<1 | 2 | 3>(1);
+  const [selectedProposal, setSelectedProposal] = useState<Proposal | null>(null);
+  const [remarks, setRemarks] = useState('');
+  const [approvalDocs, setApprovalDocs] = useState<Array<{ docType: DocType; label: string; file: File }>>([]);
+  const [attachingScanned, setAttachingScanned] = useState(false);
+  const [previewReceipt, setPreviewReceipt] = useState<ReceiptPreviewTarget | null>(null);
+  const [docUrlMap, setDocUrlMap] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
+  const [agreementMap, setAgreementMap] = useState<Record<string, string>>({});
+  const [customFieldsMap, setCustomFieldsMap] = useState<Record<string, Partial<AgreementCustomFields>>>({});
+  const [terminationPolicy, setTerminationPolicy] = useState<TerminationPolicyConfig>(DEFAULT_TERMINATION_POLICY);
+  const [terminatedMap, setTerminatedMap] = useState<Record<string, TerminationSettlementRecord>>({});
+
+  // Custom Highlighted Agreement Editor State
+  const [showAgrEditor, setShowAgrEditor] = useState(false);
+  const [agrDraft, setAgrDraft] = useState<Partial<AgreementCustomFields>>({});
+
+  // Terminate / Cancel Modal State
+  const [showTerminateBox, setShowTerminateBox] = useState(false);
+  const [termReason, setTermReason] = useState('');
+  const [termPenaltyPct, setTermPenaltyPct] = useState<number>(25);
+  const [termAdminFee, setTermAdminFee] = useState<number>(5000);
+
+  useEffect(() => {
+    if (!selectedProposal) return;
+    const relDocs = investorDocuments.filter(
+      (d) =>
+        (d.investor_id === selectedProposal.investor_id || d.proposal_id === selectedProposal.id) &&
+        !d.file_name.startsWith('[PAYOUT_RECEIPT:')
+    );
+    relDocs.forEach((doc) => {
+      if (!docUrlMap[doc.id]) {
+        apiFetch(`/api/storage/signed-url?fileName=${encodeURIComponent(doc.b2_file_name)}`)
+          .then((r) => r.json())
+          .then((j) => {
+            if (j?.url) {
+              setDocUrlMap((prev) => ({ ...prev, [doc.id]: j.url }));
+            }
+          })
+          .catch(() => {});
+      }
+    });
+  }, [selectedProposal, investorDocuments, docUrlMap, apiFetch]);
+
+  useEffect(() => {
+    loadAgreementNumberState(getSupabaseBrowser())
+      .then((st) => {
+        setAgreementMap(st.agreementMap);
+        setCustomFieldsMap(st.customFieldsMap);
+        setTerminationPolicy(st.terminationPolicy);
+        setTerminatedMap(st.terminatedMap);
+        setTermPenaltyPct(st.terminationPolicy.defaultPenaltyPct);
+        setTermAdminFee(st.terminationPolicy.adminFeeLkr);
+      })
+      .catch(() => {});
+  }, [proposals.length]);
+
+  const ensureAgreementNoForProposal = async (p: Proposal): Promise<string> => {
+    if (agreementMap[p.id]) return agreementMap[p.id];
+    const br = branches.find((b) => b.id === p.branch_id);
+    const allocated = await allocateAgreementNumberForProposal(getSupabaseBrowser(), {
+      proposalId: p.id,
+      startDate: p.start_date,
+      branchCode: br?.code || null,
+    });
+    setAgreementMap((prev) => ({ ...prev, [p.id]: allocated }));
+    return allocated;
+  };
+
+  const openAgreementCustomizer = async (p: Proposal) => {
+    const inv = investors.find((i) => i.id === p.investor_id);
+    const planObj = plans.find((pl) => pl.id === p.plan_id);
+    const agrNo = await ensureAgreementNoForProposal(p);
+    const saved = customFieldsMap[p.id] || {};
+    const totalInt =
+      Number(p.principal_amount) * (Number(p.annual_interest_rate) / 100) * (Number(p.tenure_months) / 12);
+    const defaultMonthly = totalInt / Math.max(1, Number(p.tenure_months));
+
+    setAgrDraft({
+      agreementNo: saved.agreementNo || agrNo,
+      planName: saved.planName || planObj?.name || 'Privilege Plan 01',
+      investorName: saved.investorName || inv?.full_name || 'Investor',
+      nameWithInitials: saved.nameWithInitials || formatNameWithInitials(inv?.full_name),
+      address: saved.address || inv?.residential_address || 'N/A',
+      nicOrPassport: saved.nicOrPassport || inv?.nic_or_passport || 'N/A',
+      beneficiaryText:
+        saved.beneficiaryText ||
+        `${inv?.nominee_name || '—'} (NIC - ${inv?.nominee_nic || '—'})`,
+      startDate: saved.startDate || p.start_date,
+      maturityDate: saved.maturityDate || p.maturity_date,
+      principalAmount: saved.principalAmount ?? Number(p.principal_amount),
+      cultivationTermLabel:
+        saved.cultivationTermLabel || `${(Number(p.tenure_months) / 12).toFixed(1)} Year(s) (${p.tenure_months} Months)`,
+      modeOfPayment: saved.modeOfPayment || p.payout_frequency.replace('_', ' ').toUpperCase(),
+      endValue: saved.endValue ?? Number(p.principal_amount) + totalInt,
+      monthlyIncome: saved.monthlyIncome ?? defaultMonthly,
+      dueDayLabel: saved.dueDayLabel || `${p.start_date.slice(8, 10)} Day of The Month`,
+      allocatedExtent: saved.allocatedExtent || 'Designated Nova Green Zest Estate Block',
+      securityText:
+        saved.securityText ||
+        'Land as security will be provided based on total payment amount (as per Agreement Clauses 07–11).',
+      executionTown: saved.executionTown || 'Moratuwa / Balangoda',
+    });
+    setShowAgrEditor((v) => !v);
+  };
+
+  // Create form state
+  const [investorMode, setInvestorMode] = useState<'existing' | 'new'>('existing');
+  const [investorId, setInvestorId] = useState<string>(investors[0]?.id || '');
+  const [newInv, setNewInv] = useState({
+    full_name: '',
+    nic_or_passport: '',
+    phone: '',
+    email: '',
+    residential_address: '',
+    occupation: '',
+    nominee_name: '',
+    nominee_relationship: '',
+    bank_name: '',
+    bank_branch: '',
+    bank_account_no: '',
+    bank_account_holder: '',
+  });
+  const [kycFiles, setKycFiles] = useState<
+    Array<{ docType: DocType; label?: string; tag?: 'DRIVING_LICENSE' | 'SIGNATURE'; file: File }>
+  >([]);
+
+  const [planId, setPlanId] = useState<string>(plans[0]?.id || '');
+  const [principalAmount, setPrincipalAmount] = useState<number>(1000000);
+  const [annualRate, setAnnualRate] = useState<number>(plans[0]?.annual_interest_rate || 18);
+  const [tenureMonths, setTenureMonths] = useState<number>(plans[0]?.default_tenure_months || 12);
+  const [payoutFrequency, setPayoutFrequency] = useState<PayoutFrequency>('monthly');
+  const [mutualNote, setMutualNote] = useState('');
+  const [startDate, setStartDate] = useState(new Date().toISOString().slice(0, 10));
+  const [propApprovalMode, setPropApprovalMode] = useState<'hierarchical' | 'direct_to_admin'>(approvalMode);
+
+  const selectedPlan = useMemo(() => plans.find((p) => p.id === planId), [plans, planId]);
+
+  useEffect(() => {
+    if (!investorId && investors.length > 0) {
+      setInvestorId(investors[0].id);
+    }
+  }, [investorId, investors]);
+
+  useEffect(() => {
+    if (!planId && plans.length > 0) {
+      setPlanId(plans[0].id);
+      setAnnualRate(plans[0].annual_interest_rate);
+      setTenureMonths(plans[0].default_tenure_months);
+    }
+  }, [planId, plans]);
+
+  const preview = useMemo(
+    () =>
+      calculateProposalPreview({
+        principalAmount: Number(principalAmount || 0),
+        annualInterestRate: Number(annualRate || 0),
+        tenureMonths: Number(tenureMonths || 12),
+        payoutFrequency,
+        bdoPct: selectedPlan?.bdo_commission_pct ?? 9.0,
+        bmPct: selectedPlan?.bm_commission_pct ?? 3.5,
+        rmPct: selectedPlan?.rm_commission_pct ?? 1.5,
+        zmPct: selectedPlan?.zm_commission_pct ?? 1.0,
+      }),
+    [principalAmount, annualRate, tenureMonths, payoutFrequency, selectedPlan]
+  );
+
+  const filteredProposals = useMemo(() => {
+    return proposals.filter((p) => {
+      if (statusFilter === 'pending_all' && !p.status.startsWith('pending')) return false;
+      if (statusFilter !== 'all' && statusFilter !== 'pending_all' && p.status !== statusFilter) return false;
+      if (searchQuery) {
+        const q = searchQuery.toLowerCase();
+        const inv = investors.find((i) => i.id === p.investor_id);
+        const matchNo = p.proposal_no.toLowerCase().includes(q);
+        const matchInv = inv?.full_name.toLowerCase().includes(q) || inv?.nic_or_passport.toLowerCase().includes(q);
+        if (!matchNo && !matchInv) return false;
+      }
+      return true;
+    });
+  }, [proposals, statusFilter, searchQuery, investors]);
+
+  const canActOnProposal = (p: Proposal): { canApprove: boolean; canReject: boolean } => {
+    if (p.status === 'approved' || p.status === 'rejected') return { canApprove: false, canReject: false };
+    const isAdmin = canPerform(permissions, 'proposals', 'approve_admin');
+    const canApprove =
+      isAdmin ||
+      (p.status === 'pending_branch' && canPerform(permissions, 'proposals', 'approve_branch')) ||
+      (p.status === 'pending_region' && canPerform(permissions, 'proposals', 'approve_region')) ||
+      (p.status === 'pending_zone' && canPerform(permissions, 'proposals', 'approve_zone'));
+
+    return {
+      canApprove,
+      canReject: (canApprove || p.status === 'returned') && canPerform(permissions, 'proposals', 'reject'),
+    };
+  };
+
+  const handlePlanChange = (nextPlanId: string) => {
+    setPlanId(nextPlanId);
+    const pl = plans.find((x) => x.id === nextPlanId);
+    if (pl) {
+      setAnnualRate(pl.annual_interest_rate);
+      setTenureMonths(pl.default_tenure_months);
+    }
+  };
+
+  const handleCreateProposal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentUser) return;
+    setBusy(true);
+    setFeedback(null);
+    setModalError(null);
+
+    try {
+      let targetInvestorId = investorId;
+      if (investorMode === 'existing' && !targetInvestorId) {
+        throw new Error('Please select a registered investor (or switch to + New Investor).');
+      }
+      if (
+        investorMode === 'new' &&
+        (!newInv.full_name.trim() ||
+          !newInv.nic_or_passport.trim() ||
+          !newInv.phone.trim() ||
+          !newInv.residential_address.trim())
+      ) {
+        throw new Error('Full Legal Name, NIC / ID, Mobile Phone, and Residential Address are required.');
+      }
+
+      const matDateObj = new Date(startDate);
+      matDateObj.setMonth(matDateObj.getMonth() + Number(tenureMonths || 12));
+      const maturityDate = matDateObj.toISOString().slice(0, 10);
+
+      const propNo = `PROP-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+      const initialStatus: ProposalStatus =
+        propApprovalMode === 'direct_to_admin' ? 'pending_admin' : 'pending_branch';
+
+      const sb = getSupabaseBrowser();
+
+      let targetInvestorName = newInv.full_name;
+      let targetInvestorPhone = newInv.phone;
+
+      if (investorMode === 'new') {
+        const invCode = `INV-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+        const { data: invData, error: invErr } = await sb
+          .from('investors')
+          .insert({
+            investor_code: invCode,
+            full_name: newInv.full_name,
+            nic_or_passport: newInv.nic_or_passport,
+            phone: newInv.phone,
+            email: newInv.email || null,
+            residential_address: newInv.residential_address,
+            occupation: newInv.occupation || null,
+            nominee_name: newInv.nominee_name || null,
+            nominee_relationship: newInv.nominee_relationship || null,
+            bank_name: newInv.bank_name || null,
+            bank_branch: newInv.bank_branch || null,
+            bank_account_no: newInv.bank_account_no || null,
+            bank_account_holder: newInv.bank_account_holder || null,
+            assigned_bdo_id: currentUser.id,
+            branch_id: currentUser.branch_id || null,
+            created_by: currentUser.id,
+          })
+          .select()
+          .single();
+
+        if (invErr || !invData) throw new Error(invErr?.message || 'Failed to register investor');
+        targetInvestorId = invData.id;
+
+        if (newInv.phone) {
+          apiFetch('/api/sms/send', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              triggerEvent: 'client_created',
+              templateId: 'client_welcome',
+              recipients: [{ phone: newInv.phone, name: newInv.full_name }],
+              vars: { fullName: newInv.full_name, investorCode: invCode },
+              entityId: invData.id,
+              isAutoTrigger: true,
+            }),
+          }).catch(() => {});
+        }
+      } else {
+        const existingInv = investors.find((i) => i.id === targetInvestorId);
+        targetInvestorName = existingInv?.full_name || 'Valued Investor';
+        targetInvestorPhone = existingInv?.phone || '';
+      }
+
+      const { data: propData, error: propErr } = await sb
+        .from('proposals')
+        .insert({
+          proposal_no: propNo,
+          investor_id: targetInvestorId,
+          plan_id: planId || null,
+          submitted_by: currentUser.id,
+          bdo_id: currentUser.id,
+          branch_id: currentUser.branch_id || null,
+          region_id: currentUser.region_id || null,
+          zone_id: currentUser.zone_id || null,
+          principal_amount: Number(principalAmount),
+          annual_interest_rate: Number(annualRate),
+          tenure_months: Number(tenureMonths),
+          payout_frequency: payoutFrequency,
+          mutual_terms_note: mutualNote || null,
+          start_date: startDate,
+          maturity_date: maturityDate,
+          approval_mode: propApprovalMode,
+          status: initialStatus,
+          bdo_commission_pct: selectedPlan?.bdo_commission_pct ?? 9.0,
+          bm_commission_pct: selectedPlan?.bm_commission_pct ?? 3.5,
+          rm_commission_pct: selectedPlan?.rm_commission_pct ?? 1.5,
+          zm_commission_pct: selectedPlan?.zm_commission_pct ?? 1.0,
+        })
+        .select()
+        .single();
+
+      if (propErr || !propData) throw new Error(propErr?.message || 'Failed to create proposal');
+
+      const allocatedAgrNo = await ensureAgreementNoForProposal(propData as Proposal).catch(() => '');
+
+      // Mandatory Investment Payment / Creation SMS
+      if (targetInvestorPhone) {
+        apiFetch('/api/sms/send', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            triggerEvent: 'investment_created',
+            templateId: 'investment_receipt',
+            recipients: [{ phone: targetInvestorPhone, name: targetInvestorName }],
+            vars: {
+              fullName: targetInvestorName,
+              amount: Number(principalAmount),
+              planName: selectedPlan?.name || 'Short term crop cultivation',
+              proposalNo: propNo,
+            },
+            entityId: propData.id,
+            isAutoTrigger: true,
+          }),
+        }).catch(() => {});
+      }
+
+      // Save attached KYC documents (auto-converted to WebP for images)
+      for (const item of kycFiles) {
+        const preparedFile = await optimizeUploadFileToWebp(item.file);
+        const fd = new FormData();
+        fd.append('file', preparedFile);
+        fd.append('category', 'kyc');
+        fd.append('entityId', targetInvestorId);
+        fd.append('docType', item.docType);
+        const upRes = await apiFetch('/api/storage/upload', { method: 'POST', body: fd });
+        const upJson = await upRes.json();
+        if (!upRes.ok) {
+          throw new Error(upJson.error || `Could not save ${item.label || item.docType} attachment`);
+        }
+        const storedName = item.tag ? `[${item.tag}] ${upJson.originalName}` : upJson.originalName;
+        const { error: docErr } = await sb.from('investor_documents').insert({
+          investor_id: targetInvestorId,
+          proposal_id: propData.id,
+          doc_type: item.docType,
+          file_name: storedName,
+          b2_file_id: upJson.fileId,
+          b2_file_name: upJson.fileName,
+          b2_bucket: upJson.bucketName,
+          mime_type: upJson.mimeType,
+          file_size: upJson.contentLength,
+          uploaded_by: currentUser.id,
+        });
+        if (docErr) {
+          throw new Error(docErr.message || 'Could not record saved document metadata');
+        }
+      }
+
+      apiFetch('/api/notifications/approval-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          eventType: 'proposal_submitted',
+          title: `New Investment Proposal ${propNo}`,
+          referenceNo: propNo,
+          investorOrVendor: targetInvestorName,
+          amount: Number(principalAmount),
+          documentName: kycFiles.map((k) => `${k.label || k.docType}: ${k.file.name}`).join(', ') || undefined,
+          notes: `Plan: ${selectedPlan?.name || 'Custom'} • Workflow: ${propApprovalMode}`,
+        }),
+      }).catch(() => {});
+
+      await refreshAll();
+      setShowCreate(false);
+      setCreateStep(1);
+      setKycFiles([]);
+      setModalError(null);
+      setFeedback(
+        `Proposal ${propNo}${allocatedAgrNo ? ` (Agreement ${allocatedAgrNo})` : ''} submitted & Admin email/SMS queued!`
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to create proposal';
+      setModalError(msg);
+      setFeedback(msg);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveProposalAttachment = async (
+    proposal: Proposal,
+    docType: DocType,
+    file: File
+  ): Promise<string> => {
+    const preparedFile = await optimizeUploadFileToWebp(file);
+    const fd = new FormData();
+    fd.append('file', preparedFile);
+    fd.append('category', 'kyc');
+    fd.append('entityId', proposal.investor_id);
+    fd.append('docType', docType);
+
+    const upRes = await apiFetch('/api/storage/upload', { method: 'POST', body: fd });
+    const upJson = await upRes.json();
+    if (!upRes.ok) {
+      throw new Error(upJson.error || `Could not save ${file.name}`);
+    }
+
+    const sb = getSupabaseBrowser();
+    const { error } = await sb.from('investor_documents').insert({
+      investor_id: proposal.investor_id,
+      proposal_id: proposal.id,
+      doc_type: docType,
+      file_name: upJson.originalName,
+      b2_file_id: upJson.fileId,
+      b2_file_name: upJson.fileName,
+      b2_bucket: upJson.bucketName,
+      mime_type: upJson.mimeType,
+      file_size: upJson.contentLength,
+      uploaded_by: currentUser?.id || null,
+    });
+    if (error) throw new Error(error.message);
+    return upJson.originalName;
+  };
+
+  const handleAttachScannedAgreement = async (proposal: Proposal, docType: DocType, file: File) => {
+    setAttachingScanned(true);
+    setModalError(null);
+    try {
+      const savedName = await saveProposalAttachment(proposal, docType, file);
+      await refreshAll();
+      setFeedback(`Attached scanned document (${savedName}) to ${proposal.proposal_no}.`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to save scanned document';
+      setModalError(msg);
+    } finally {
+      setAttachingScanned(false);
+    }
+  };
+
+  const handleWorkflowAction = async (proposal: Proposal, action: 'approve' | 'return' | 'reject') => {
+    if ((action === 'return' || action === 'reject') && !remarks.trim()) {
+      setModalError('Please enter remarks before returning or rejecting a proposal.');
+      return;
+    }
+    setBusy(true);
+    setFeedback(null);
+    setModalError(null);
+    try {
+      if (action === 'approve' && approvalDocs.length > 0) {
+        for (const item of approvalDocs) {
+          await saveProposalAttachment(proposal, item.docType, item.file);
+        }
+      }
+
+      const res = await apiFetch('/api/proposals/action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ proposalId: proposal.id, action, remarks }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Action failed');
+
+      await refreshAll();
+      setSelectedProposal(null);
+      setRemarks('');
+      setApprovalDocs([]);
+      setModalError(null);
+      setFeedback(`Proposal ${proposal.proposal_no} -> ${json.status}`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Action failed';
+      setModalError(msg);
+      setFeedback(msg);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleOpenSignedDoc = async (b2FileName: string, title = 'Document Preview', subtitle?: string) => {
+    const res = await apiFetch(`/api/storage/signed-url?fileName=${encodeURIComponent(b2FileName)}`);
+    const json = await res.json();
+    if (json.url) {
+      setPreviewReceipt({
+        title,
+        subtitle,
+        url: json.url,
+        isPdf: /\.pdf(\?|$)/i.test(b2FileName),
+      });
+    } else {
+      alert(json.error || 'Unable to load document preview');
+    }
+  };
+
+  const handleExportProposals = (type: 'pdf' | 'excel') => {
+    const rows = filteredProposals.map((p) => {
+      const inv = investors.find((i) => i.id === p.investor_id);
+      const bdo = users.find((u) => u.id === p.bdo_id);
+      const br = branches.find((b) => b.id === p.branch_id);
+      return {
+        ProposalNo: p.proposal_no,
+        Investor: inv?.full_name || p.investor_id,
+        NIC: inv?.nic_or_passport || '',
+        Branch: br?.name || '',
+        BDO: bdo?.full_name || '',
+        PrincipalLKR: Number(p.principal_amount),
+        RatePA: `${p.annual_interest_rate}%`,
+        TenureMonths: p.tenure_months,
+        Frequency: p.payout_frequency,
+        Status: p.status,
+        StartDate: p.start_date,
+        MaturityDate: p.maturity_date,
+      };
+    });
+
+    if (type === 'excel') {
+      exportMultiSheetExcel([{ sheetName: 'Proposals', rows }], 'NovaGreen_Proposals_Report.xlsx');
+    } else {
+      exportBrandedPdf({
+        title: 'Investment Proposals & Pipeline Report',
+        subtitle: `Filter: ${statusFilter.toUpperCase()}`,
+        summaryCards: [
+          { label: 'Total Proposals', value: String(filteredProposals.length) },
+          {
+            label: 'Total Principal',
+            value: formatLKR(filteredProposals.reduce((s, p) => s + Number(p.principal_amount), 0), true),
+          },
+          {
+            label: 'Approved Volume',
+            value: formatLKR(
+              filteredProposals
+                .filter((p) => p.status === 'approved')
+                .reduce((s, p) => s + Number(p.principal_amount), 0),
+              true
+            ),
+          },
+        ],
+        columns: ['Proposal No', 'Investor', 'Branch', 'BDO', 'Principal (Rs.)', 'Rate', 'Tenure', 'Frequency', 'Status'],
+        rows: rows.map((r) => [
+          r.ProposalNo,
+          r.Investor,
+          r.Branch,
+          r.BDO,
+          formatLKR(r.PrincipalLKR),
+          r.RatePA,
+          `${r.TenureMonths}M`,
+          r.Frequency,
+          r.Status,
+        ]),
+        filename: 'NovaGreen_Proposals_Report.pdf',
+      });
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">Investment Proposals &amp; Approvals</h1>
+          <p className="text-sm text-slate-500">
+            Multi-tier proposal submission, KYC verification, and Head Office approval pipeline
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {canPerform(permissions, 'proposals', 'export') && (
+            <>
+              <button
+                onClick={() => handleExportProposals('excel')}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" /> Excel
+              </button>
+              <button
+                onClick={() => handleExportProposals('pdf')}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
+              >
+                <FileText className="w-3.5 h-3.5" /> PDF
+              </button>
+            </>
+          )}
+          {canPerform(permissions, 'proposals', 'create') && (
+            <button
+              onClick={() => {
+                setCreateStep(1);
+                setModalError(null);
+                setKycFiles([]);
+                setShowCreate(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#0D4A1F] hover:bg-[#083615] text-[#C4E344] font-bold text-sm shadow-xs cursor-pointer"
+            >
+              <Plus className="w-4 h-4" /> New Proposal
+            </button>
+          )}
+        </div>
+      </div>
+
+      {feedback && (
+        <div className="p-3.5 rounded-xl bg-[#0D4A1F] text-[#C4E344] text-sm font-medium flex items-center justify-between">
+          <span>{feedback}</span>
+          <button onClick={() => setFeedback(null)} className="text-white/70 hover:text-white">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Status Tabs */}
+      <div className="flex flex-wrap items-center gap-2">
+        {[
+          { id: 'all', label: 'All Proposals' },
+          { id: 'pending_all', label: 'Pending Approval' },
+          { id: 'approved', label: 'Approved' },
+          { id: 'returned', label: 'Returned' },
+          { id: 'rejected', label: 'Rejected' },
+        ].map((tab) => (
+          <button
+            key={tab.id}
+            onClick={() => setStatusFilter(tab.id)}
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+              statusFilter === tab.id
+                ? 'bg-[#0D4A1F] text-[#C4E344]'
+                : 'bg-white border border-slate-200 text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Proposals Table */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-x-auto">
+        <table className="w-full text-sm text-left">
+          <thead>
+            <tr className="text-xs uppercase text-slate-400 border-b border-slate-100 bg-slate-50/50">
+              <th className="py-3 px-4">Proposal No</th>
+              <th className="py-3 px-4">Investor</th>
+              <th className="py-3 px-4">Branch / BDO</th>
+              <th className="py-3 px-4">Principal</th>
+              <th className="py-3 px-4">Terms</th>
+              <th className="py-3 px-4">Status</th>
+              <th className="py-3 px-4 text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {filteredProposals.map((p) => {
+              const inv = investors.find((i) => i.id === p.investor_id);
+              const bdo = users.find((u) => u.id === p.bdo_id);
+              const br = branches.find((b) => b.id === p.branch_id);
+              const { canApprove } = canActOnProposal(p);
+              const termRec = terminatedMap[p.id];
+              const agrNo = agreementMap[p.id];
+              return (
+                <tr key={p.id} className="hover:bg-slate-50/70">
+                  <td className="py-3.5 px-4">
+                    <div className="font-semibold text-slate-900">{p.proposal_no}</div>
+                    {agrNo && (
+                      <div className="text-[10px] font-mono text-emerald-700 font-semibold">{agrNo}</div>
+                    )}
+                  </td>
+                  <td className="py-3.5 px-4">
+                    <div className="font-medium text-slate-900">{inv?.full_name || 'Investor'}</div>
+                    <div className="text-xs text-slate-400">{inv?.nic_or_passport}</div>
+                  </td>
+                  <td className="py-3.5 px-4">
+                    <div className="text-slate-800">{br?.name || 'Head Office'}</div>
+                    <div className="text-xs text-slate-400">BDO: {bdo?.full_name || 'Direct'}</div>
+                  </td>
+                  <td className="py-3.5 px-4 font-bold text-slate-900">{formatLKR(p.principal_amount)}</td>
+                  <td className="py-3.5 px-4 text-xs text-slate-600">
+                    <div>{p.annual_interest_rate}% p.a. • {p.tenure_months} Months</div>
+                    <div className="capitalize text-slate-400">{p.payout_frequency.replace('_', ' ')}</div>
+                  </td>
+                  <td className="py-3.5 px-4">
+                    {termRec ? (
+                      <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-100 text-rose-800">
+                        Terminated (Penalty {termRec.penaltyPct}%)
+                      </span>
+                    ) : (
+                      <span className={`px-2.5 py-1 rounded-full text-xs font-semibold ${STATUS_BADGE[p.status]}`}>
+                        {p.status.replace('_', ' ')}
+                      </span>
+                    )}
+                  </td>
+                  <td className="py-3.5 px-4 text-right">
+                    <button
+                      onClick={() => {
+                        setSelectedProposal(p);
+                        setRemarks('');
+                        setApprovalDocs([]);
+                        setModalError(null);
+                      }}
+                      className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                        canApprove
+                          ? 'bg-[#0D4A1F] text-[#C4E344] hover:bg-[#083615]'
+                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                      }`}
+                    >
+                      <Eye className="w-3.5 h-3.5" /> {canApprove ? 'Review / Approve' : 'View'}
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
+            {filteredProposals.length === 0 && (
+              <tr>
+                <td colSpan={7} className="py-10 text-center text-slate-400 text-sm">
+                  No proposals match the current filter.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {/* CREATE PROPOSAL MODAL — 3-STEP WIZARD */}
+      {showCreate && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[92vh] overflow-y-auto shadow-2xl border border-[#E2E8F0]">
+            <div className="px-6 py-4 bg-[#0D4A1F] text-white sticky top-0 z-10 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="text-[11px] font-extrabold tracking-wider text-[#C4E344] uppercase">
+                    Step {createStep} of 3 • New Investment Proposal
+                  </div>
+                  <h2 className="text-lg font-bold">
+                    {createStep === 1
+                      ? 'Investor Bio-Data & Identity KYC Documents'
+                      : createStep === 2
+                        ? 'Investment Plan, Principal & Payout Terms'
+                        : 'Review Summary & Submit for Approval'}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowCreate(false);
+                    setCreateStep(1);
+                    setModalError(null);
+                  }}
+                  className="text-emerald-200 hover:text-white cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {/* Step Indicator */}
+              <div className="grid grid-cols-3 gap-2">
+                {[
+                  { n: 1, title: '1. Investor & KYC' },
+                  { n: 2, title: '2. Plan & Calculator' },
+                  { n: 3, title: '3. Review & Submit' },
+                ].map((s) => (
+                  <div key={s.n} className="space-y-1">
+                    <div
+                      className={`h-1.5 rounded-full transition-colors ${
+                        createStep >= s.n ? 'bg-[#C4E344]' : 'bg-white/20'
+                      }`}
+                    />
+                    <div
+                      className={`text-[10px] font-bold ${
+                        createStep >= s.n ? 'text-[#C4E344]' : 'text-emerald-200/70'
+                      }`}
+                    >
+                      {s.title}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <form onSubmit={handleCreateProposal} className="p-6 space-y-5">
+              {modalError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-800 flex items-center justify-between gap-2">
+                  <span>{modalError}</span>
+                  <button type="button" onClick={() => setModalError(null)} className="text-rose-600 cursor-pointer">
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+
+              {/* STEP 1: INVESTOR & KYC */}
+              {createStep === 1 && (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="font-bold text-[#0D4A1F] text-sm uppercase tracking-wider">
+                      Select Investor or Register New Bio-Data
+                    </h3>
+                    <div className="flex gap-2 bg-[#F1EFE2] p-1 rounded-xl text-xs">
+                      <button
+                        type="button"
+                        onClick={() => setInvestorMode('existing')}
+                        className={`px-3 py-1.5 rounded-lg font-bold cursor-pointer ${
+                          investorMode === 'existing' ? 'bg-[#0D4A1F] text-[#C4E344]' : 'text-slate-600'
+                        }`}
+                      >
+                        Existing Investor
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setInvestorMode('new')}
+                        className={`px-3 py-1.5 rounded-lg font-bold cursor-pointer ${
+                          investorMode === 'new' ? 'bg-[#0D4A1F] text-[#C4E344]' : 'text-slate-600'
+                        }`}
+                      >
+                        + New Investor
+                      </button>
+                    </div>
+                  </div>
+
+                  {investorMode === 'existing' ? (
+                    <select
+                      value={investorId}
+                      onChange={(e) => setInvestorId(e.target.value)}
+                      className="w-full rounded-xl border border-[#E2E8F0] px-3.5 py-2.5 text-sm bg-white"
+                    >
+                      <option value="">-- Select Registered Investor --</option>
+                      {investors.map((inv) => (
+                        <option key={inv.id} value={inv.id}>
+                          {inv.full_name} ({inv.nic_or_passport}) — {inv.investor_code}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3 bg-[#F8FAFC] p-4 rounded-xl border border-[#E2E8F0]">
+                      <input
+                        placeholder="Full Legal Name *"
+                        value={newInv.full_name}
+                        onChange={(e) => setNewInv({ ...newInv, full_name: e.target.value })}
+                        className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                      />
+                      <input
+                        placeholder="NIC / Driving License / Passport No *"
+                        value={newInv.nic_or_passport}
+                        onChange={(e) => setNewInv({ ...newInv, nic_or_passport: e.target.value })}
+                        className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                      />
+                      <input
+                        placeholder="Mobile Phone *"
+                        value={newInv.phone}
+                        onChange={(e) => setNewInv({ ...newInv, phone: e.target.value })}
+                        className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                      />
+                      <input
+                        placeholder="Email Address"
+                        value={newInv.email}
+                        onChange={(e) => setNewInv({ ...newInv, email: e.target.value })}
+                        className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                      />
+                      <input
+                        placeholder="Residential Address *"
+                        value={newInv.residential_address}
+                        onChange={(e) => setNewInv({ ...newInv, residential_address: e.target.value })}
+                        className="md:col-span-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                      />
+                      <input
+                        placeholder="Nominee Full Name"
+                        value={newInv.nominee_name}
+                        onChange={(e) => setNewInv({ ...newInv, nominee_name: e.target.value })}
+                        className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                      />
+                      <input
+                        placeholder="Nominee Relationship"
+                        value={newInv.nominee_relationship}
+                        onChange={(e) => setNewInv({ ...newInv, nominee_relationship: e.target.value })}
+                        className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                      />
+                      <input
+                        placeholder="Bank Name"
+                        value={newInv.bank_name}
+                        onChange={(e) => setNewInv({ ...newInv, bank_name: e.target.value })}
+                        className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                      />
+                      <input
+                        placeholder="Bank Branch"
+                        value={newInv.bank_branch}
+                        onChange={(e) => setNewInv({ ...newInv, bank_branch: e.target.value })}
+                        className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                      />
+                      <input
+                        placeholder="Bank Account Number"
+                        value={newInv.bank_account_no}
+                        onChange={(e) => setNewInv({ ...newInv, bank_account_no: e.target.value })}
+                        className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                      />
+                      <input
+                        placeholder="Account Holder Name"
+                        value={newInv.bank_account_holder}
+                        onChange={(e) => setNewInv({ ...newInv, bank_account_holder: e.target.value })}
+                        className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                      />
+                    </div>
+                  )}
+
+                  {/* Full KYC & ID Upload Dropzone */}
+                  <div className="p-4 rounded-xl border border-dashed border-[#0D4A1F]/40 bg-[#F8FAFC] space-y-3">
+                    <div>
+                      <span className="text-xs font-extrabold text-[#0D4A1F] flex items-center gap-1.5">
+                        <Upload className="w-4 h-4" /> Attach NIC, Driving License, Passport, Photo, Signature &amp; Agreement (Auto WebP / PDF)
+                      </span>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        Images are automatically optimized to WebP when submitted.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {(
+                        [
+                          { docType: 'nic_front' as DocType, label: 'NIC Front' },
+                          { docType: 'nic_back' as DocType, label: 'NIC Back' },
+                          { docType: 'other' as DocType, label: 'Driving License', tag: 'DRIVING_LICENSE' as const },
+                          { docType: 'passport' as DocType, label: 'Passport' },
+                          { docType: 'photo' as DocType, label: 'Investor Photo' },
+                          { docType: 'other' as DocType, label: 'Investor Signature', tag: 'SIGNATURE' as const },
+                          { docType: 'signed_agreement' as DocType, label: 'Signed Agreement' },
+                        ]
+                      ).map((opt) => (
+                        <label
+                          key={opt.label}
+                          className="cursor-pointer px-3 py-1.5 rounded-lg bg-white border border-[#E2E8F0] hover:border-[#0D4A1F] text-xs font-bold text-[#0D4A1F]"
+                        >
+                          + {opt.label}
+                          <input
+                            type="file"
+                            accept="image/*,.pdf"
+                            className="hidden"
+                            onChange={(ev) => {
+                              const file = ev.target.files?.[0];
+                              if (file) {
+                                setKycFiles((prev) => [
+                                  ...prev,
+                                  { docType: opt.docType, label: opt.label, tag: opt.tag, file },
+                                ]);
+                              }
+                              ev.target.value = '';
+                            }}
+                          />
+                        </label>
+                      ))}
+                    </div>
+                    {kycFiles.length > 0 && (
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        {kycFiles.map((k, idx) => (
+                          <span
+                            key={idx}
+                            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0D4A1F] text-[#C4E344] text-xs font-bold"
+                          >
+                            {k.label || k.docType.replace('_', ' ')}: {k.file.name}
+                            <button
+                              type="button"
+                              onClick={() => setKycFiles((prev) => prev.filter((_, i) => i !== idx))}
+                              className="text-white hover:text-rose-200 cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* STEP 2: PLAN, PRINCIPAL & PAYOUT TERMS */}
+              {createStep === 2 && (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-500 mb-1">Investment Plan</label>
+                      <select
+                        value={planId}
+                        onChange={(e) => handlePlanChange(e.target.value)}
+                        className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white"
+                      >
+                        <option value="">Custom Terms</option>
+                        {plans.map((pl) => (
+                          <option key={pl.id} value={pl.id}>
+                            {pl.name} ({pl.annual_interest_rate}% p.a.)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-500 mb-1">Principal Amount (Rs.) *</label>
+                      <input
+                        type="number"
+                        min={1000}
+                        value={principalAmount}
+                        onChange={(e) => setPrincipalAmount(Number(e.target.value))}
+                        className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold text-[#0D4A1F]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-500 mb-1">Annual Interest (% p.a.)</label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        min={0}
+                        value={annualRate}
+                        onChange={(e) => setAnnualRate(Number(e.target.value))}
+                        className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-500 mb-1">Tenure (Months)</label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={tenureMonths}
+                        onChange={(e) => setTenureMonths(Number(e.target.value))}
+                        className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-500 mb-1">Payout Frequency</label>
+                      <select
+                        value={payoutFrequency}
+                        onChange={(e) => setPayoutFrequency(e.target.value as PayoutFrequency)}
+                        className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white"
+                      >
+                        <option value="monthly">Monthly Interest</option>
+                        <option value="quarterly">Quarterly Interest</option>
+                        <option value="bi_annual">Bi-Annual Interest</option>
+                        <option value="annual">Annual Interest</option>
+                        <option value="at_maturity">At Maturity</option>
+                        <option value="mutual">Mutual Custom Agreement</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-500 mb-1">Start Date &amp; Routing</label>
+                      <div className="flex gap-2">
+                        <input
+                          type="date"
+                          value={startDate}
+                          onChange={(e) => setStartDate(e.target.value)}
+                          className="w-1/2 rounded-xl border border-slate-200 px-2 py-2 text-xs"
+                        />
+                        <select
+                          value={propApprovalMode}
+                          onChange={(e) => setPropApprovalMode(e.target.value as 'hierarchical' | 'direct_to_admin')}
+                          className="w-1/2 rounded-xl border border-slate-200 px-2 py-2 text-xs bg-white"
+                        >
+                          <option value="direct_to_admin">Direct to Admin</option>
+                          <option value="hierarchical">Multi-Level Chain</option>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+
+                  {payoutFrequency === 'mutual' && (
+                    <input
+                      placeholder="Specify Mutual Payout Agreement Terms..."
+                      value={mutualNote}
+                      onChange={(e) => setMutualNote(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
+                    />
+                  )}
+
+                  {/* Live Commission & Return Preview */}
+                  <div className="rounded-2xl bg-[#0D4A1F] text-white p-4 grid grid-cols-2 md:grid-cols-4 gap-4">
+                    <div>
+                      <div className="text-[11px] text-emerald-200">Total Interest ({tenureMonths}M)</div>
+                      <div className="text-base font-bold text-[#C4E344]">{formatLKR(preview.totalInterest)}</div>
+                      <div className="text-[11px] text-emerald-100">
+                        {preview.installmentCount}x {formatLKR(preview.periodicInterestAmount, true)}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-emerald-200">BDO + BM Commission</div>
+                      <div className="text-base font-bold">{formatLKR(preview.bdoCommission + preview.bmCommission)}</div>
+                      <div className="text-[11px] text-emerald-100">
+                        BDO {selectedPlan?.bdo_commission_pct ?? 9}% + BM {selectedPlan?.bm_commission_pct ?? 3.5}%
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-emerald-200">Total Tier Commissions</div>
+                      <div className="text-base font-bold text-amber-300">{formatLKR(preview.totalCommission)}</div>
+                      <div className="text-[11px] text-emerald-100">Includes RM &amp; ZM overrides</div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-emerald-200">Net Capital to Project Pool</div>
+                      <div className="text-base font-bold text-emerald-300">{formatLKR(preview.netCapitalForPool)}</div>
+                      <div className="text-[11px] text-emerald-100">Deployable capital</div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* STEP 3: REVIEW SUMMARY & SUBMIT */}
+              {createStep === 3 && (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                    <div className="p-4 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] space-y-1.5">
+                      <div className="font-extrabold uppercase text-[#0D4A1F]">Investor Bio-Data</div>
+                      {investorMode === 'existing' ? (() => {
+                        const invObj = investors.find((i) => i.id === investorId);
+                        return (
+                          <>
+                            <div className="text-sm font-bold text-slate-900">{invObj?.full_name || '—'}</div>
+                            <div>Code: {invObj?.investor_code} • ID: {invObj?.nic_or_passport}</div>
+                            <div>Phone: {invObj?.phone} • {invObj?.residential_address}</div>
+                          </>
+                        );
+                      })() : (
+                        <>
+                          <div className="text-sm font-bold text-slate-900">{newInv.full_name} (New Investor)</div>
+                          <div>ID: {newInv.nic_or_passport} • Phone: {newInv.phone}</div>
+                          <div>Address: {newInv.residential_address}</div>
+                        </>
+                      )}
+                      <div className="pt-1 font-semibold text-[#0D4A1F]">
+                        KYC Attachments Ready: {kycFiles.length} file(s)
+                      </div>
+                    </div>
+
+                    <div className="p-4 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] space-y-1.5">
+                      <div className="font-extrabold uppercase text-[#0D4A1F]">Plan &amp; Investment Summary</div>
+                      <div className="text-lg font-extrabold text-[#0D4A1F]">{formatLKR(principalAmount)}</div>
+                      <div>
+                        Plan: <strong>{selectedPlan?.name || 'Custom Terms'}</strong> ({annualRate}% p.a. • {tenureMonths} Months)
+                      </div>
+                      <div className="capitalize">
+                        Payout: {payoutFrequency.replace('_', ' ')} • Start: {startDate} • Mode: {propApprovalMode.replace(/_/g, ' ')}
+                      </div>
+                      <div className="text-emerald-700 font-bold">
+                        Total Benefit Interest: {formatLKR(preview.totalInterest)} • Net Pool: {formatLKR(preview.netCapitalForPool)}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* STEP NAVIGATION FOOTER */}
+              <div className="flex items-center justify-between gap-3 pt-3 border-t border-slate-100">
+                <div>
+                  {createStep > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setModalError(null);
+                        setCreateStep((s) => (s - 1) as 1 | 2);
+                      }}
+                      className="px-4 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 cursor-pointer"
+                    >
+                      ← Back
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowCreate(false);
+                      setCreateStep(1);
+                      setModalError(null);
+                    }}
+                    className="px-4 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  {createStep < 3 ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setModalError(null);
+                        if (createStep === 1) {
+                          if (investorMode === 'existing' && !investorId) {
+                            setModalError('Please select a registered investor or click "+ New Investor".');
+                            return;
+                          }
+                          if (
+                            investorMode === 'new' &&
+                            (!newInv.full_name.trim() ||
+                              !newInv.nic_or_passport.trim() ||
+                              !newInv.phone.trim() ||
+                              !newInv.residential_address.trim())
+                          ) {
+                            setModalError('Please fill Full Name, NIC / ID, Mobile Phone, and Residential Address.');
+                            return;
+                          }
+                        }
+                        if (createStep === 2 && Number(principalAmount) < 1000) {
+                          setModalError('Principal Amount must be at least Rs. 1,000.');
+                          return;
+                        }
+                        setCreateStep((s) => (s + 1) as 2 | 3);
+                      }}
+                      className="px-5 py-2.5 rounded-xl bg-[#0D4A1F] hover:bg-[#083615] text-[#C4E344] text-sm font-extrabold cursor-pointer"
+                    >
+                      Continue Step {createStep + 1} →
+                    </button>
+                  ) : (
+                    <button
+                      type="submit"
+                      disabled={busy}
+                      className="px-5 py-2.5 rounded-xl bg-[#0D4A1F] hover:bg-[#083615] text-[#C4E344] text-sm font-extrabold cursor-pointer disabled:opacity-50"
+                    >
+                      {busy ? 'Optimizing & Submitting...' : 'Submit Investment Proposal'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* REVIEW & APPROVAL MODAL */}
+      {selectedProposal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-slate-200">
+            <div className="px-6 py-4 bg-[#0D4A1F] text-white flex items-center justify-between">
+              <div>
+                <h2 className="text-lg font-bold">{selectedProposal.proposal_no}</h2>
+                <p className="text-xs text-[#C4E344] uppercase font-semibold">
+                  Status: {selectedProposal.status.replace('_', ' ')}
+                </p>
+              </div>
+              <button
+                onClick={() => {
+                  setSelectedProposal(null);
+                  setModalError(null);
+                  setRemarks('');
+                  setApprovalDocs([]);
+                }}
+                className="text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {(() => {
+              const inv = investors.find((i) => i.id === selectedProposal.investor_id);
+              const docs = investorDocuments.filter(
+                (d) =>
+                  (d.investor_id === selectedProposal.investor_id || d.proposal_id === selectedProposal.id) &&
+                  !d.file_name.startsWith('[PAYOUT_RECEIPT:')
+              );
+              const { canApprove, canReject } = canActOnProposal(selectedProposal);
+              const formatDocBadge = (rawType: string, rawName: string) => {
+                if (rawName.startsWith('[DRIVING_LICENSE]')) return 'Driving License';
+                if (rawName.startsWith('[SIGNATURE]')) return 'Investor Signature';
+                const labels: Record<string, string> = {
+                  nic_front: 'NIC Front',
+                  nic_back: 'NIC Back',
+                  passport: 'Passport',
+                  photo: 'Investor Photo',
+                  billing_proof: 'Billing Proof',
+                  signed_agreement: 'Signed Agreement',
+                  other: 'Supporting Document',
+                };
+                return labels[rawType] || rawType.replace(/_/g, ' ');
+              };
+              const cleanDocFilename = (rawName: string) =>
+                rawName.replace(/^\[(DRIVING_LICENSE|SIGNATURE)\]\s*/i, '');
+
+              return (
+                <div className="p-6 space-y-5">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
+                      <div className="text-xs font-bold uppercase text-slate-400">Investor Details</div>
+                      <div className="font-bold text-slate-900">{inv?.full_name}</div>
+                      <div className="text-xs text-slate-600">NIC/Passport: {inv?.nic_or_passport}</div>
+                      <div className="text-xs text-slate-600">Phone: {inv?.phone}</div>
+                      <div className="text-xs text-slate-600">Address: {inv?.residential_address}</div>
+                      <div className="text-xs text-slate-600">
+                        Bank: {inv?.bank_name || 'N/A'} ({inv?.bank_account_no || 'N/A'})
+                      </div>
+                    </div>
+
+                    <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
+                      <div className="text-xs font-bold uppercase text-slate-400">Investment Terms</div>
+                      <div className="text-xl font-bold text-slate-900">{formatLKR(selectedProposal.principal_amount)}</div>
+                      <div className="text-xs text-slate-600">
+                        Interest: {selectedProposal.annual_interest_rate}% p.a. • Tenure: {selectedProposal.tenure_months} months
+                      </div>
+                      <div className="text-xs text-slate-600 capitalize">
+                        Payout: {selectedProposal.payout_frequency.replace('_', ' ')}
+                      </div>
+                      <div className="text-xs text-slate-600">
+                        Period: {selectedProposal.start_date} to {selectedProposal.maturity_date}
+                      </div>
+                      {selectedProposal.mutual_terms_note && (
+                        <div className="text-xs text-amber-700 font-medium">
+                          Mutual Terms: {selectedProposal.mutual_terms_note}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Visual KYC & Scanned Agreements Preview */}
+                  <div className="p-4 rounded-xl border border-slate-200 bg-white space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-xs font-bold uppercase text-[#0D4A1F]">
+                        Investor KYC &amp; Agreement Documents ({docs.length})
+                      </div>
+                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0D4A1F] hover:bg-[#083615] text-[#C4E344] text-[11px] font-bold cursor-pointer">
+                        <Upload className="w-3.5 h-3.5" />
+                        {attachingScanned ? 'Saving Document...' : '+ Attach Scanned Agreement (Image / PDF)'}
+                        <input
+                          type="file"
+                          accept="image/*,.pdf,application/pdf"
+                          disabled={attachingScanned}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) void handleAttachScannedAgreement(selectedProposal, 'signed_agreement', f);
+                            e.target.value = '';
+                          }}
+                          className="hidden"
+                        />
+                      </label>
+                    </div>
+
+                    {docs.length === 0 ? (
+                      <p className="text-xs text-slate-400 py-2">
+                        No KYC or agreement documents attached yet. Use the button above to upload scanned images or PDFs.
+                      </p>
+                    ) : (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+                        {docs.map((d) => {
+                          const label = formatDocBadge(d.doc_type, d.file_name);
+                          const cleanName = cleanDocFilename(d.file_name);
+                          const isPdf = d.mime_type === 'application/pdf' || /\.pdf$/i.test(d.file_name);
+                          const thumbUrl = docUrlMap[d.id];
+                          return (
+                            <button
+                              key={d.id}
+                              type="button"
+                              onClick={() => handleOpenSignedDoc(d.b2_file_name, `${label} — ${selectedProposal.proposal_no}`, cleanName)}
+                              className="group text-left rounded-xl border border-slate-200 hover:border-[#0D4A1F] bg-[#F8FAFC] overflow-hidden transition shadow-2xs cursor-pointer flex flex-col"
+                            >
+                              <div className="h-24 w-full bg-white flex items-center justify-center overflow-hidden border-b border-slate-100 relative">
+                                {isPdf ? (
+                                  <div className="flex flex-col items-center justify-center text-rose-700 gap-1">
+                                    <FileText className="w-7 h-7" />
+                                    <span className="text-[10px] font-extrabold uppercase">PDF Document</span>
+                                  </div>
+                                ) : thumbUrl ? (
+                                  <img
+                                    src={thumbUrl}
+                                    alt={label}
+                                    className="w-full h-full object-cover group-hover:scale-105 transition"
+                                  />
+                                ) : (
+                                  <div className="flex flex-col items-center justify-center text-slate-400 gap-1">
+                                    <Eye className="w-5 h-5" />
+                                    <span className="text-[10px]">Loading...</span>
+                                  </div>
+                                )}
+                                <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-md bg-[#0D4A1F]/90 text-[#C4E344] text-[10px] font-bold">
+                                  {label}
+                                </span>
+                              </div>
+                              <div className="p-2 flex items-center justify-between gap-1.5">
+                                <span className="text-[11px] font-semibold text-slate-700 truncate">{cleanName}</span>
+                                <Eye className="w-3.5 h-3.5 text-[#0D4A1F] shrink-0" />
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Official Nova Green Zest (Pvt) Ltd. Proposal (A4) & Agreement (Legal Size) PDFs */}
+                  <div className="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="text-xs font-bold text-emerald-950 flex items-center gap-2">
+                        <span>Official Nova Green Zest (Pvt) Ltd. Print Forms</span>
+                        {agreementMap[selectedProposal.id] && (
+                          <span className="px-2 py-0.5 rounded-md bg-[#0D4A1F] text-[#C4E344] font-mono text-[10px]">
+                            Agreement No: {agreementMap[selectedProposal.id]}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-emerald-700">
+                        PV 00349123 • Proposal Form (A4) &amp; Legal Instrument Schedule (8.5&Prime; &times; 14&Prime; Legal)
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const advisor = users.find((u) => u.id === (selectedProposal.bdo_id || selectedProposal.submitted_by));
+                          const planObj = plans.find((pl) => pl.id === selectedProposal.plan_id);
+                          const br = branches.find((b) => b.id === selectedProposal.branch_id);
+                          const reg = regions.find((r) => r.id === selectedProposal.region_id);
+                          const zn = zones.find((z) => z.id === selectedProposal.zone_id);
+                          const agrNo = await ensureAgreementNoForProposal(selectedProposal);
+                          await exportNGZProposalPdf({
+                            proposalNo: selectedProposal.proposal_no,
+                            agreementNo: agrNo,
+                            planName: planObj?.name || 'Privilege Plan 01',
+                            principalAmount: Number(selectedProposal.principal_amount),
+                            annualInterestRate: Number(selectedProposal.annual_interest_rate),
+                            tenureMonths: Number(selectedProposal.tenure_months),
+                            payoutFrequency: selectedProposal.payout_frequency,
+                            startDate: selectedProposal.start_date,
+                            maturityDate: selectedProposal.maturity_date,
+                            investorName: inv?.full_name || 'Investor',
+                            nicOrPassport: inv?.nic_or_passport || 'N/A',
+                            dob: inv?.dob,
+                            phone: inv?.phone || 'N/A',
+                            address: inv?.residential_address || 'N/A',
+                            occupation: inv?.occupation,
+                            nomineeName: inv?.nominee_name,
+                            nomineeNic: inv?.nominee_nic,
+                            nomineeRelationship: inv?.nominee_relationship,
+                            bankHolder: inv?.bank_account_holder,
+                            bankName: inv?.bank_name,
+                            bankAccountNo: inv?.bank_account_no,
+                            bankBranch: inv?.bank_branch,
+                            advisorName: advisor?.full_name,
+                            advisorCode: advisor?.employee_code || undefined,
+                            advisorBranch: br?.name,
+                            advisorRegion: reg?.name,
+                            advisorZone: zn?.name,
+                          });
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0D4A1F] text-[#C4E344] text-xs font-bold cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" /> Proposal Form (A4)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void openAgreementCustomizer(selectedProposal)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-emerald-300 text-emerald-900 hover:bg-emerald-100 text-xs font-bold cursor-pointer"
+                      >
+                        {showAgrEditor ? 'Hide Field Customizer' : 'Customize Highlighted Fields'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const planObj = plans.find((pl) => pl.id === selectedProposal.plan_id);
+                          const agrNo = await ensureAgreementNoForProposal(selectedProposal);
+                          const custom = customFieldsMap[selectedProposal.id] || {};
+                          await exportNGZAgreementSchedulePdf({
+                            agreementNo: custom.agreementNo || agrNo,
+                            proposalNo: selectedProposal.proposal_no,
+                            planName: custom.planName || planObj?.name || 'Privilege Plan 01',
+                            investorName: custom.investorName || inv?.full_name || 'Investor',
+                            nameWithInitials: custom.nameWithInitials,
+                            address: custom.address || inv?.residential_address || 'N/A',
+                            nicOrPassport: custom.nicOrPassport || inv?.nic_or_passport || 'N/A',
+                            nomineeName: inv?.nominee_name,
+                            nomineeNic: inv?.nominee_nic,
+                            beneficiaryText: custom.beneficiaryText,
+                            startDate: custom.startDate || selectedProposal.start_date,
+                            maturityDate: custom.maturityDate || selectedProposal.maturity_date,
+                            principalAmount: Number(custom.principalAmount ?? selectedProposal.principal_amount),
+                            annualInterestRate: Number(selectedProposal.annual_interest_rate),
+                            tenureMonths: Number(selectedProposal.tenure_months),
+                            payoutFrequency: selectedProposal.payout_frequency,
+                            cultivationTermLabel: custom.cultivationTermLabel,
+                            modeOfPayment: custom.modeOfPayment,
+                            endValueOverride: custom.endValue,
+                            monthlyIncomeOverride: custom.monthlyIncome,
+                            dueDayLabel: custom.dueDayLabel,
+                            allocatedExtent: custom.allocatedExtent,
+                            securityText: custom.securityText,
+                            executionTown: custom.executionTown,
+                          });
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold cursor-pointer"
+                      >
+                        <FileText className="w-3.5 h-3.5" /> Agreement PDF (Legal Size)
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Customizable Highlighted Fields from Agreement.pdf */}
+                  {showAgrEditor && (
+                    <div className="p-4 rounded-2xl bg-amber-50/60 border border-amber-200 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="text-xs font-extrabold text-slate-900">
+                            Customize Agreement Highlighted Fields (Auto-Filled Defaults + Override)
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            Matches all yellow-highlighted clauses in official NGZ Agreement.pdf before Legal-size printout.
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const updated = await saveAgreementCustomFields(
+                              getSupabaseBrowser(),
+                              selectedProposal.id,
+                              agrDraft
+                            );
+                            setCustomFieldsMap(updated);
+                            setFeedback(`Saved custom Agreement Schedule overrides for ${selectedProposal.proposal_no}`);
+                          }}
+                          className="px-3.5 py-1.5 rounded-lg bg-[#0D4A1F] text-[#C4E344] text-xs font-bold cursor-pointer"
+                        >
+                          Save Agreement Overrides
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+                        <label>
+                          <span className="text-[10px] font-bold text-slate-500">Agreement No</span>
+                          <input
+                            value={agrDraft.agreementNo || ''}
+                            onChange={(e) => setAgrDraft({ ...agrDraft, agreementNo: e.target.value })}
+                            className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono"
+                          />
+                        </label>
+                        <label>
+                          <span className="text-[10px] font-bold text-slate-500">01.i Full Name</span>
+                          <input
+                            value={agrDraft.investorName || ''}
+                            onChange={(e) => setAgrDraft({ ...agrDraft, investorName: e.target.value })}
+                            className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+                          />
+                        </label>
+                        <label>
+                          <span className="text-[10px] font-bold text-slate-500">01.ii Name with Initials</span>
+                          <input
+                            value={agrDraft.nameWithInitials || ''}
+                            onChange={(e) => setAgrDraft({ ...agrDraft, nameWithInitials: e.target.value })}
+                            className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+                          />
+                        </label>
+                        <label className="sm:col-span-2">
+                          <span className="text-[10px] font-bold text-slate-500">01.iii Residential Address</span>
+                          <input
+                            value={agrDraft.address || ''}
+                            onChange={(e) => setAgrDraft({ ...agrDraft, address: e.target.value })}
+                            className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+                          />
+                        </label>
+                        <label>
+                          <span className="text-[10px] font-bold text-slate-500">01.iv NIC / Passport</span>
+                          <input
+                            value={agrDraft.nicOrPassport || ''}
+                            onChange={(e) => setAgrDraft({ ...agrDraft, nicOrPassport: e.target.value })}
+                            className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+                          />
+                        </label>
+                        <label className="sm:col-span-2">
+                          <span className="text-[10px] font-bold text-slate-500">01.v Beneficiary &amp; NIC</span>
+                          <input
+                            value={agrDraft.beneficiaryText || ''}
+                            onChange={(e) => setAgrDraft({ ...agrDraft, beneficiaryText: e.target.value })}
+                            className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+                          />
+                        </label>
+                        <label>
+                          <span className="text-[10px] font-bold text-slate-500">02.i Commencement Date</span>
+                          <input
+                            type="date"
+                            value={agrDraft.startDate || ''}
+                            onChange={(e) => setAgrDraft({ ...agrDraft, startDate: e.target.value })}
+                            className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+                          />
+                        </label>
+                        <label>
+                          <span className="text-[10px] font-bold text-slate-500">02.ii Termination Date</span>
+                          <input
+                            type="date"
+                            value={agrDraft.maturityDate || ''}
+                            onChange={(e) => setAgrDraft({ ...agrDraft, maturityDate: e.target.value })}
+                            className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+                          />
+                        </label>
+                        <label>
+                          <span className="text-[10px] font-bold text-slate-500">03. Contribution (LKR)</span>
+                          <input
+                            type="number"
+                            value={agrDraft.principalAmount ?? 0}
+                            onChange={(e) => setAgrDraft({ ...agrDraft, principalAmount: Number(e.target.value) })}
+                            className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+                          />
+                        </label>
+                        <label>
+                          <span className="text-[10px] font-bold text-slate-500">04. Cultivation Term Label</span>
+                          <input
+                            value={agrDraft.cultivationTermLabel || ''}
+                            onChange={(e) => setAgrDraft({ ...agrDraft, cultivationTermLabel: e.target.value })}
+                            className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+                          />
+                        </label>
+                        <label>
+                          <span className="text-[10px] font-bold text-slate-500">06. Investment Value at End (LKR)</span>
+                          <input
+                            type="number"
+                            value={agrDraft.endValue ?? 0}
+                            onChange={(e) => setAgrDraft({ ...agrDraft, endValue: Number(e.target.value) })}
+                            className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+                          />
+                        </label>
+                        <label>
+                          <span className="text-[10px] font-bold text-slate-500">07. Monthly Harvest Income (LKR)</span>
+                          <input
+                            type="number"
+                            value={agrDraft.monthlyIncome ?? 0}
+                            onChange={(e) => setAgrDraft({ ...agrDraft, monthlyIncome: Number(e.target.value) })}
+                            className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+                          />
+                        </label>
+                        <label>
+                          <span className="text-[10px] font-bold text-slate-500">08. Due Day Label</span>
+                          <input
+                            value={agrDraft.dueDayLabel || ''}
+                            onChange={(e) => setAgrDraft({ ...agrDraft, dueDayLabel: e.target.value })}
+                            className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+                          />
+                        </label>
+                        <label className="sm:col-span-2">
+                          <span className="text-[10px] font-bold text-slate-500">09. Allocated Land / Trees Extent</span>
+                          <input
+                            value={agrDraft.allocatedExtent || ''}
+                            onChange={(e) => setAgrDraft({ ...agrDraft, allocatedExtent: e.target.value })}
+                            className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+                          />
+                        </label>
+                        <label>
+                          <span className="text-[10px] font-bold text-slate-500">Execution Town (Clause 20)</span>
+                          <input
+                            value={agrDraft.executionTown || ''}
+                            onChange={(e) => setAgrDraft({ ...agrDraft, executionTown: e.target.value })}
+                            className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+                          />
+                        </label>
+                        <label className="sm:col-span-3">
+                          <span className="text-[10px] font-bold text-slate-500">10. Security Statement</span>
+                          <input
+                            value={agrDraft.securityText || ''}
+                            onChange={(e) => setAgrDraft({ ...agrDraft, securityText: e.target.value })}
+                            className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Terminated Agreement Record & A4 Settlement Receipt */}
+                  {terminatedMap[selectedProposal.id] && (() => {
+                    const tr = terminatedMap[selectedProposal.id];
+                    return (
+                      <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 space-y-2.5 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="font-extrabold text-rose-900">
+                            AGREEMENT TERMINATED — Penalty {tr.penaltyPct}% ({formatLKR(tr.penaltyAmount)}) • Net Refundable {formatLKR(tr.netRefundable)}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void exportTerminationSettlementPdf({
+                                ...tr,
+                                investorName: inv?.full_name || 'Investor',
+                                nicOrPassport: inv?.nic_or_passport || 'N/A',
+                                amountInWords: numberToWordsLKR(tr.netRefundable),
+                              })
+                            }
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-bold cursor-pointer"
+                          >
+                            <Download className="w-3.5 h-3.5" /> Termination Settlement (A4)
+                          </button>
+                        </div>
+                        <div className="text-rose-800">
+                          Reason: {tr.reason} · Benefits Deducted: {formatLKR(tr.benefitsAlreadyPaid)} · Admin Fee: {formatLKR(tr.adminFeeLkr)} · Closed by {tr.terminatedBy}
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {/* Early Termination Trigger Button & Penalty Calculator on Active Approved Agreements */}
+                  {selectedProposal.status === 'approved' &&
+                    !terminatedMap[selectedProposal.id] &&
+                    (canPerform(permissions, 'proposals', 'approve_admin') || canPerform(permissions, 'proposals', 'reject')) && (
+                      <div className="pt-2 border-t border-slate-100 space-y-3">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs text-slate-500">
+                            Active Legal Agreement • Scheduled payouts live
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setShowTerminateBox((v) => !v)}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold cursor-pointer"
+                          >
+                            <XCircle className="w-3.5 h-3.5" />
+                            {showTerminateBox ? 'Close Termination Calculator' : 'Cancel / Terminate Agreement'}
+                          </button>
+                        </div>
+
+                        {showTerminateBox && (() => {
+                          const paidBenefits = payouts
+                            .filter((py) => py.proposal_id === selectedProposal.id && py.status === 'paid')
+                            .reduce((s, py) => s + Number(py.amount || 0), 0);
+                          const commTotal = commissions
+                            .filter((c) => c.proposal_id === selectedProposal.id)
+                            .reduce((s, c) => s + Number(c.commission_amount || 0), 0);
+                          const calc = calculateEarlyTermination({
+                            principalAmount: Number(selectedProposal.principal_amount),
+                            benefitsAlreadyPaid: paidBenefits,
+                            commissionsTotal: commTotal,
+                            policy: terminationPolicy,
+                            overridePenaltyPct: termPenaltyPct,
+                            overrideAdminFee: termAdminFee,
+                          });
+                          return (
+                            <div className="p-4 rounded-2xl bg-rose-50/70 border border-rose-200 space-y-3 text-xs">
+                              <div className="font-bold text-rose-900">
+                                Clause 6 Early Termination &amp; Penalty Settlement Calculator
+                              </div>
+                              <p className="text-[11px] text-rose-700">{terminationPolicy.clauseNote}</p>
+
+                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                                <label>
+                                  <span className="text-[10px] font-bold text-slate-600">Penalty Rate (%)</span>
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    max={100}
+                                    step="0.5"
+                                    value={termPenaltyPct}
+                                    onChange={(e) => setTermPenaltyPct(Number(e.target.value))}
+                                    className="w-full rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 font-bold"
+                                  />
+                                </label>
+                                <label>
+                                  <span className="text-[10px] font-bold text-slate-600">Admin Fee (LKR)</span>
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    step="500"
+                                    value={termAdminFee}
+                                    onChange={(e) => setTermAdminFee(Number(e.target.value))}
+                                    className="w-full rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 font-bold"
+                                  />
+                                </label>
+                                <div className="p-2 rounded-lg bg-white border border-rose-100">
+                                  <div className="text-[10px] text-slate-500">Benefits Already Paid</div>
+                                  <div className="font-bold text-rose-700">{formatLKR(calc.benefitsDeducted)}</div>
+                                </div>
+                                <div className="p-2 rounded-lg bg-[#0D4A1F] text-white">
+                                  <div className="text-[10px] text-emerald-200">Net Refundable Settlement</div>
+                                  <div className="font-extrabold text-[#C4E344]">{formatLKR(calc.netRefundable)}</div>
+                                </div>
+                              </div>
+
+                              <textarea
+                                rows={2}
+                                placeholder="Enter customer termination request details & settlement authorization note *"
+                                value={termReason}
+                                onChange={(e) => setTermReason(e.target.value)}
+                                className="w-full rounded-xl border border-rose-200 bg-white px-3 py-2 text-xs"
+                              />
+
+                              <div className="flex justify-end">
+                                <button
+                                  type="button"
+                                  disabled={busy || !termReason.trim()}
+                                  onClick={async () => {
+                                    setBusy(true);
+                                    setFeedback(null);
+                                    try {
+                                      const agrNo = await ensureAgreementNoForProposal(selectedProposal);
+                                      const res = await apiFetch('/api/proposals/action', {
+                                        method: 'POST',
+                                        headers: { 'Content-Type': 'application/json' },
+                                        body: JSON.stringify({
+                                          proposalId: selectedProposal.id,
+                                          action: 'terminate',
+                                          remarks: termReason,
+                                          settlement: {
+                                            agreementNo: agrNo,
+                                            penaltyPct: calc.penaltyPct,
+                                            penaltyAmount: calc.penaltyAmount,
+                                            benefitsAlreadyPaid: calc.benefitsDeducted,
+                                            commissionsDeducted: calc.commissionsDeducted,
+                                            adminFeeLkr: calc.adminFee,
+                                            netRefundable: calc.netRefundable,
+                                          },
+                                        }),
+                                      });
+                                      const json = await res.json();
+                                      if (!res.ok) throw new Error(json.error || 'Termination failed');
+                                      await refreshAll();
+                                      setTerminatedMap((prev) => ({
+                                        ...prev,
+                                        [selectedProposal.id]: json.termRecord,
+                                      }));
+                                      setShowTerminateBox(false);
+                                      setTermReason('');
+                                      setFeedback(
+                                        `Agreement ${agrNo} terminated. Penalty ${formatLKR(calc.penaltyAmount)}; Net Refundable ${formatLKR(calc.netRefundable)}.`
+                                      );
+                                    } catch (err) {
+                                      setFeedback(err instanceof Error ? err.message : 'Termination failed');
+                                    } finally {
+                                      setBusy(false);
+                                    }
+                                  }}
+                                  className="px-4 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+                                >
+                                  {busy ? 'Processing...' : 'Confirm Agreement Termination & Cancel Future Payouts'}
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })()}
+                      </div>
+                    )}
+
+                  {selectedProposal.return_remarks && (
+                    <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800">
+                      <strong>Previous Remarks:</strong> {selectedProposal.return_remarks}
+                    </div>
+                  )}
+
+                  {modalError && (
+                    <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-700">
+                      {modalError}
+                    </div>
+                  )}
+
+                  {(canApprove || canReject) && (
+                    <div className="space-y-3 pt-3 border-t border-slate-200">
+                      {/* Scanned Approved Agreement / Photo Upload Bar during Approval */}
+                      <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <div className="text-xs font-bold text-[#0D4A1F]">
+                              Attach Scanned Approved Agreement / Document (Optional)
+                            </div>
+                            <div className="text-[11px] text-slate-500">
+                              Images are compressed automatically to WebP; PDFs upload securely alongside approval.
+                            </div>
+                          </div>
+                          <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0D4A1F] hover:bg-[#083615] text-[#C4E344] text-xs font-bold cursor-pointer">
+                            <Upload className="w-3.5 h-3.5" /> Add File (Image / PDF)
+                            <input
+                              type="file"
+                              accept="image/*,.pdf,application/pdf"
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                if (f) {
+                                  setApprovalDocs((prev) => [
+                                    ...prev,
+                                    { docType: 'signed_agreement', label: 'Signed Agreement', file: f },
+                                  ]);
+                                }
+                                e.target.value = '';
+                              }}
+                              className="hidden"
+                            />
+                          </label>
+                        </div>
+
+                        {approvalDocs.length > 0 && (
+                          <div className="flex flex-wrap gap-2">
+                            {approvalDocs.map((item, idx) => (
+                              <span
+                                key={`${item.file.name}-${idx}`}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-emerald-300 text-xs font-semibold text-emerald-950"
+                              >
+                                <FileText className="w-3.5 h-3.5 text-emerald-700" />
+                                {item.file.name}
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setApprovalDocs((prev) => prev.filter((_, i) => i !== idx))
+                                  }
+                                  className="text-rose-600 hover:text-rose-800 ml-1 cursor-pointer"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      <textarea
+                        rows={2}
+                        placeholder="Reviewer remarks (mandatory if returning or rejecting)..."
+                        value={remarks}
+                        onChange={(e) => setRemarks(e.target.value)}
+                        className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                      />
+                      <div className="flex flex-wrap justify-between items-center gap-2.5">
+                        <div>
+                          {canReject && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleWorkflowAction(selectedProposal, 'reject')}
+                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                            >
+                              <XCircle className="w-4 h-4" /> Reject Proposal
+                            </button>
+                          )}
+                        </div>
+                        {canApprove && (
+                          <div className="flex flex-wrap gap-2.5">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleWorkflowAction(selectedProposal, 'return')}
+                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold cursor-pointer disabled:opacity-50"
+                            >
+                              <RotateCcw className="w-4 h-4" /> Return for Correction
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleWorkflowAction(selectedProposal, 'approve')}
+                              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                            >
+                              <CheckCircle2 className="w-4 h-4" />
+                              {canPerform(permissions, 'proposals', 'approve_admin')
+                                ? 'Final Approve & Generate Schedules'
+                                : 'Verify & Forward to Next Level'}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+          </div>
+        </div>
+      )}
+
+      <ReceiptPreviewModal target={previewReceipt} onClose={() => setPreviewReceipt(null)} />
+    </div>
+  );
+}

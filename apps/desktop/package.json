@@ -1,0 +1,66 @@
+{
+  "name": "@novagreen/desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Nova Green Zest (Pvt) Ltd. Installable Windows Desktop Application",
+  "main": "main.js",
+  "scripts": {
+    "dev": "electron .",
+    "prepare-standalone": "node scripts/prepare-standalone.js",
+    "build": "npm run prepare-standalone && electron-builder --win",
+    "build:dir": "npm run prepare-standalone && electron-builder --win --dir"
+  },
+  "build": {
+    "appId": "com.novagreenzest.desktop",
+    "productName": "Nova Green Zest",
+    "directories": {
+      "output": "dist"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "saadromez",
+        "repo": "novagreen",
+        "releaseType": "release"
+      }
+    ],
+    "files": [
+      "main.js",
+      "preload.js",
+      "assets/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "standalone",
+        "to": "standalone"
+      }
+    ],
+    "win": {
+      "artifactName": "Nova-Green-Zest-Setup-${version}.${ext}",
+      "icon": "assets/app-icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Nova Green Zest",
+      "menuCategory": "Nova Green Zest"
+    }
+  },
+  "devDependencies": {
+    "electron": "34.3.0",
+    "electron-builder": "^25.1.8"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  }
+}

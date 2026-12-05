@@ -1,0 +1,42 @@
+{
+  "expo": {
+    "name": "Nova Green Zest",
+    "slug": "novagreen-zest",
+    "icon": "./assets/ngz-logo.png",
+    "version": "1.0.0",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "enabled": false,
+      "checkAutomatically": "NEVER",
+      "fallbackToCacheTimeout": 0
+    },
+    "orientation": "default",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "backgroundColor": "#13161F"
+    },
+    "android": {
+      "package": "com.novagreenzest.investment",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/ngz-logo.png",
+        "backgroundColor": "#13161F"
+      },
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.READ_MEDIA_IMAGES"
+      ]
+    },
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Allow Nova Green Zest to capture investor KYC photos and expense receipts.",
+          "photosPermission": "Allow Nova Green Zest to upload KYC documents from your gallery."
+        }
+      ]
+    ]
+  }
+}

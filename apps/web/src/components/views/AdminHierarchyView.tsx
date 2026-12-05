@@ -1,0 +1,677 @@
+'use client';
+
+import { TerritoryDirectoryPanel } from '@/components/TerritoryDirectoryPanel';
+
+import React, { useState } from 'react';
+import {
+  MapPin,
+  Shield,
+  UserPlus,
+  Plus,
+  Check,
+  X,
+  History,
+} from 'lucide-react';
+import {
+  DEFAULT_ROLE_PERMISSIONS,
+  resolveEffectivePermissions,
+  ROLE_LABELS,
+  SRI_LANKA_DISTRICTS,
+  formatLKR,
+  type Branch,
+  type PermissionMatrix,
+  type Region,
+  type RoleType,
+  type UserProfile,
+  type Zone,
+} from '@novagreen/shared';
+import { useApp } from '@/components/AppProvider';
+import { getSupabaseBrowser } from '@/lib/supabase';
+
+export function AdminHierarchyView() {
+  const {
+    zones,
+    regions,
+    branches,
+    users,
+    roleTemplates,
+    auditLogs,
+    refreshAll,
+    apiFetch,
+  } = useApp();
+
+  const [tab, setTab] = useState<'hierarchy' | 'users' | 'audit'>('hierarchy');
+  const [feedback, setFeedback] = useState<string | null>(null);
+
+  // Create Zone form
+  const [zoneForm, setZoneForm] = useState({
+    name: '',
+    code: '',
+    color: '#B8F22C',
+    monthly_target: 10000000,
+    assigned_districts: [] as string[],
+  });
+
+  // Create Region form
+  const [regionForm, setRegionForm] = useState({
+    zone_id: zones[0]?.id || '',
+    name: '',
+    code: '',
+    color: '#10B981',
+    monthly_target: 4000000,
+    assigned_districts: [] as string[],
+  });
+
+  // Create Branch form
+  const [branchForm, setBranchForm] = useState({
+    region_id: regions[0]?.id || '',
+    name: '',
+    code: '',
+    address: '',
+    district_code: 'LK-11',
+    latitude: 6.9271,
+    longitude: 79.8612,
+    monthly_target: 2000000,
+  });
+
+  // Create User form
+  const [showCreateUser, setShowCreateUser] = useState(false);
+  const [userForm, setUserForm] = useState({
+    email: '',
+    password: '',
+    full_name: '',
+    role: 'bdo' as RoleType,
+    zone_id: '',
+    region_id: '',
+    branch_id: '',
+    commission_rate_override: '',
+    monthly_target: 1000000,
+  });
+
+  // Edit User Permissions modal
+  const [permUser, setPermUser] = useState<UserProfile | null>(null);
+  const [permDraft, setPermDraft] = useState<PermissionMatrix>(DEFAULT_ROLE_PERMISSIONS.bdo);
+  const [overrideRateDraft, setOverrideRateDraft] = useState<string>('');
+  const [editRoleDraft, setEditRoleDraft] = useState<RoleType>('bdo');
+  const [editZoneDraft, setEditZoneDraft] = useState<string>('');
+  const [editRegionDraft, setEditRegionDraft] = useState<string>('');
+  const [editBranchDraft, setEditBranchDraft] = useState<string>('');
+  const [editTargetDraft, setEditTargetDraft] = useState<number>(500000);
+
+  const toggleDistrict = (list: string[], code: string): string[] =>
+    list.includes(code) ? list.filter((c) => c !== code) : [...list, code];
+
+  const handleCreateZone = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const { error } = await getSupabaseBrowser().from('zones').insert({
+      name: zoneForm.name,
+      code: zoneForm.code.toUpperCase(),
+      color: zoneForm.color,
+      monthly_target: Number(zoneForm.monthly_target),
+      assigned_districts: zoneForm.assigned_districts,
+    });
+    if (error) return setFeedback(error.message);
+    await refreshAll();
+    setZoneForm({ name: '', code: '', color: '#B8F22C', monthly_target: 10000000, assigned_districts: [] });
+    setFeedback('Custom Zone saved successfully.');
+  };
+
+  const handleCreateRegion = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const { error } = await getSupabaseBrowser().from('regions').insert({
+      zone_id: regionForm.zone_id,
+      name: regionForm.name,
+      code: regionForm.code.toUpperCase(),
+      color: regionForm.color,
+      monthly_target: Number(regionForm.monthly_target),
+      assigned_districts: regionForm.assigned_districts,
+    });
+    if (error) return setFeedback(error.message);
+    await refreshAll();
+    setRegionForm({ ...regionForm, name: '', code: '', assigned_districts: [] });
+    setFeedback('Region saved successfully.');
+  };
+
+  const handleCreateBranch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const { error } = await getSupabaseBrowser().from('branches').insert({
+      region_id: branchForm.region_id,
+      name: branchForm.name,
+      code: branchForm.code.toUpperCase(),
+      address: branchForm.address || null,
+      district_code: branchForm.district_code,
+      latitude: Number(branchForm.latitude),
+      longitude: Number(branchForm.longitude),
+      monthly_target: Number(branchForm.monthly_target),
+    });
+    if (error) return setFeedback(error.message);
+    await refreshAll();
+    setBranchForm({ ...branchForm, name: '', code: '', address: '' });
+    setFeedback('Branch created and plotted.');
+  };
+
+  const handleCreateUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await apiFetch('/api/admin/users', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(userForm),
+    });
+    const json = await res.json();
+    if (!res.ok) return setFeedback(json.error || 'Failed to create user');
+    await refreshAll();
+    setShowCreateUser(false);
+    setFeedback(`Staff account ${userForm.full_name} created!`);
+  };
+
+  const openPermissionModal = (u: UserProfile) => {
+    setPermUser(u);
+    setPermDraft(resolveEffectivePermissions(u, roleTemplates));
+    setOverrideRateDraft(u.commission_rate_override !== null && u.commission_rate_override !== undefined ? String(u.commission_rate_override) : '');
+    setEditRoleDraft(u.role);
+    setEditZoneDraft(u.zone_id || '');
+    setEditRegionDraft(u.region_id || '');
+    setEditBranchDraft(u.branch_id || '');
+    setEditTargetDraft(Number(u.monthly_target || 500000));
+  };
+
+  const saveUserPermissions = async () => {
+    if (!permUser) return;
+    const rateVal = overrideRateDraft.trim() === '' ? null : Number(overrideRateDraft);
+
+    const res = await apiFetch('/api/admin/users', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: permUser.id,
+        role: editRoleDraft,
+        zone_id: editZoneDraft || null,
+        region_id: editRegionDraft || null,
+        branch_id: editBranchDraft || null,
+        monthly_target: editTargetDraft,
+        custom_permissions: permDraft,
+        commission_rate_override: rateVal,
+      }),
+    });
+    const json = await res.json();
+    if (!res.ok) return setFeedback(json.error || 'Update failed');
+    await refreshAll();
+    setPermUser(null);
+    setFeedback(`Updated granular permissions & assignment for ${permUser.full_name}`);
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">Admin Hierarchy, Map Zones &amp; RBAC</h1>
+          <p className="text-sm text-slate-500">
+            Create custom Sri Lanka zones/regions/branches and configure granular user-wise permissions
+          </p>
+        </div>
+      </div>
+
+      {feedback && (
+        <div className="p-3.5 rounded-xl bg-[#0D4A1F] text-[#C4E344] text-sm font-medium flex items-center justify-between">
+          <span>{feedback}</span>
+          <button onClick={() => setFeedback(null)}><X className="w-4 h-4 text-white" /></button>
+        </div>
+      )}
+
+      <div className="flex flex-wrap gap-2">
+        <button
+          onClick={() => setTab('hierarchy')}
+          className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer ${
+            tab === 'hierarchy' ? 'bg-[#0D4A1F] text-[#C4E344]' : 'bg-white border border-slate-200 text-slate-600'
+          }`}
+        >
+          <MapPin className="w-4 h-4" /> Custom Sri Lanka Zones, Regions &amp; Branches
+        </button>
+        <button
+          onClick={() => setTab('users')}
+          className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer ${
+            tab === 'users' ? 'bg-[#0D4A1F] text-[#C4E344]' : 'bg-white border border-slate-200 text-slate-600'
+          }`}
+        >
+          <Shield className="w-4 h-4" /> Staff &amp; User-Wise Permissions ({users.length})
+        </button>
+        <button
+          onClick={() => setTab('audit')}
+          className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer ${
+            tab === 'audit' ? 'bg-[#0D4A1F] text-[#C4E344]' : 'bg-white border border-slate-200 text-slate-600'
+          }`}
+        >
+          <History className="w-4 h-4" /> Security Audit Log
+        </button>
+      </div>
+
+      {tab === 'hierarchy' && (
+        <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">
+          {/* Custom Zone Builder */}
+          <form onSubmit={handleCreateZone} className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+            <h3 className="font-bold text-slate-900">1. Create Custom Zone</h3>
+            <div className="grid grid-cols-2 gap-2 text-sm">
+              <input required placeholder="Zone Name *" value={zoneForm.name} onChange={(e) => setZoneForm({ ...zoneForm, name: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2" />
+              <input required placeholder="Code (e.g. Z-NORTH) *" value={zoneForm.code} onChange={(e) => setZoneForm({ ...zoneForm, code: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2" />
+            </div>
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              <label>
+                <span className="text-slate-500 block mb-1">Zone Map Color</span>
+                <input type="color" value={zoneForm.color} onChange={(e) => setZoneForm({ ...zoneForm, color: e.target.value })} className="w-full h-9 rounded-xl border border-slate-200 p-1" />
+              </label>
+              <label>
+                <span className="text-slate-500 block mb-1">Monthly Target (Rs.)</span>
+                <input type="number" value={zoneForm.monthly_target} onChange={(e) => setZoneForm({ ...zoneForm, monthly_target: Number(e.target.value) })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+              </label>
+            </div>
+            <div>
+              <div className="text-xs text-slate-500 mb-1.5">Assign Sri Lanka Districts to Zone:</div>
+              <div className="flex flex-wrap gap-1 max-h-36 overflow-y-auto p-2 rounded-xl bg-slate-50 border border-slate-200">
+                {SRI_LANKA_DISTRICTS.map((d) => {
+                  const selected = zoneForm.assigned_districts.includes(d.code);
+                  return (
+                    <button
+                      type="button"
+                      key={d.code}
+                      onClick={() => setZoneForm({ ...zoneForm, assigned_districts: toggleDistrict(zoneForm.assigned_districts, d.code) })}
+                      className={`px-2 py-0.5 rounded-md text-[11px] font-medium cursor-pointer ${
+                        selected ? 'bg-[#0D4A1F] text-[#C4E344]' : 'bg-white border border-slate-200 text-slate-600'
+                      }`}
+                    >
+                      {d.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <button type="submit" className="w-full py-2 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold cursor-pointer">
+              + Create Custom Zone
+            </button>
+            <div className="pt-2 border-t border-slate-100 space-y-1.5 text-xs">
+              {zones.map((z) => (
+                <div key={z.id} className="flex items-center justify-between p-2 rounded-lg bg-slate-50">
+                  <span className="flex items-center gap-1.5 font-semibold">
+                    <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: z.color }} /> {z.name}
+                  </span>
+                  <span className="text-slate-400">{z.assigned_districts.length} districts</span>
+                </div>
+              ))}
+            </div>
+          </form>
+
+          {/* Custom Region Builder */}
+          <form onSubmit={handleCreateRegion} className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+            <h3 className="font-bold text-slate-900">2. Create Custom Region</h3>
+            <select required value={regionForm.zone_id} onChange={(e) => setRegionForm({ ...regionForm, zone_id: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm">
+              <option value="">-- Select Parent Zone --</option>
+              {zones.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
+            </select>
+            <div className="grid grid-cols-2 gap-2 text-sm">
+              <input required placeholder="Region Name *" value={regionForm.name} onChange={(e) => setRegionForm({ ...regionForm, name: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2" />
+              <input required placeholder="Code (e.g. R-MAT) *" value={regionForm.code} onChange={(e) => setRegionForm({ ...regionForm, code: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2" />
+            </div>
+            <label className="block text-xs">
+              <span className="text-slate-500 block mb-1">Monthly Target (Rs.)</span>
+              <input type="number" value={regionForm.monthly_target} onChange={(e) => setRegionForm({ ...regionForm, monthly_target: Number(e.target.value) })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+            </label>
+            <div>
+              <div className="text-xs text-slate-500 mb-1.5">Assign Districts to Region:</div>
+              <div className="flex flex-wrap gap-1 max-h-36 overflow-y-auto p-2 rounded-xl bg-slate-50 border border-slate-200">
+                {SRI_LANKA_DISTRICTS.map((d) => {
+                  const selected = regionForm.assigned_districts.includes(d.code);
+                  return (
+                    <button
+                      type="button"
+                      key={d.code}
+                      onClick={() => setRegionForm({ ...regionForm, assigned_districts: toggleDistrict(regionForm.assigned_districts, d.code) })}
+                      className={`px-2 py-0.5 rounded-md text-[11px] font-medium cursor-pointer ${
+                        selected ? 'bg-[#0D4A1F] text-[#C4E344]' : 'bg-white border border-slate-200 text-slate-600'
+                      }`}
+                    >
+                      {d.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <button type="submit" className="w-full py-2 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold cursor-pointer">
+              + Create Custom Region
+            </button>
+            <div className="pt-2 border-t border-slate-100 space-y-1.5 text-xs max-h-40 overflow-y-auto">
+              {regions.map((r) => (
+                <div key={r.id} className="flex items-center justify-between p-2 rounded-lg bg-slate-50">
+                  <span className="font-semibold">{r.name}</span>
+                  <span className="text-slate-400">{formatLKR(r.monthly_target, true)}</span>
+                </div>
+              ))}
+            </div>
+          </form>
+
+          {/* Branch Pin Builder */}
+          <form onSubmit={handleCreateBranch} className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+            <h3 className="font-bold text-slate-900">3. Create &amp; Plot Branch Pin</h3>
+            <select required value={branchForm.region_id} onChange={(e) => setBranchForm({ ...branchForm, region_id: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm">
+              <option value="">-- Select Parent Region --</option>
+              {regions.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+            </select>
+            <div className="grid grid-cols-2 gap-2 text-sm">
+              <input required placeholder="Branch Name *" value={branchForm.name} onChange={(e) => setBranchForm({ ...branchForm, name: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2" />
+              <input required placeholder="Code (BR-MAT-01) *" value={branchForm.code} onChange={(e) => setBranchForm({ ...branchForm, code: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2" />
+            </div>
+            <input placeholder="Street Address" value={branchForm.address} onChange={(e) => setBranchForm({ ...branchForm, address: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+            <div className="grid grid-cols-3 gap-2 text-xs">
+              <label>
+                <span className="text-slate-500 block mb-1">District</span>
+                <select
+                  value={branchForm.district_code}
+                  onChange={(e) => {
+                    const dist = SRI_LANKA_DISTRICTS.find((d) => d.code === e.target.value);
+                    setBranchForm({
+                      ...branchForm,
+                      district_code: e.target.value,
+                      latitude: dist?.centerLat || branchForm.latitude,
+                      longitude: dist?.centerLng || branchForm.longitude,
+                    });
+                  }}
+                  className="w-full rounded-xl border border-slate-200 px-2 py-2"
+                >
+                  {SRI_LANKA_DISTRICTS.map((d) => <option key={d.code} value={d.code}>{d.name}</option>)}
+                </select>
+              </label>
+              <label>
+                <span className="text-slate-500 block mb-1">Latitude</span>
+                <input type="number" step="0.0001" value={branchForm.latitude} onChange={(e) => setBranchForm({ ...branchForm, latitude: Number(e.target.value) })} className="w-full rounded-xl border border-slate-200 px-2 py-2" />
+              </label>
+              <label>
+                <span className="text-slate-500 block mb-1">Longitude</span>
+                <input type="number" step="0.0001" value={branchForm.longitude} onChange={(e) => setBranchForm({ ...branchForm, longitude: Number(e.target.value) })} className="w-full rounded-xl border border-slate-200 px-2 py-2" />
+              </label>
+            </div>
+            <label className="block text-xs">
+              <span className="text-slate-500 block mb-1">Monthly Target (Rs.)</span>
+              <input type="number" value={branchForm.monthly_target} onChange={(e) => setBranchForm({ ...branchForm, monthly_target: Number(e.target.value) })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+            </label>
+            <button type="submit" className="w-full py-2 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold cursor-pointer">
+              + Create &amp; Plot Branch
+            </button>
+            <div className="pt-2 border-t border-slate-100 space-y-1.5 text-xs max-h-40 overflow-y-auto">
+              {branches.map((b) => (
+                <div key={b.id} className="flex items-center justify-between p-2 rounded-lg bg-slate-50">
+                  <span className="font-semibold">{b.name}</span>
+                  <span className="text-slate-400">{b.latitude.toFixed(2)}, {b.longitude.toFixed(2)}</span>
+                </div>
+              ))}
+            </div>
+          </form>
+
+          {/* Full Created Territory Directory: View, Edit, Reassign, and Delete */}
+          <div className="lg:col-span-3 col-span-full">
+            <TerritoryDirectoryPanel />
+          </div>
+        </div>
+      )}
+
+      {tab === 'users' && (
+        <div className="space-y-4">
+          <div className="flex justify-end">
+            <button
+              onClick={() => setShowCreateUser(true)}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold cursor-pointer"
+            >
+              <UserPlus className="w-4 h-4" /> Add Staff Account
+            </button>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-x-auto">
+            <table className="w-full text-sm text-left">
+              <thead>
+                <tr className="text-xs uppercase text-slate-400 border-b border-slate-100 bg-slate-50/50">
+                  <th className="py-3 px-4">Staff Member</th>
+                  <th className="py-3 px-4">Role</th>
+                  <th className="py-3 px-4">Territory Scope</th>
+                  <th className="py-3 px-4">Commission %</th>
+                  <th className="py-3 px-4">Target</th>
+                  <th className="py-3 px-4 text-right">Permissions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {users.map((u) => {
+                  const z = zones.find((x) => x.id === u.zone_id);
+                  const r = regions.find((x) => x.id === u.region_id);
+                  const b = branches.find((x) => x.id === u.branch_id);
+                  return (
+                    <tr key={u.id} className="hover:bg-slate-50/60">
+                      <td className="py-3 px-4">
+                        <div className="font-semibold text-slate-900">{u.full_name}</div>
+                        <div className="text-xs text-slate-400">{u.email} • {u.employee_code}</div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-800 text-xs font-semibold">
+                          {ROLE_LABELS[u.role]}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-xs text-slate-600">
+                        {b?.name || r?.name || z?.name || 'National / HO'}
+                      </td>
+                      <td className="py-3 px-4 font-semibold text-slate-900">
+                        {u.commission_rate_override !== null && u.commission_rate_override !== undefined
+                          ? `${u.commission_rate_override}% (Custom)`
+                          : 'Role/Plan Default'}
+                      </td>
+                      <td className="py-3 px-4 text-xs text-slate-600">{formatLKR(u.monthly_target, true)}</td>
+                      <td className="py-3 px-4 text-right">
+                        <button
+                          onClick={() => openPermissionModal(u)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0D4A1F] text-[#C4E344] text-xs font-semibold cursor-pointer"
+                        >
+                          <Shield className="w-3.5 h-3.5" /> Edit Permissions &amp; %
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {tab === 'audit' && (
+        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-x-auto">
+          <table className="w-full text-xs text-left">
+            <thead className="bg-slate-50 text-slate-500 uppercase">
+              <tr>
+                <th className="py-2.5 px-4">Timestamp</th>
+                <th className="py-2.5 px-4">Actor</th>
+                <th className="py-2.5 px-4">Action</th>
+                <th className="py-2.5 px-4">Entity</th>
+                <th className="py-2.5 px-4">Details</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {auditLogs.map((a) => (
+                <tr key={a.id}>
+                  <td className="py-2.5 px-4 text-slate-500">{new Date(a.created_at).toLocaleString()}</td>
+                  <td className="py-2.5 px-4 font-semibold">{a.actor_name} ({a.actor_role})</td>
+                  <td className="py-2.5 px-4 font-bold text-slate-900">{a.action}</td>
+                  <td className="py-2.5 px-4">{a.entity_type}</td>
+                  <td className="py-2.5 px-4 text-slate-500 font-mono">{JSON.stringify(a.details)}</td>
+                </tr>
+              ))}
+              {auditLogs.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="py-8 text-center text-slate-400">
+                    Audit entries appear here for every live approval, rate edit, and user permission update.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* CREATE STAFF MODAL */}
+      {showCreateUser && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 bg-[#0D4A1F] text-white flex justify-between items-center">
+              <h3 className="font-bold">Create Staff User Account</h3>
+              <button onClick={() => setShowCreateUser(false)}><X className="w-5 h-5" /></button>
+            </div>
+            <form onSubmit={handleCreateUser} className="p-5 space-y-3 text-sm">
+              <input required placeholder="Full Name *" value={userForm.full_name} onChange={(e) => setUserForm({ ...userForm, full_name: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2" />
+              <div className="grid grid-cols-2 gap-3">
+                <input required type="email" placeholder="Work Email *" value={userForm.email} onChange={(e) => setUserForm({ ...userForm, email: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2" />
+                <input required type="password" minLength={6} placeholder="Temp Password *" value={userForm.password} onChange={(e) => setUserForm({ ...userForm, password: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2" />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <select value={userForm.role} onChange={(e) => setUserForm({ ...userForm, role: e.target.value as RoleType })} className="rounded-xl border border-slate-200 px-3 py-2">
+                  <option value="bdo">BDO</option>
+                  <option value="branch_manager">Branch Manager</option>
+                  <option value="regional_manager">Regional Manager</option>
+                  <option value="zonal_manager">Zonal Manager</option>
+                  <option value="super_admin">Super Admin</option>
+                </select>
+                <input type="number" step="0.1" placeholder="Custom Commission % (optional)" value={userForm.commission_rate_override} onChange={(e) => setUserForm({ ...userForm, commission_rate_override: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2" />
+              </div>
+              <div className="grid grid-cols-3 gap-2 text-xs">
+                <select value={userForm.zone_id} onChange={(e) => setUserForm({ ...userForm, zone_id: e.target.value })} className="rounded-xl border border-slate-200 px-2 py-2">
+                  <option value="">Zone (optional)</option>
+                  {zones.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
+                </select>
+                <select value={userForm.region_id} onChange={(e) => setUserForm({ ...userForm, region_id: e.target.value })} className="rounded-xl border border-slate-200 px-2 py-2">
+                  <option value="">Region (optional)</option>
+                  {regions.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                </select>
+                <select value={userForm.branch_id} onChange={(e) => setUserForm({ ...userForm, branch_id: e.target.value })} className="rounded-xl border border-slate-200 px-2 py-2">
+                  <option value="">Branch (optional)</option>
+                  {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                </select>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setShowCreateUser(false)} className="px-4 py-2 rounded-xl border border-slate-200 font-semibold">Cancel</button>
+                <button type="submit" className="px-4 py-2 rounded-xl bg-[#16A34A] hover:bg-[#15803D] font-bold text-white cursor-pointer">Create User</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* GRANULAR USER PERMISSIONS MODAL */}
+      {permUser && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[90vh] overflow-y-auto shadow-2xl">
+            <div className="px-6 py-4 bg-[#0D4A1F] text-white flex justify-between items-center sticky top-0">
+              <div>
+                <h3 className="font-bold">User-Wise Permissions &amp; Commission Override</h3>
+                <p className="text-xs text-[#C4E344]">{permUser.full_name} ({ROLE_LABELS[permUser.role]})</p>
+              </div>
+              <button onClick={() => setPermUser(null)}><X className="w-5 h-5" /></button>
+            </div>
+            <div className="p-6 space-y-5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs bg-slate-50 p-4 rounded-xl border border-slate-200">
+                <label>
+                  <span className="text-slate-500 font-semibold block mb-1">Role</span>
+                  <select value={editRoleDraft} onChange={(e) => setEditRoleDraft(e.target.value as RoleType)} className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2">
+                    <option value="bdo">BDO</option>
+                    <option value="branch_manager">Branch Manager</option>
+                    <option value="regional_manager">Regional Manager</option>
+                    <option value="zonal_manager">Zonal Manager</option>
+                    <option value="super_admin">Super Admin</option>
+                  </select>
+                </label>
+                <label>
+                  <span className="text-slate-500 font-semibold block mb-1">Zone</span>
+                  <select value={editZoneDraft} onChange={(e) => setEditZoneDraft(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2">
+                    <option value="">None / National</option>
+                    {zones.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
+                  </select>
+                </label>
+                <label>
+                  <span className="text-slate-500 font-semibold block mb-1">Region</span>
+                  <select value={editRegionDraft} onChange={(e) => setEditRegionDraft(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2">
+                    <option value="">None</option>
+                    {regions.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                  </select>
+                </label>
+                <label>
+                  <span className="text-slate-500 font-semibold block mb-1">Branch</span>
+                  <select value={editBranchDraft} onChange={(e) => setEditBranchDraft(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2">
+                    <option value="">None</option>
+                    {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                  </select>
+                </label>
+              </div>
+
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <div className="text-xs font-bold text-slate-700">Individual Commission Rate Override (%)</div>
+                  <div className="text-[11px] text-slate-500 mb-1.5">Leave blank to inherit plan/role default</div>
+                  <input
+                    type="number"
+                    step="0.1"
+                    placeholder="e.g. 10.5"
+                    value={overrideRateDraft}
+                    onChange={(e) => setOverrideRateDraft(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold"
+                  />
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-slate-700">Monthly Investment Target (Rs.)</div>
+                  <div className="text-[11px] text-slate-500 mb-1.5">Used on Sri Lanka Heatmap &amp; KPIs</div>
+                  <input
+                    type="number"
+                    value={editTargetDraft}
+                    onChange={(e) => setEditTargetDraft(Number(e.target.value))}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {(Object.keys(permDraft) as Array<keyof PermissionMatrix>).map((mod) => (
+                  <div key={mod} className="p-3.5 rounded-xl border border-slate-200 space-y-2">
+                    <div className="text-xs font-bold uppercase tracking-wider text-slate-900">{mod}</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {Object.keys(permDraft[mod]).map((act) => {
+                        const modObj = permDraft[mod] as Record<string, boolean>;
+                        const enabled = modObj[act];
+                        return (
+                          <button
+                            key={act}
+                            type="button"
+                            onClick={() =>
+                              setPermDraft((prev) => ({
+                                ...prev,
+                                [mod]: {
+                                  ...(prev[mod] as Record<string, boolean>),
+                                  [act]: !enabled,
+                                },
+                              }))
+                            }
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition ${
+                              enabled ? 'bg-[#16A34A] hover:bg-[#15803D] text-white' : 'bg-slate-100 text-slate-500'
+                            }`}
+                          >
+                            {enabled && <Check className="w-3 h-3" />} {act.replace(/_/g, ' ')}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button onClick={() => setPermUser(null)} className="px-4 py-2 rounded-xl border border-slate-200 text-sm font-semibold">Cancel</button>
+                <button onClick={saveUserPermissions} className="px-5 py-2 rounded-xl bg-[#0D4A1F] text-[#C4E344] text-sm font-bold cursor-pointer">
+                  Save User Permissions
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

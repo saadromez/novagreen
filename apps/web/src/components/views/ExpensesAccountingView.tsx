@@ -1,0 +1,738 @@
+'use client';
+
+import React, { useMemo, useState } from 'react';
+import { Receipt, Plus, Download, FileText, BookOpen, Upload, X, CheckCircle2, Eye, Printer } from 'lucide-react';
+import { calculateCapitalPoolAndPnL, canPerform, formatLKR, type Expense, type ExpenseScope } from '@novagreen/shared';
+import { useApp } from '@/components/AppProvider';
+import { getSupabaseBrowser } from '@/lib/supabase';
+import { exportBrandedPdf, exportExpenseVoucherPdf, exportMultiSheetExcel } from '@/lib/exports';
+import { optimizeUploadFileToWebp } from '@/lib/imageWebp';
+import { ReceiptPreviewModal, type ReceiptPreviewTarget } from '@/components/ReceiptPreviewModal';
+import { SriLankaAccountingSuitePanel } from '@/components/SriLankaAccountingSuitePanel';
+
+export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab?: 'expenses' | 'accounting' }) {
+  const {
+    currentUser,
+    permissions,
+    proposals,
+    commissions,
+    projects,
+    allocations,
+    revenues,
+    expenses,
+    payouts,
+    branches,
+    investors,
+    users,
+    refreshAll,
+    apiFetch,
+  } = useApp();
+
+  const [tab, setTab] = useState<'expenses' | 'accounting'>(defaultTab);
+  const [scopeFilter, setScopeFilter] = useState<'all' | ExpenseScope>('all');
+  const [showAddExp, setShowAddExp] = useState(false);
+  const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  const [savingExp, setSavingExp] = useState(false);
+  const [previewReceipt, setPreviewReceipt] = useState<ReceiptPreviewTarget | null>(null);
+  const [expForm, setExpForm] = useState({
+    scope: 'general' as ExpenseScope,
+    branch_id: branches[0]?.id || '',
+    project_id: projects[0]?.id || '',
+    category: 'Operations & Utilities',
+    title: '',
+    description: '',
+    amount: 50000,
+    expense_date: new Date().toISOString().slice(0, 10),
+    vendor_name: '',
+  });
+
+  const summary = useMemo(
+    () =>
+      calculateCapitalPoolAndPnL({
+        proposals,
+        commissions,
+        projects,
+        allocations,
+        revenues,
+        expenses,
+        payouts,
+      }),
+    [proposals, commissions, projects, allocations, revenues, expenses, payouts]
+  );
+
+  const filteredExpenses = useMemo(() => {
+    if (scopeFilter === 'all') return expenses;
+    return expenses.filter((e) => e.scope === scopeFilter);
+  }, [expenses, scopeFilter]);
+
+  // Unified chronological Cash Flow Ledger
+  const cashFlowLedger = useMemo(() => {
+    type CashRow = {
+      date: string;
+      type: 'INFLOW' | 'OUTFLOW';
+      category: string;
+      description: string;
+      inflow: number;
+      outflow: number;
+    };
+    const rows: CashRow[] = [];
+
+    proposals
+      .filter((p) => p.status === 'approved')
+      .forEach((p) => {
+        const inv = investors.find((i) => i.id === p.investor_id);
+        rows.push({
+          date: p.start_date,
+          type: 'INFLOW',
+          category: 'Investor Capital',
+          description: `${p.proposal_no} — ${inv?.full_name || 'Investor'}`,
+          inflow: Number(p.principal_amount),
+          outflow: 0,
+        });
+      });
+
+    revenues.forEach((r) => {
+      const prj = projects.find((p) => p.id === r.project_id);
+      rows.push({
+        date: r.received_date,
+        type: 'INFLOW',
+        category: `Project Revenue (${r.revenue_type})`,
+        description: `${prj?.name || 'Project'} — ${r.title}`,
+        inflow: Number(r.amount),
+        outflow: 0,
+      });
+    });
+
+    commissions
+      .filter((c) => c.status === 'paid')
+      .forEach((c) => {
+        rows.push({
+          date: c.paid_at?.slice(0, 10) || c.created_at?.slice(0, 10) || '2026-12-01',
+          type: 'OUTFLOW',
+          category: 'Staff Commission',
+          description: `${c.tier_label} (${c.rate_pct}%)`,
+          inflow: 0,
+          outflow: Number(c.commission_amount),
+        });
+      });
+
+    payouts
+      .filter((pay) => pay.status === 'paid')
+      .forEach((pay) => {
+        const inv = investors.find((i) => i.id === pay.investor_id);
+        rows.push({
+          date: pay.paid_at?.slice(0, 10) || pay.due_date,
+          type: 'OUTFLOW',
+          category: 'Investor Payout',
+          description: `Inst #${pay.installment_no} — ${inv?.full_name || 'Investor'} (${pay.bank_reference || ''})`,
+          inflow: 0,
+          outflow: Number(pay.amount),
+        });
+      });
+
+    expenses
+      .filter((e) => e.status === 'approved')
+      .forEach((e) => {
+        rows.push({
+          date: e.expense_date,
+          type: 'OUTFLOW',
+          category: `${e.scope.toUpperCase()} Expense`,
+          description: `${e.title} (${e.vendor_name || e.category})`,
+          inflow: 0,
+          outflow: Number(e.amount),
+        });
+      });
+
+    rows.sort((a, b) => a.date.localeCompare(b.date));
+    let running = 0;
+    return rows.map((r) => {
+      running += r.inflow - r.outflow;
+      return { ...r, runningBalance: running };
+    });
+  }, [proposals, investors, revenues, projects, commissions, payouts, expenses]);
+
+  const handleAddExpense = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingExp(true);
+    try {
+      const code = `EXP-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`;
+
+      let receiptMeta: { fileId?: string; fileName?: string; bucketName?: string } = {};
+      if (receiptFile) {
+        const preparedFile = await optimizeUploadFileToWebp(receiptFile);
+        const fd = new FormData();
+        fd.append('file', preparedFile);
+        fd.append('category', 'expense');
+        fd.append('entityId', expForm.scope);
+        fd.append('docType', 'receipt');
+        const upRes = await apiFetch('/api/storage/upload', { method: 'POST', body: fd });
+        const upJson = await upRes.json();
+        if (!upRes.ok) {
+          throw new Error(upJson.error || 'Could not save attached receipt image');
+        }
+        receiptMeta = upJson;
+      }
+
+      const sb = getSupabaseBrowser();
+      const initialStatus = canPerform(permissions, 'expenses', 'approve') ? 'approved' : 'pending';
+      const { error } = await sb.from('expenses').insert({
+        expense_code: code,
+        scope: expForm.scope,
+        branch_id: expForm.scope === 'branch' ? expForm.branch_id : null,
+        project_id: expForm.scope === 'project' ? expForm.project_id : null,
+        category: expForm.category,
+        title: expForm.title,
+        description: expForm.description || null,
+        amount: Number(expForm.amount),
+        expense_date: expForm.expense_date,
+        vendor_name: expForm.vendor_name || null,
+        receipt_b2_file_id: receiptMeta.fileId || null,
+        receipt_b2_file_name: receiptMeta.fileName || null,
+        receipt_b2_bucket: receiptMeta.bucketName || null,
+        status: initialStatus,
+        submitted_by: currentUser?.id || null,
+      });
+      if (error) throw new Error(error.message);
+
+      if (initialStatus === 'pending') {
+        apiFetch('/api/notifications/approval-email', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            eventType: 'expense_submitted',
+            title: `Pending Expense Voucher: ${expForm.title}`,
+            referenceNo: code,
+            investorOrVendor: expForm.vendor_name || expForm.category,
+            amount: Number(expForm.amount),
+            documentName: receiptMeta.fileName ? receiptFile?.name : undefined,
+            notes: `${expForm.scope.toUpperCase()} expense awaiting approval`,
+          }),
+        }).catch(() => {});
+      }
+
+      await refreshAll();
+      setShowAddExp(false);
+      setReceiptFile(null);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Unable to save expense');
+    } finally {
+      setSavingExp(false);
+    }
+  };
+
+  const handleViewReceipt = async (exp: Expense) => {
+    if (!exp.receipt_b2_file_name) return;
+    const res = await apiFetch(`/api/storage/signed-url?fileName=${encodeURIComponent(exp.receipt_b2_file_name)}`);
+    const json = await res.json();
+    if (json.url) {
+      setPreviewReceipt({
+        title: `Expense Receipt • ${exp.expense_code}`,
+        subtitle: `${exp.title} • ${formatLKR(exp.amount)} • ${exp.expense_date}`,
+        url: json.url,
+        isPdf: /\.pdf(\?|$)/i.test(exp.receipt_b2_file_name),
+      });
+    } else {
+      alert(json.error || 'Unable to load receipt');
+    }
+  };
+
+  const handlePrintExpenseVoucher = async (exp: Expense, targetLabel: string) => {
+    const submitter = users.find((u) => u.id === exp.submitted_by)?.full_name;
+    const approver = users.find((u) => u.id === exp.approved_by)?.full_name;
+    await exportExpenseVoucherPdf({
+      expenseCode: exp.expense_code,
+      expenseDate: exp.expense_date,
+      scope: exp.scope,
+      targetLabel,
+      category: exp.category,
+      title: exp.title,
+      vendorName: exp.vendor_name,
+      description: exp.description,
+      amount: Number(exp.amount),
+      status: exp.status,
+      submittedByName: submitter,
+      approvedByName: approver,
+      hasReceiptAttachment: Boolean(exp.receipt_b2_file_name),
+    });
+  };
+
+  const handleApproveExpense = async (expId: string) => {
+    await getSupabaseBrowser().from('expenses').update({ status: 'approved', approved_by: currentUser?.id }).eq('id', expId);
+    await refreshAll();
+  };
+
+  // Full Accounting Exports
+  const exportFullAccountingWorkbook = () => {
+    const pnlRows = [
+      { LineItem: 'Gross Investor Capital Collected', AmountLKR: summary.grossCapitalCollected },
+      { LineItem: 'Less: Staff Commissions Allocated', AmountLKR: -summary.totalCommissionsAllocated },
+      { LineItem: 'Net Investable Capital Pool', AmountLKR: summary.netInvestableCapitalPool },
+      { LineItem: 'Capital Deployed to Projects', AmountLKR: summary.capitalDeployedToProjects },
+      { LineItem: 'Total Project Revenue / Harvest Returns', AmountLKR: summary.totalProjectReturns },
+      { LineItem: 'Less: Project Operating Expenses', AmountLKR: -summary.projectExpenses },
+      { LineItem: 'Less: Branch Overhead Expenses', AmountLKR: -summary.branchExpenses },
+      { LineItem: 'Less: General / Head Office Expenses', AmountLKR: -summary.generalExpenses },
+      { LineItem: 'Less: Investor Interest Obligation', AmountLKR: -summary.totalInvestorInterestObligation },
+      { LineItem: 'NET COMPANY PROFIT / (LOSS)', AmountLKR: summary.netCompanyProfit },
+    ];
+
+    const expenseRows = expenses.map((e) => ({
+      Code: e.expense_code,
+      Scope: e.scope,
+      Target:
+        e.scope === 'branch'
+          ? branches.find((b) => b.id === e.branch_id)?.name || ''
+          : e.scope === 'project'
+          ? projects.find((p) => p.id === e.project_id)?.name || ''
+          : 'Head Office / General',
+      Category: e.category,
+      Title: e.title,
+      Vendor: e.vendor_name || '',
+      Date: e.expense_date,
+      AmountLKR: Number(e.amount),
+      Status: e.status,
+    }));
+
+    const cashRows = cashFlowLedger.map((r) => ({
+      Date: r.date,
+      Type: r.type,
+      Category: r.category,
+      Description: r.description,
+      InflowLKR: r.inflow,
+      OutflowLKR: r.outflow,
+      RunningBalanceLKR: r.runningBalance,
+    }));
+
+    exportMultiSheetExcel(
+      [
+        { sheetName: 'Master_PnL_Statement', rows: pnlRows },
+        { sheetName: 'Cash_Flow_Ledger', rows: cashRows },
+        { sheetName: 'All_Expenses', rows: expenseRows },
+        {
+          sheetName: 'Project_Wise_PnL',
+          rows: summary.projectWisePnL.map((p) => ({
+            Code: p.projectCode,
+            Project: p.projectName,
+            AllocatedLKR: p.allocatedCapital,
+            ReturnsLKR: p.totalRevenue,
+            ExpensesLKR: p.totalExpenses,
+            NetProfitLKR: p.netProjectProfit,
+            ROIPct: `${p.roiPct.toFixed(1)}%`,
+          })),
+        },
+      ],
+      'NovaGreen_Full_Accounting_Suite.xlsx'
+    );
+  };
+
+  const exportMasterPnLPdf = () => {
+    exportBrandedPdf({
+      title: 'Master Profit & Loss (P&L) Statement',
+      subtitle: 'Company-Wide Income, Expenses, Commissions & Payout Obligations',
+      summaryCards: [
+        { label: 'Gross Capital', value: formatLKR(summary.grossCapitalCollected, true) },
+        { label: 'Project Returns', value: formatLKR(summary.totalProjectReturns, true) },
+        { label: 'Total Expenses', value: formatLKR(summary.totalOperatingExpenses, true) },
+        { label: 'Commissions', value: formatLKR(summary.totalCommissionsAllocated, true) },
+        { label: 'Net Profit', value: formatLKR(summary.netCompanyProfit, true) },
+      ],
+      columns: ['Accounting Line Item', 'Category', 'Amount (Rs.)'],
+      rows: [
+        ['Total Project Returns (Harvests & Sales)', 'Income', formatLKR(summary.totalProjectReturns)],
+        ['Project-Specific Expenses', 'Direct Cost', `(${formatLKR(summary.projectExpenses)})`],
+        ['Branch Overhead Expenses', 'Operating Cost', `(${formatLKR(summary.branchExpenses)})`],
+        ['General / Head Office Expenses', 'Admin Cost', `(${formatLKR(summary.generalExpenses)})`],
+        ['Multi-Tier Staff Commissions', 'Sales Cost', `(${formatLKR(summary.totalCommissionsAllocated)})`],
+        ['Investor Interest Obligation', 'Finance Cost', `(${formatLKR(summary.totalInvestorInterestObligation)})`],
+        ['NET COMPANY PROFIT / (LOSS)', 'Bottom Line', formatLKR(summary.netCompanyProfit)],
+      ],
+      filename: 'NovaGreen_Master_PnL_Statement.pdf',
+      orientation: 'portrait',
+    });
+  };
+
+  const exportCashFlowPdf = () => {
+    exportBrandedPdf({
+      title: 'Cash Flow Ledger & Running Liquidity Report',
+      summaryCards: [
+        { label: 'Cash Balance', value: formatLKR(summary.cashBalanceEstimate, true) },
+        { label: 'Payouts Paid', value: formatLKR(summary.investorPayoutsPaid, true) },
+        { label: 'Upcoming Liability', value: formatLKR(summary.upcomingPayoutLiability, true) },
+      ],
+      columns: ['Date', 'Flow', 'Category', 'Description', 'Inflow', 'Outflow', 'Running Balance'],
+      rows: cashFlowLedger.map((r) => [
+        r.date,
+        r.type,
+        r.category,
+        r.description,
+        r.inflow > 0 ? formatLKR(r.inflow) : '—',
+        r.outflow > 0 ? formatLKR(r.outflow) : '—',
+        formatLKR(r.runningBalance),
+      ]),
+      filename: 'NovaGreen_Cash_Flow_Ledger.pdf',
+    });
+  };
+
+  const exportExpensesPdf = () => {
+    exportBrandedPdf({
+      title: `Expenses Report (${scopeFilter.toUpperCase()})`,
+      columns: ['Code', 'Scope', 'Target', 'Category', 'Title', 'Date', 'Amount (Rs.)', 'Status'],
+      rows: filteredExpenses.map((e) => [
+        e.expense_code,
+        e.scope,
+        e.scope === 'branch'
+          ? branches.find((b) => b.id === e.branch_id)?.name || ''
+          : e.scope === 'project'
+          ? projects.find((p) => p.id === e.project_id)?.name || ''
+          : 'Head Office',
+        e.category,
+        e.title,
+        e.expense_date,
+        formatLKR(e.amount),
+        e.status,
+      ]),
+      filename: 'NovaGreen_Expenses_Report.pdf',
+    });
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">
+            {tab === 'expenses' ? 'Expenses & Voucher Register' : 'Financial Accounting & Double-Entry'}
+          </h1>
+          <p className="text-sm text-slate-500">
+            {tab === 'expenses'
+              ? 'Manage General, Branch & Project operational expenses with receipt vault & approvals'
+              : 'Double-entry journals, financial statements, investor solvency, tax schedules & audit trail'}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-xl bg-white border border-slate-200 p-1">
+            <button
+              onClick={() => setTab('expenses')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition ${
+                tab === 'expenses' ? 'bg-[#16A34A] text-white' : 'text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              <Receipt className="w-3.5 h-3.5" /> Expenses
+            </button>
+            <button
+              onClick={() => setTab('accounting')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition ${
+                tab === 'accounting' ? 'bg-[#16A34A] text-white' : 'text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              <BookOpen className="w-3.5 h-3.5" /> Accounting Suite
+            </button>
+          </div>
+          {tab === 'expenses' && (
+            <button
+              onClick={exportFullAccountingWorkbook}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0D4A1F] text-[#C4E344] text-xs font-bold cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" /> Export Ledger (.xlsx)
+            </button>
+          )}
+        </div>
+      </div>
+
+      {tab === 'expenses' ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex gap-2">
+              {(['all', 'general', 'branch', 'project'] as const).map((sc) => (
+                <button
+                  key={sc}
+                  onClick={() => setScopeFilter(sc)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold capitalize cursor-pointer ${
+                    scopeFilter === sc ? 'bg-[#0D4A1F] text-white' : 'bg-white border border-slate-200 text-slate-600'
+                  }`}
+                >
+                  {sc === 'all' ? 'All Scopes' : `${sc} Expenses`}
+                </button>
+              ))}
+            </div>
+            <div className="flex gap-2">
+              <button
+                onClick={exportExpensesPdf}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 cursor-pointer"
+              >
+                <FileText className="w-3.5 h-3.5" /> Expenses PDF
+              </button>
+              {(canPerform(permissions, 'expenses', 'create_general') ||
+                canPerform(permissions, 'expenses', 'create_branch') ||
+                canPerform(permissions, 'expenses', 'create_project')) && (
+                <button
+                  onClick={() => setShowAddExp(true)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" /> Record Expense
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-x-auto">
+            <table className="w-full text-sm text-left">
+              <thead>
+                <tr className="text-xs uppercase text-slate-400 border-b border-slate-100 bg-slate-50/50">
+                  <th className="py-3 px-4">Code / Date</th>
+                  <th className="py-3 px-4">Scope &amp; Allocation</th>
+                  <th className="py-3 px-4">Expense Details</th>
+                  <th className="py-3 px-4">Vendor</th>
+                  <th className="py-3 px-4">Amount</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4 text-right">Receipt / Voucher PDF</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredExpenses.map((e) => {
+                  const target =
+                    (e.scope === 'branch'
+                      ? branches.find((b) => b.id === e.branch_id)?.name
+                      : e.scope === 'project'
+                      ? projects.find((p) => p.id === e.project_id)?.name
+                      : 'Head Office / General') || 'General';
+                  return (
+                    <tr key={e.id} className="hover:bg-slate-50/60">
+                      <td className="py-3 px-4">
+                        <div className="font-semibold text-slate-900">{e.expense_code}</div>
+                        <div className="text-xs text-slate-400">{e.expense_date}</div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-semibold uppercase">
+                          {e.scope}
+                        </span>
+                        <div className="text-xs text-slate-500 mt-0.5">{target}</div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="font-medium text-slate-900">{e.title}</div>
+                        <div className="text-xs text-slate-400">{e.category}</div>
+                      </td>
+                      <td className="py-3 px-4 text-xs text-slate-600">{e.vendor_name || '—'}</td>
+                      <td className="py-3 px-4 font-bold text-rose-600">{formatLKR(e.amount)}</td>
+                      <td className="py-3 px-4">
+                        {e.status === 'pending' && canPerform(permissions, 'expenses', 'approve') ? (
+                          <button
+                            onClick={() => handleApproveExpense(e.id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0D4A1F] hover:bg-[#083615] text-[#C4E344] text-xs font-bold cursor-pointer"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" /> Approve
+                          </button>
+                        ) : (
+                          <span className="px-2.5 py-0.5 rounded-full bg-lime-100 text-[#0D4A1F] text-xs font-semibold capitalize">
+                            {e.status}
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          {e.receipt_b2_file_name && (
+                            <button
+                              type="button"
+                              onClick={() => void handleViewReceipt(e)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#E2E8F0] bg-white hover:border-[#0D4A1F] text-[#0D4A1F] text-xs font-bold cursor-pointer"
+                            >
+                              <Eye className="w-3.5 h-3.5" /> View Receipt
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => void handlePrintExpenseVoucher(e, target)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0D4A1F] hover:bg-[#083615] text-[#C4E344] text-xs font-bold cursor-pointer"
+                          >
+                            <Printer className="w-3.5 h-3.5" /> Voucher PDF
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-5">
+          <SriLankaAccountingSuitePanel />
+
+          {/* Master P&L Reconciliation Card */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-sm">
+            <h3 className="font-bold text-slate-900 text-base mb-4">Company-Wide Profit &amp; Loss Statement (P&amp;L)</h3>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-sm">
+              <div className="space-y-2.5">
+                <div className="flex justify-between py-2 border-b border-slate-100">
+                  <span className="text-slate-600">Total Project Returns (Harvests, Sales, Dividends)</span>
+                  <span className="font-bold text-emerald-700">+ {formatLKR(summary.totalProjectReturns)}</span>
+                </div>
+                <div className="flex justify-between py-2 border-b border-slate-100">
+                  <span className="text-slate-600">Project-Specific Operating Expenses</span>
+                  <span className="font-semibold text-rose-600">− {formatLKR(summary.projectExpenses)}</span>
+                </div>
+                <div className="flex justify-between py-2 border-b border-slate-100">
+                  <span className="text-slate-600">Branch-Level Overheads</span>
+                  <span className="font-semibold text-rose-600">− {formatLKR(summary.branchExpenses)}</span>
+                </div>
+                <div className="flex justify-between py-2 border-b border-slate-100">
+                  <span className="text-slate-600">General / Head Office Expenses</span>
+                  <span className="font-semibold text-rose-600">− {formatLKR(summary.generalExpenses)}</span>
+                </div>
+                <div className="flex justify-between py-2 border-b border-slate-100">
+                  <span className="text-slate-600">Multi-Tier Staff Commissions</span>
+                  <span className="font-semibold text-rose-600">− {formatLKR(summary.totalCommissionsAllocated)}</span>
+                </div>
+                <div className="flex justify-between py-2 border-b border-slate-100">
+                  <span className="text-slate-600">Accrued Investor Interest Obligation</span>
+                  <span className="font-semibold text-rose-600">− {formatLKR(summary.totalInvestorInterestObligation)}</span>
+                </div>
+                <div className="flex justify-between py-3 px-3 rounded-xl bg-[#0D4A1F] text-white font-bold">
+                  <span>NET COMPANY PROFIT / (LOSS)</span>
+                  <span className={summary.netCompanyProfit >= 0 ? 'text-[#C4E344]' : 'text-rose-400'}>
+                    {formatLKR(summary.netCompanyProfit)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                <div className="text-xs font-bold uppercase text-slate-400">Cash Solvency &amp; Treasury Summary</div>
+                <div className="flex justify-between text-xs">
+                  <span>Gross Investor Capital Collected</span>
+                  <span className="font-bold">{formatLKR(summary.grossCapitalCollected)}</span>
+                </div>
+                <div className="flex justify-between text-xs">
+                  <span>Investor Payouts Disbursed to Date</span>
+                  <span className="font-bold">{formatLKR(summary.investorPayoutsPaid)}</span>
+                </div>
+                <div className="flex justify-between text-xs">
+                  <span>Upcoming Investor Payout Liability</span>
+                  <span className="font-bold text-amber-700">{formatLKR(summary.upcomingPayoutLiability)}</span>
+                </div>
+                <div className="flex justify-between text-sm pt-2 border-t border-slate-200">
+                  <span className="font-semibold">Estimated Treasury Cash Balance</span>
+                  <span className="font-bold text-slate-900">{formatLKR(summary.cashBalanceEstimate)}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Chronological Cash Flow Ledger */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-x-auto">
+            <div className="px-5 py-3.5 border-b border-slate-100 font-bold text-slate-900 text-sm">
+              Chronological Cash Flow Ledger
+            </div>
+            <table className="w-full text-xs text-left">
+              <thead className="bg-slate-50 text-slate-500 uppercase">
+                <tr>
+                  <th className="py-2.5 px-4">Date</th>
+                  <th className="py-2.5 px-4">Type</th>
+                  <th className="py-2.5 px-4">Category</th>
+                  <th className="py-2.5 px-4">Description</th>
+                  <th className="py-2.5 px-4 text-right">Inflow</th>
+                  <th className="py-2.5 px-4 text-right">Outflow</th>
+                  <th className="py-2.5 px-4 text-right">Running Balance</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {cashFlowLedger.map((r, idx) => (
+                  <tr key={idx}>
+                    <td className="py-2.5 px-4 text-slate-500">{r.date}</td>
+                    <td className="py-2.5 px-4">
+                      <span className={`px-2 py-0.5 rounded font-semibold ${r.type === 'INFLOW' ? 'bg-lime-100 text-lime-800' : 'bg-rose-100 text-rose-700'}`}>
+                        {r.type}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-4 font-medium">{r.category}</td>
+                    <td className="py-2.5 px-4 text-slate-600">{r.description}</td>
+                    <td className="py-2.5 px-4 text-right font-semibold text-emerald-700">
+                      {r.inflow > 0 ? formatLKR(r.inflow) : '—'}
+                    </td>
+                    <td className="py-2.5 px-4 text-right font-semibold text-rose-600">
+                      {r.outflow > 0 ? formatLKR(r.outflow) : '—'}
+                    </td>
+                    <td className="py-2.5 px-4 text-right font-bold text-slate-900">
+                      {formatLKR(r.runningBalance)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* ADD EXPENSE MODAL */}
+      {showAddExp && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 bg-[#0D4A1F] text-white flex justify-between items-center">
+              <h3 className="font-bold">Record New Expense</h3>
+              <button onClick={() => setShowAddExp(false)}><X className="w-5 h-5" /></button>
+            </div>
+            <form onSubmit={handleAddExpense} className="p-5 space-y-3 text-sm">
+              <div className="grid grid-cols-2 gap-3">
+                <select value={expForm.scope} onChange={(e) => setExpForm({ ...expForm, scope: e.target.value as ExpenseScope })} className="rounded-xl border border-slate-200 px-3 py-2">
+                  {canPerform(permissions, 'expenses', 'create_general') && <option value="general">General / Head Office</option>}
+                  {canPerform(permissions, 'expenses', 'create_branch') && <option value="branch">Branch Expense</option>}
+                  {canPerform(permissions, 'expenses', 'create_project') && <option value="project">Project Expense</option>}
+                </select>
+                {expForm.scope === 'branch' && (
+                  <select value={expForm.branch_id} onChange={(e) => setExpForm({ ...expForm, branch_id: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2">
+                    {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                  </select>
+                )}
+                {expForm.scope === 'project' && (
+                  <select value={expForm.project_id} onChange={(e) => setExpForm({ ...expForm, project_id: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2">
+                    {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  </select>
+                )}
+              </div>
+              <input required placeholder="Expense Title *" value={expForm.title} onChange={(e) => setExpForm({ ...expForm, title: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2" />
+              <div className="grid grid-cols-2 gap-3">
+                <select
+                  required
+                  value={expForm.category}
+                  onChange={(e) => setExpForm({ ...expForm, category: e.target.value })}
+                  className="rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white"
+                >
+                  <option value="Rent & Lease">Rent & Lease</option>
+                  <option value="Electricity / Light Bill">Electricity / Light Bill</option>
+                  <option value="Water Bill">Water Bill</option>
+                  <option value="Salaries & Wages">Salaries & Wages</option>
+                  <option value="Fertilizer & Plantation Inputs">Fertilizer & Plantation Inputs</option>
+                  <option value="Maintenance & Repairs">Maintenance & Repairs</option>
+                  <option value="Marketing & Operations">Marketing & Operations</option>
+                  <option value="Operations & Utilities">Operations & Utilities</option>
+                  <option value="Other Expenses">Other Expenses</option>
+                </select>
+                <input placeholder="Vendor / Payee" value={expForm.vendor_name} onChange={(e) => setExpForm({ ...expForm, vendor_name: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2" />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <input type="number" min={1} required value={expForm.amount} onChange={(e) => setExpForm({ ...expForm, amount: Number(e.target.value) })} className="rounded-xl border border-slate-200 px-3 py-2 font-bold" />
+                <input type="date" value={expForm.expense_date} onChange={(e) => setExpForm({ ...expForm, expense_date: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2" />
+              </div>
+              <label className="flex items-center gap-2 p-3 rounded-xl border border-dashed border-slate-300 bg-slate-50 text-xs cursor-pointer">
+                <Upload className="w-4 h-4 text-[#0D4A1F]" />
+                <span>{receiptFile ? `Attached: ${receiptFile.name} (auto WebP on save)` : 'Attach Bill / Receipt Image or PDF'}</span>
+                <input type="file" accept="image/*,.pdf" className="hidden" onChange={(e) => setReceiptFile(e.target.files?.[0] || null)} />
+              </label>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setShowAddExp(false)} className="px-4 py-2 rounded-xl border border-slate-200 font-semibold">Cancel</button>
+                <button
+                  type="submit"
+                  disabled={savingExp}
+                  className="px-4 py-2 rounded-xl bg-[#0D4A1F] hover:bg-[#083615] disabled:opacity-50 font-bold text-[#C4E344] cursor-pointer"
+                >
+                  {savingExp ? 'Saving Voucher...' : 'Submit Expense'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      <ReceiptPreviewModal target={previewReceipt} onClose={() => setPreviewReceipt(null)} />
+    </div>
+  );
+}
