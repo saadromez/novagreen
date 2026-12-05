@@ -82,7 +82,7 @@ import { ProposalWizardModal } from './src/components/ProposalWizardModal';
 import { StepPayoutModal } from './src/components/StepPayoutModal';
 import { AddExpenseModal, ProjectActionModal } from './src/components/AdminOpsModals';
 
-type MobileTabId = 'home' | 'deals' | 'investors' | 'payments' | 'admin';
+type MobileTabId = 'home' | 'map' | 'deals' | 'investors' | 'payments' | 'admin';
 type AdminSubId = 'menu' | 'projects' | 'expenses' | 'territories';
 
 export default function App() {
@@ -891,19 +891,24 @@ export default function App() {
 
   const navItems: Array<{ id: MobileTabId; label: string; Icon: typeof Home; badge?: number }> = [
     { id: 'home', label: 'Home', Icon: Home },
+    { id: 'map', label: 'Map', Icon: MapPin },
     { id: 'deals', label: 'Deals', Icon: FileCheck2, badge: proposals.filter((p) => p.status.startsWith('pending')).length },
-    { id: 'investors', label: 'Investors', Icon: Users },
-    { id: 'payments', label: 'Payments', Icon: Wallet, badge: reminders.overdue.length + reminders.dueSoon.length },
-    { id: 'admin', label: 'Menu', Icon: Grid, badge: reminders.pendingExpenses.length },
+    { id: 'investors', label: 'Clients', Icon: Users },
+    { id: 'payments', label: 'Pay', Icon: Wallet, badge: reminders.overdue.length + reminders.dueSoon.length },
+    { id: 'admin', label: 'More', Icon: Grid, badge: reminders.pendingExpenses.length },
   ];
 
   const isTabletSplit = layout.isTablet && layout.isLandscape;
 
   return (
     <SafeAreaView style={styles.appContainer}>
-      <StatusBar style="light" />
+      <StatusBar style="dark" />
 
-      {/* Top Native Luxury App Header */}
+      {/* Subtle Ambient Sheen for Translucent Glass Depth */}
+      <View pointerEvents="none" style={styles.ambientBlobTop} />
+      <View pointerEvents="none" style={styles.ambientBlobBottom} />
+
+      {/* Minimalist Frosted Glass App Header */}
       <View
         style={[
           styles.topHeader,
@@ -926,7 +931,7 @@ export default function App() {
 
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           <TouchableOpacity onPress={() => setShowRemindersSheet(true)} style={styles.iconActionBtn}>
-            <Bell size={layout.iconSm} color={reminders.totalCount > 0 ? NGZ_THEME.lime : '#D1E7D6'} />
+            <Bell size={layout.iconSm} color={reminders.totalCount > 0 ? NGZ_THEME.forest : NGZ_THEME.muted} />
             {reminders.totalCount > 0 && (
               <View style={styles.headerBadgeDot}>
                 <Text style={styles.headerBadgeText}>{reminders.totalCount}</Text>
@@ -934,16 +939,16 @@ export default function App() {
             )}
           </TouchableOpacity>
           <TouchableOpacity onPress={() => void handleManualSync()} style={styles.iconActionBtn}>
-            <RefreshCw size={layout.iconSm} color={refreshing ? NGZ_THEME.lime : '#D1E7D6'} />
+            <RefreshCw size={layout.iconSm} color={refreshing ? NGZ_THEME.forest : NGZ_THEME.muted} />
           </TouchableOpacity>
           <TouchableOpacity
             onPress={() => {
               setCurrentUser(null);
               void supabaseMobile.auth.signOut();
             }}
-            style={[styles.iconActionBtn, { backgroundColor: 'rgba(248,113,113,0.16)' }]}
+            style={[styles.iconActionBtn, { backgroundColor: NGZ_THEME.roseBg, borderColor: '#FECDD3' }]}
           >
-            <LogOut size={layout.iconSm} color="#FCA5A5" />
+            <LogOut size={layout.iconSm} color={NGZ_THEME.roseInk} />
           </TouchableOpacity>
         </View>
       </View>
@@ -1234,119 +1239,148 @@ export default function App() {
                 </ScrollView>
               </View>
 
-              {/* Map + Portfolio Split (Side-by-side on 10" Landscape Tablet, Stacked on Phones) */}
-              <View style={{ flexDirection: isTabletSplit ? 'row' : 'column', gap: layout.gridGap, alignItems: 'stretch' }}>
-                <View style={isTabletSplit ? { flex: 1.08 } : undefined}>
-                  <SriLankaNativeMap
-                    zones={zones}
-                    regions={regions}
-                    branches={branches}
-                    proposals={proposals}
-                    expenses={expenses}
-                    investors={investors}
-                    compact={!layout.isTablet}
-                  />
+              {/* Portfolio Hero Glass Card + Quick Actions */}
+              <View style={[styles.heroCard, { padding: layout.cardPad + 5 }]}>
+                <View style={styles.rowBetween}>
+                  <Text style={styles.heroLabel}>TOTAL INVESTED PORTFOLIO</Text>
+                  <View style={styles.liveChip}>
+                    <View style={styles.liveDot} />
+                    <Text style={styles.liveChipText}>LIVE SYNC</Text>
+                  </View>
                 </View>
+                <Text style={[styles.heroValue, { fontSize: layout.heroValueFont + 2 }]}>
+                  {formatLKR(summary.grossCapitalCollected)}
+                </Text>
+                <Text style={styles.heroSub}>
+                  Pool: {formatLKR(summary.netInvestableCapitalPool, true)} • Deployed: {formatLKR(summary.capitalDeployedToProjects, true)}
+                </Text>
 
-                <View style={[{ gap: layout.gridGap }, isTabletSplit && { flex: 1 }]}>
-                  {/* Hero Portfolio Card */}
-                  <View style={[styles.heroCard, { padding: layout.cardPad + 4 }]}>
-                    <View style={styles.rowBetween}>
-                      <Text style={styles.heroLabel}>TOTAL INVESTED PORTFOLIO</Text>
-                      <View style={styles.liveChip}>
-                        <View style={styles.liveDot} />
-                        <Text style={styles.liveChipText}>LIVE SYNC</Text>
+                <View style={{ flexDirection: 'row', gap: 8, marginTop: 14 }}>
+                  {canPerform(permissions, 'proposals', 'create') && (
+                    <TouchableOpacity
+                      onPress={() => {
+                        setProposalInitialInvestorId(null);
+                        setShowProposalWizard(true);
+                      }}
+                      style={[styles.limePillBtn, { flex: 1 }]}
+                    >
+                      <Plus size={14} color={NGZ_THEME.forest} />
+                      <Text style={styles.limePillText}>New Deal</Text>
+                    </TouchableOpacity>
+                  )}
+                  {canPerform(permissions, 'investors', 'create') && (
+                    <TouchableOpacity
+                      onPress={() => setShowInvestorWizard(true)}
+                      style={[
+                        styles.limePillBtn,
+                        {
+                          flex: 1,
+                          backgroundColor: 'rgba(255,255,255,0.14)',
+                          borderWidth: 1,
+                          borderColor: 'rgba(255,255,255,0.22)',
+                        },
+                      ]}
+                    >
+                      <UserPlus size={14} color="#FFFFFF" />
+                      <Text style={[styles.limePillText, { color: '#FFFFFF' }]}>Add Investor</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              </View>
+
+              {/* 4 Minimalist Frosted Glass Financial KPIs */}
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: layout.gridGap }}>
+                {[
+                  { label: 'Cash Liquidity', val: formatLKR(summary.cashBalanceEstimate, true), Icon: Wallet, color: NGZ_THEME.forest, tab: 'payments' as MobileTabId },
+                  { label: 'Net P&L', val: formatLKR(summary.netCompanyProfit, true), Icon: TrendingUp, color: '#15803D', tab: 'deals' as MobileTabId },
+                  { label: 'Payouts Due', val: formatLKR(summary.upcomingPayoutLiability, true), Icon: Percent, color: '#B45309', tab: 'payments' as MobileTabId },
+                  { label: 'Territory Map', val: `${branches.length} Branches`, Icon: MapPin, color: NGZ_THEME.forestMid, tab: 'map' as MobileTabId },
+                ].map((k) => {
+                  const KIcon = k.Icon;
+                  return (
+                    <TouchableOpacity
+                      key={k.label}
+                      activeOpacity={0.82}
+                      onPress={() => switchTab(k.tab)}
+                      style={[styles.kpiCard, isTabletSplit ? { width: '23.8%' } : kpiWidthStyle, { padding: layout.cardPad + 1 }]}
+                    >
+                      <View style={styles.rowBetween}>
+                        <Text style={styles.kpiLabel}>{k.label}</Text>
+                        <KIcon size={layout.iconSm} color={k.color} />
                       </View>
-                    </View>
-                    <Text style={[styles.heroValue, { fontSize: layout.heroValueFont }]}>
-                      {formatLKR(summary.grossCapitalCollected)}
+                      <Text style={[styles.kpiVal, { fontSize: layout.isTablet ? 16 : 16.5 }]}>{k.val}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              {/* NAC Territory Leaders Frosted Dark Glass Card */}
+              <View style={[styles.gridCard, { padding: layout.cardPad + 2, backgroundColor: NGZ_THEME.glassDark, borderColor: NGZ_THEME.glassDarkBorder }]}>
+                <View style={styles.rowBetween}>
+                  <Text style={{ color: NGZ_THEME.lime, fontSize: 10.5, fontWeight: '800', letterSpacing: 0.6 }}>
+                    NAC TERRITORY LEADERS
+                  </Text>
+                  <TouchableOpacity
+                    onPress={() => switchTab('map')}
+                    style={{
+                      backgroundColor: 'rgba(255,255,255,0.12)',
+                      paddingHorizontal: 10,
+                      paddingVertical: 4,
+                      borderRadius: 99,
+                      borderWidth: 1,
+                      borderColor: 'rgba(255,255,255,0.2)',
+                    }}
+                  >
+                    <Text style={{ color: NGZ_THEME.lime, fontSize: 10.5, fontWeight: '800' }}>Open Live Map →</Text>
+                  </TouchableOpacity>
+                </View>
+                <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+                  <View style={{ flex: 1, backgroundColor: 'rgba(255,255,255,0.1)', borderRadius: 14, padding: 10, borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)' }}>
+                    <Text style={{ color: '#B7D9BE', fontSize: 9.5, fontWeight: '700' }}>LEADING ZONE</Text>
+                    <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '800', marginTop: 2 }} numberOfLines={1}>
+                      {nacSummary.leadingZone?.name || 'N/A'}
                     </Text>
-                    <Text style={styles.heroSub}>
-                      Pool: {formatLKR(summary.netInvestableCapitalPool, true)} • Deployed: {formatLKR(summary.capitalDeployedToProjects, true)}
+                    <Text style={{ color: NGZ_THEME.lime, fontSize: 12, fontWeight: '800' }}>
+                      {formatLKR(nacSummary.leadingZone?.investmentBrought || 0, true)}
                     </Text>
-
-                    <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
-                      {canPerform(permissions, 'proposals', 'create') && (
-                        <TouchableOpacity
-                          onPress={() => {
-                            setProposalInitialInvestorId(null);
-                            setShowProposalWizard(true);
-                          }}
-                          style={[styles.limePillBtn, { flex: 1 }]}
-                        >
-                          <Plus size={14} color={NGZ_THEME.forest} />
-                          <Text style={styles.limePillText}>New Deal</Text>
-                        </TouchableOpacity>
-                      )}
-                      {canPerform(permissions, 'investors', 'create') && (
-                        <TouchableOpacity
-                          onPress={() => setShowInvestorWizard(true)}
-                          style={[styles.limePillBtn, { flex: 1, backgroundColor: 'rgba(255,255,255,0.14)' }]}
-                        >
-                          <UserPlus size={14} color="#FFFFFF" />
-                          <Text style={[styles.limePillText, { color: '#FFFFFF' }]}>Add Investor</Text>
-                        </TouchableOpacity>
-                      )}
-                    </View>
                   </View>
-
-                  {/* 4 Financial KPIs */}
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: layout.gridGap }}>
-                    {[
-                      { label: 'Cash Liquidity', val: formatLKR(summary.cashBalanceEstimate, true), Icon: Wallet, color: NGZ_THEME.forest },
-                      { label: 'Net P&L', val: formatLKR(summary.netCompanyProfit, true), Icon: TrendingUp, color: '#15803D' },
-                      { label: 'Payouts Due', val: formatLKR(summary.upcomingPayoutLiability, true), Icon: Percent, color: '#B45309' },
-                      { label: 'Offices', val: `${branches.length} Branches`, Icon: Building2, color: NGZ_THEME.forestMid },
-                    ].map((k) => {
-                      const KIcon = k.Icon;
-                      return (
-                        <View
-                          key={k.label}
-                          style={[styles.kpiCard, isTabletSplit ? { width: '48.2%' } : kpiWidthStyle, { padding: layout.cardPad }]}
-                        >
-                          <View style={styles.rowBetween}>
-                            <Text style={styles.kpiLabel}>{k.label}</Text>
-                            <KIcon size={layout.iconSm} color={k.color} />
-                          </View>
-                          <Text style={[styles.kpiVal, { fontSize: layout.isTablet ? 16 : 16.5 }]}>{k.val}</Text>
-                        </View>
-                      );
-                    })}
-                  </View>
-
-                  {/* NAC Territory Leaders */}
-                  <View style={[styles.gridCard, { padding: layout.cardPad, backgroundColor: NGZ_THEME.forest, borderColor: NGZ_THEME.canopy }]}>
-                    <View style={styles.rowBetween}>
-                      <Text style={{ color: NGZ_THEME.lime, fontSize: 10.5, fontWeight: '800', letterSpacing: 0.5 }}>
-                        NAC TERRITORY LEADERS
-                      </Text>
-                      <Text style={{ color: '#D1E7D6', fontSize: 11, fontWeight: '700' }}>
-                        Net {formatLKR(nacSummary.totals.netProfitability, true)}
-                      </Text>
-                    </View>
-                    <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
-                      <View style={{ flex: 1, backgroundColor: 'rgba(255,255,255,0.09)', borderRadius: 12, padding: 9 }}>
-                        <Text style={{ color: '#A7CCB0', fontSize: 9.5, fontWeight: '700' }}>LEADING ZONE</Text>
-                        <Text style={{ color: '#FFFFFF', fontSize: 12.5, fontWeight: '800', marginTop: 2 }} numberOfLines={1}>
-                          {nacSummary.leadingZone?.name || 'N/A'}
-                        </Text>
-                        <Text style={{ color: NGZ_THEME.lime, fontSize: 11.5, fontWeight: '800' }}>
-                          {formatLKR(nacSummary.leadingZone?.investmentBrought || 0, true)}
-                        </Text>
-                      </View>
-                      <View style={{ flex: 1, backgroundColor: 'rgba(255,255,255,0.09)', borderRadius: 12, padding: 9 }}>
-                        <Text style={{ color: '#A7CCB0', fontSize: 9.5, fontWeight: '700' }}>TOP PROFIT BRANCH</Text>
-                        <Text style={{ color: '#FFFFFF', fontSize: 12.5, fontWeight: '800', marginTop: 2 }} numberOfLines={1}>
-                          {nacSummary.mostProfitableBranch?.name || 'N/A'}
-                        </Text>
-                        <Text style={{ color: NGZ_THEME.lime, fontSize: 11.5, fontWeight: '800' }}>
-                          {formatLKR(nacSummary.mostProfitableBranch?.netProfitability || 0, true)}
-                        </Text>
-                      </View>
-                    </View>
+                  <View style={{ flex: 1, backgroundColor: 'rgba(255,255,255,0.1)', borderRadius: 14, padding: 10, borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)' }}>
+                    <Text style={{ color: '#B7D9BE', fontSize: 9.5, fontWeight: '700' }}>TOP PROFIT BRANCH</Text>
+                    <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '800', marginTop: 2 }} numberOfLines={1}>
+                      {nacSummary.mostProfitableBranch?.name || 'N/A'}
+                    </Text>
+                    <Text style={{ color: NGZ_THEME.lime, fontSize: 12, fontWeight: '800' }}>
+                      {formatLKR(nacSummary.mostProfitableBranch?.netProfitability || 0, true)}
+                    </Text>
                   </View>
                 </View>
               </View>
+            </View>
+          )}
+
+          {/* DEDICATED TAB: INTERACTIVE TERRITORY MAP WITH FLOATING GLASS OVERLAYS */}
+          {activeTab === 'map' && (
+            <View style={{ gap: layout.gridGap }}>
+              <View style={styles.rowBetween}>
+                <View>
+                  <Text style={[styles.sectionTitle, { fontSize: layout.titleFont }]}>
+                    Sri Lanka Territory Map
+                  </Text>
+                  <Text style={{ fontSize: 11, color: NGZ_THEME.muted }}>
+                    {branches.length} Branches • {zones.length} Zones • Net NAC {formatLKR(nacSummary.totals.netProfitability, true)}
+                  </Text>
+                </View>
+              </View>
+
+              <SriLankaNativeMap
+                zones={zones}
+                regions={regions}
+                branches={branches}
+                proposals={proposals}
+                expenses={expenses}
+                investors={investors}
+                compact={!layout.isTablet}
+              />
             </View>
           )}
 
@@ -2943,28 +2977,52 @@ const styles = StyleSheet.create({
   supportFooter: { marginTop: 8, paddingTop: 10, borderTopWidth: 1, borderTopColor: NGZ_THEME.borderSoft, alignItems: 'center' },
   supportTitle: { fontSize: 9.5, fontWeight: '800', color: NGZ_THEME.subtle, letterSpacing: 1 },
   supportLine: { fontSize: 11, fontWeight: '600', color: NGZ_THEME.muted, marginTop: 2 },
-  appContainer: { flex: 1, backgroundColor: NGZ_THEME.cream },
+  appContainer: { flex: 1, backgroundColor: NGZ_THEME.cream, position: 'relative' },
+  ambientBlobTop: {
+    position: 'absolute',
+    top: -90,
+    right: -70,
+    width: 280,
+    height: 280,
+    borderRadius: 140,
+    backgroundColor: 'rgba(196, 227, 68, 0.22)',
+  },
+  ambientBlobBottom: {
+    position: 'absolute',
+    bottom: -110,
+    left: -90,
+    width: 300,
+    height: 300,
+    borderRadius: 150,
+    backgroundColor: 'rgba(13, 74, 31, 0.08)',
+  },
   topHeader: {
-    backgroundColor: NGZ_THEME.forest,
+    backgroundColor: NGZ_THEME.glassStrong,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    borderBottomWidth: 1,
+    borderBottomColor: NGZ_THEME.borderSoft,
   },
   headerLogoPill: {
-    width: 36,
-    height: 36,
-    borderRadius: 11,
+    width: 38,
+    height: 38,
+    borderRadius: 13,
     backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: NGZ_THEME.borderSoft,
   },
-  greeting: { color: '#FFFFFF', fontWeight: '800' },
-  roleTag: { color: NGZ_THEME.lime, fontWeight: '700', marginTop: 1 },
+  greeting: { color: NGZ_THEME.ink, fontWeight: '800' },
+  roleTag: { color: NGZ_THEME.forestMid, fontWeight: '700', marginTop: 1 },
   iconActionBtn: {
     paddingHorizontal: 9,
     paddingVertical: 8,
-    borderRadius: 11,
-    backgroundColor: 'rgba(255,255,255,0.1)',
+    borderRadius: 12,
+    backgroundColor: NGZ_THEME.glass,
+    borderWidth: 1,
+    borderColor: NGZ_THEME.borderSoft,
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
@@ -2986,36 +3044,43 @@ const styles = StyleSheet.create({
     backgroundColor: NGZ_THEME.limeSoft,
     borderColor: NGZ_THEME.lime,
     borderWidth: 1,
-    borderRadius: 14,
-    padding: 10,
+    borderRadius: 16,
+    padding: 11,
   },
   updateBannerText: { fontSize: 11.5, fontWeight: '800', color: NGZ_THEME.forest },
   reminderCard: {
-    backgroundColor: NGZ_THEME.card,
-    borderRadius: 18,
+    backgroundColor: NGZ_THEME.glass,
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: NGZ_THEME.border,
-    padding: 12,
+    borderColor: NGZ_THEME.glassBorder,
+    padding: 13,
   },
   remChip: {
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 12,
+    borderRadius: 13,
   },
   searchBarRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: NGZ_THEME.card,
-    borderRadius: 14,
+    backgroundColor: NGZ_THEME.glassStrong,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: NGZ_THEME.border,
-    paddingHorizontal: 13,
-    paddingVertical: 8,
+    borderColor: NGZ_THEME.glassBorder,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
   },
   searchInput: { flex: 1, fontSize: 13, color: NGZ_THEME.ink, paddingVertical: 2 },
-  sectionTitle: { fontWeight: '900', color: NGZ_THEME.forest },
-  heroCard: { backgroundColor: NGZ_THEME.forest, borderRadius: 20, padding: 15 },
+  sectionTitle: { fontWeight: '900', color: NGZ_THEME.forest, letterSpacing: -0.2 },
+  heroCard: {
+    backgroundColor: NGZ_THEME.glassDarkStrong,
+    borderRadius: 24,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: NGZ_THEME.glassDarkBorder,
+    elevation: 6,
+  },
   heroLabel: { color: '#C9DFCE', fontSize: 10.5, fontWeight: '800', letterSpacing: 0.7 },
   heroValue: { color: NGZ_THEME.lime, fontWeight: '900', marginTop: 4 },
   heroSub: { color: '#E2EFE5', fontSize: 11.5, marginTop: 6 },
@@ -3024,7 +3089,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 5,
     backgroundColor: 'rgba(196,227,68,0.18)',
-    paddingHorizontal: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(196,227,68,0.28)',
+    paddingHorizontal: 9,
     paddingVertical: 3,
     borderRadius: 99,
   },
@@ -3037,25 +3104,25 @@ const styles = StyleSheet.create({
     gap: 5,
     backgroundColor: NGZ_THEME.lime,
     paddingHorizontal: 13,
-    paddingVertical: 9,
-    borderRadius: 12,
+    paddingVertical: 10,
+    borderRadius: 14,
   },
   limePillText: { color: NGZ_THEME.forest, fontSize: 12, fontWeight: '800' },
   kpiCard: {
-    backgroundColor: NGZ_THEME.card,
-    borderRadius: 16,
+    backgroundColor: NGZ_THEME.glass,
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: NGZ_THEME.border,
+    borderColor: NGZ_THEME.glassBorder,
     gap: 5,
   },
   kpiLabel: { fontSize: 11, fontWeight: '700', color: NGZ_THEME.muted },
   kpiVal: { fontWeight: '900', color: NGZ_THEME.forest },
   gridWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   gridCard: {
-    backgroundColor: NGZ_THEME.card,
-    borderRadius: 18,
+    backgroundColor: NGZ_THEME.glass,
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: NGZ_THEME.border,
+    borderColor: NGZ_THEME.glassBorder,
   },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   cardTitle: { fontWeight: '800', fontSize: 14, color: NGZ_THEME.ink },
@@ -3063,10 +3130,10 @@ const styles = StyleSheet.create({
   cardValue: { fontWeight: '900', fontSize: 14, color: NGZ_THEME.forest },
   statusPill: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 99 },
   filterChip: {
-    backgroundColor: NGZ_THEME.card,
-    borderRadius: 12,
+    backgroundColor: NGZ_THEME.glass,
+    borderRadius: 13,
     borderWidth: 1,
-    borderColor: NGZ_THEME.border,
+    borderColor: NGZ_THEME.glassBorder,
     paddingHorizontal: 12,
     paddingVertical: 7,
   },
@@ -3074,74 +3141,77 @@ const styles = StyleSheet.create({
   filterChipText: { fontSize: 11, fontWeight: '800', color: NGZ_THEME.muted },
   dockOuter: {
     position: 'absolute',
-    bottom: 10,
+    bottom: 12,
     left: 12,
     right: 12,
     alignItems: 'center',
   },
   dockBar: {
     width: '100%',
-    backgroundColor: NGZ_THEME.forest,
-    borderRadius: 22,
+    backgroundColor: NGZ_THEME.glassDarkStrong,
+    borderRadius: 26,
     flexDirection: 'row',
     justifyContent: 'space-around',
     paddingVertical: 7,
     paddingHorizontal: 6,
-    elevation: 10,
+    elevation: 14,
     borderWidth: 1,
-    borderColor: NGZ_THEME.canopy,
+    borderColor: 'rgba(255, 255, 255, 0.22)',
   },
   dockBtn: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 6,
-    borderRadius: 16,
+    borderRadius: 18,
     gap: 2,
     position: 'relative',
   },
   dockBtnActive: { backgroundColor: NGZ_THEME.lime },
-  dockLabel: { fontSize: 10, fontWeight: '700', color: '#D1E7D6' },
+  dockLabel: { fontSize: 9.5, fontWeight: '700', color: '#D1E7D6' },
   dockBadge: {
     position: 'absolute',
     top: 2,
-    right: '18%',
+    right: '16%',
     backgroundColor: '#EF4444',
     borderRadius: 99,
-    minWidth: 15,
-    height: 15,
+    minWidth: 14,
+    height: 14,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 3,
   },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(13,74,31,0.55)',
+    backgroundColor: 'rgba(8, 36, 16, 0.48)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 16,
   },
   modalCard: {
     width: '100%',
-    backgroundColor: NGZ_THEME.card,
-    borderRadius: 24,
+    backgroundColor: NGZ_THEME.glassStrong,
+    borderRadius: 26,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: NGZ_THEME.border,
+    borderColor: NGZ_THEME.glassBorder,
+    elevation: 16,
   },
   modalHead: {
-    backgroundColor: NGZ_THEME.forest,
+    backgroundColor: NGZ_THEME.glassDarkStrong,
     paddingHorizontal: 18,
-    paddingVertical: 14,
+    paddingVertical: 15,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255,255,255,0.14)',
   },
   detailBox: {
-    backgroundColor: NGZ_THEME.cream,
-    borderRadius: 14,
+    backgroundColor: NGZ_THEME.glass,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: NGZ_THEME.border,
+    borderColor: NGZ_THEME.borderSoft,
     padding: 12,
     gap: 4,
   },

@@ -1,7 +1,14 @@
-import React, { useMemo, useState } from 'react';
-import { ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Animated,
+  ScrollView,
+  Text,
+  TouchableOpacity,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import Svg, { Circle, G, Path, Rect, Text as SvgText } from 'react-native-svg';
-import { LocateFixed, MapPin, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react-native';
+import { LocateFixed, MapPin, RotateCcw, X, ZoomIn, ZoomOut } from 'lucide-react-native';
 import {
   DISTRICT_BY_CODE,
   formatLKR,
@@ -38,9 +45,9 @@ interface ViewBoxRect {
 type MapColorMode = 'zones' | 'heat' | 'profit';
 
 const DEFAULT_BOX: ViewBoxRect = {
-  x: -14,
+  x: -16,
   y: -12,
-  w: MAP_VIEWBOX.width + 28,
+  w: MAP_VIEWBOX.width + 32,
   h: MAP_VIEWBOX.height + 24,
 };
 
@@ -57,7 +64,7 @@ function focusViewBox(
     const rawH = rawW / targetAspectRatio;
     baseBox = {
       x: point.x - rawW / 2,
-      y: point.y - rawH / 2,
+      y: point.y - rawH / 2 + 12,
       w: rawW,
       h: rawH,
     };
@@ -77,7 +84,7 @@ function focusViewBox(
         if (d.bbox.maxY > maxY) maxY = d.bbox.maxY;
       }
       const rawW = Math.max(maxX - minX, 110) + 56;
-      const rawH = Math.max(maxY - minY, 130) + 56;
+      const rawH = Math.max(maxY - minY, 130) + 64;
       let w = rawW;
       let h = rawH;
       if (w / h > targetAspectRatio) {
@@ -86,7 +93,7 @@ function focusViewBox(
         w = h * targetAspectRatio;
       }
       const cx = (minX + maxX) / 2;
-      const cy = (minY + maxY) / 2;
+      const cy = (minY + maxY) / 2 + 10;
       baseBox = { x: cx - w / 2, y: cy - h / 2, w, h };
     }
   }
@@ -108,12 +115,15 @@ export function SriLankaNativeMap({
   compact = false,
   onSelectBranch,
 }: SriLankaNativeMapProps) {
+  const { height: windowHeight } = useWindowDimensions();
   const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null);
   const [selectedDistrictCode, setSelectedDistrictCode] = useState<string | null>(null);
   const [selectedBranchId, setSelectedBranchId] = useState<string | null>(null);
   const [colorMode, setColorMode] = useState<MapColorMode>('zones');
   const [zoomLevel, setZoomLevel] = useState<number>(1);
-  const [canvasWidth, setCanvasWidth] = useState<number>(compact ? 300 : 250);
+  const [canvasWidth, setCanvasWidth] = useState<number>(compact ? 320 : 540);
+
+  const glassSlideAnim = useRef(new Animated.Value(0)).current;
 
   const selectedZone = zones.find((z) => z.id === selectedZoneId) || null;
 
@@ -195,9 +205,20 @@ export function SriLankaNativeMap({
     ? branchPins.filter((p) => (p.branch.district_code || '').toUpperCase() === selectedDistrictCode.toUpperCase())
     : [];
 
-  // Keep SVG tall enough for Sri Lanka overview, or aspect-matched when focused on a region/branch
-  const mapHeight = compact ? 305 : 330;
-  const containerRatio = Math.max(0.55, canvasWidth / mapHeight);
+  useEffect(() => {
+    if (selectedPin || selectedDistrict || selectedZone) {
+      glassSlideAnim.setValue(0.86);
+      Animated.spring(glassSlideAnim, {
+        toValue: 1,
+        friction: 8,
+        tension: 75,
+        useNativeDriver: true,
+      }).start();
+    }
+  }, [selectedPin, selectedDistrict, selectedZone, glassSlideAnim]);
+
+  const mapHeight = Math.max(365, Math.min(compact ? 450 : 510, Math.round(windowHeight * 0.56)));
+  const containerRatio = Math.max(0.58, canvasWidth / mapHeight);
 
   const focusCodes = useMemo(() => {
     if (selectedDistrictCode) return [selectedDistrictCode.toUpperCase()];
@@ -226,499 +247,551 @@ export function SriLankaNativeMap({
     setZoomLevel(1);
   };
 
+  const targetPct =
+    selectedPin && Number(selectedPin.branch.monthly_target) > 0
+      ? Math.min(100, Math.round((selectedPin.vol / Number(selectedPin.branch.monthly_target)) * 100))
+      : 0;
+
   return (
-    <View
-      style={{
-        backgroundColor: NGZ_THEME.card,
-        borderRadius: 20,
-        borderWidth: 1,
-        borderColor: NGZ_THEME.border,
-        padding: compact ? 11 : 14,
-        gap: 10,
-      }}
-    >
-      {/* Header + Zoom Toolbar */}
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-        <View style={{ flex: 1 }}>
-          <Text style={{ fontSize: 13.5, fontWeight: '800', color: NGZ_THEME.forest }}>
-            Sri Lanka Territory Map
-          </Text>
-          <Text style={{ fontSize: 10.5, color: NGZ_THEME.muted }}>
-            {branches.length} Offices • {zones.length} Zones • Tap zone, branch chip, or pin
-          </Text>
-        </View>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-          <TouchableOpacity
-            onPress={() => setZoomLevel((z) => Math.min(2.6, Number((z + 0.4).toFixed(1))))}
-            style={iconToolBtnStyle}
-            accessibilityLabel="Zoom in map"
-          >
-            <ZoomIn size={14} color={NGZ_THEME.forest} />
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={() => setZoomLevel((z) => Math.max(1, Number((z - 0.4).toFixed(1))))}
-            style={iconToolBtnStyle}
-            accessibilityLabel="Zoom out map"
-          >
-            <ZoomOut size={14} color={NGZ_THEME.forest} />
-          </TouchableOpacity>
-          {isFocused && (
-            <TouchableOpacity
-              onPress={resetView}
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 4,
-                backgroundColor: NGZ_THEME.lime,
-                paddingHorizontal: 9,
-                paddingVertical: 6,
-                borderRadius: 99,
-              }}
-            >
-              <RotateCcw size={11} color={NGZ_THEME.forest} />
-              <Text style={{ fontSize: 10, fontWeight: '800', color: NGZ_THEME.forest }}>All</Text>
-            </TouchableOpacity>
-          )}
-        </View>
-      </View>
+    <View style={{ gap: 12 }}>
+      {/* Interactive Full-Height Territory Map Canvas + Floating Glass Overlays */}
+      <View
+        onLayout={(ev) => {
+          const w = ev.nativeEvent.layout.width;
+          if (w > 40 && Math.abs(w - canvasWidth) > 4) {
+            setCanvasWidth(w);
+          }
+        }}
+        style={{
+          width: '100%',
+          height: mapHeight,
+          backgroundColor: '#0A2914',
+          borderRadius: 26,
+          overflow: 'hidden',
+          borderWidth: 1,
+          borderColor: 'rgba(255,255,255,0.22)',
+          elevation: 6,
+          position: 'relative',
+        }}
+      >
+        <Svg
+          width="100%"
+          height="100%"
+          viewBox={`${activeViewBox.x} ${activeViewBox.y} ${activeViewBox.w} ${activeViewBox.h}`}
+        >
+          <Rect
+            x={activeViewBox.x - 60}
+            y={activeViewBox.y - 60}
+            width={activeViewBox.w + 120}
+            height={activeViewBox.h + 120}
+            fill="#0A2914"
+          />
+          <G>
+            {SRI_LANKA_DISTRICTS.map((d) => {
+              const codeUp = d.code.toUpperCase();
+              const stat = districtStats[codeUp];
+              const isSel = selectedDistrictCode?.toUpperCase() === codeUp;
+              const inSelectedZone =
+                !selectedZone || (selectedZone.assigned_districts || []).some((dc) => dc.toUpperCase() === codeUp);
 
-      {/* Color Mode + Quick Zone Selector Strip */}
-      <View style={{ gap: 6 }}>
-        <View style={{ flexDirection: 'row', gap: 6 }}>
-          {(
-            [
-              { id: 'zones', label: 'Zones' },
-              { id: 'heat', label: 'Capital Heat' },
-              { id: 'profit', label: 'Net Margin' },
-            ] as const
-          ).map((m) => {
-            const active = colorMode === m.id;
-            return (
-              <TouchableOpacity
-                key={m.id}
-                onPress={() => setColorMode(m.id)}
-                style={{
-                  flex: 1,
-                  paddingVertical: 6,
-                  borderRadius: 10,
-                  alignItems: 'center',
-                  backgroundColor: active ? NGZ_THEME.forest : NGZ_THEME.creamAlt,
-                }}
-              >
-                <Text style={{ fontSize: 10.5, fontWeight: '800', color: active ? NGZ_THEME.lime : NGZ_THEME.muted }}>
-                  {m.label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
+              let fill = '#183E26';
+              if (colorMode === 'zones') {
+                if (stat?.zoneColor) fill = stat.zoneColor;
+                else if (stat && stat.volume > 0) fill = '#4A8C38';
+              } else if (colorMode === 'heat') {
+                const ratio = (stat?.volume || 0) / maxDistrictVol;
+                fill = ratio <= 0 ? '#153721' : ratio < 0.3 ? '#15803D' : ratio < 0.7 ? '#4A8C38' : '#C4E344';
+              } else {
+                const net = (stat?.volume || 0) - (stat?.expenses || 0);
+                fill = net > 0 ? '#22C55E' : net < 0 ? '#E11D48' : '#153721';
+              }
 
-        {zones.length > 0 && (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
-            <TouchableOpacity
-              onPress={() => {
-                setSelectedZoneId(null);
-                setSelectedDistrictCode(null);
-                setSelectedBranchId(null);
-              }}
-              style={[
-                zonePillStyle,
-                !selectedZoneId && !selectedDistrictCode && !selectedBranchId && {
-                  backgroundColor: NGZ_THEME.forest,
-                  borderColor: NGZ_THEME.forest,
-                },
-              ]}
-            >
-              <Text
-                style={{
-                  fontSize: 10.5,
-                  fontWeight: '800',
-                  color: !selectedZoneId && !selectedDistrictCode && !selectedBranchId ? NGZ_THEME.lime : NGZ_THEME.ink,
-                }}
-              >
-                All Sri Lanka
-              </Text>
-            </TouchableOpacity>
-            {zones.map((z) => {
-              const active = selectedZoneId === z.id;
+              if (isSel) fill = '#C4E344';
+
               return (
-                <TouchableOpacity
-                  key={z.id}
+                <Path
+                  key={d.code}
+                  d={d.svgPath}
+                  fill={fill}
+                  fillOpacity={inSelectedZone ? 0.94 : 0.32}
+                  stroke={isSel ? '#FFFFFF' : '#08200F'}
+                  strokeWidth={(isSel ? 2.6 : 1.1) * pinScale}
                   onPress={() => {
-                    setSelectedZoneId(z.id);
-                    setSelectedDistrictCode(null);
+                    setSelectedDistrictCode(d.code);
                     setSelectedBranchId(null);
                   }}
-                  style={[
-                    zonePillStyle,
-                    active && { backgroundColor: NGZ_THEME.forest, borderColor: NGZ_THEME.forest },
-                  ]}
+                />
+              );
+            })}
+
+            {branchPins.map(({ branch, x, y }) => {
+              const isSel = selectedBranchId === branch.id;
+              return (
+                <G
+                  key={branch.id}
+                  onPress={() => {
+                    setSelectedBranchId(branch.id);
+                    if (branch.district_code) setSelectedDistrictCode(branch.district_code);
+                    onSelectBranch?.(branch);
+                  }}
                 >
-                  <View
-                    style={{
-                      width: 7,
-                      height: 7,
-                      borderRadius: 4,
-                      backgroundColor: z.color || NGZ_THEME.lime,
-                    }}
+                  <Circle cx={x} cy={y} r={24 * pinScale} fill="transparent" />
+                  <Circle
+                    cx={x}
+                    cy={y}
+                    r={(isSel ? 13.5 : 9) * pinScale}
+                    fill={isSel ? '#C4E344' : '#FFFFFF'}
+                    stroke="#0D4A1F"
+                    strokeWidth={2.4 * pinScale}
                   />
-                  <Text style={{ fontSize: 10.5, fontWeight: '800', color: active ? NGZ_THEME.lime : NGZ_THEME.ink }}>
-                    {z.name}
+                  <Circle cx={x} cy={y} r={(isSel ? 5 : 3.2) * pinScale} fill="#0D4A1F" />
+                  <SvgText
+                    x={x + 12 * pinScale}
+                    y={y + 4 * pinScale}
+                    fontSize={13.5 * pinScale}
+                    fontWeight="800"
+                    fill="#08200F"
+                    stroke="#08200F"
+                    strokeWidth={3 * pinScale}
+                  >
+                    {branch.code}
+                  </SvgText>
+                  <SvgText
+                    x={x + 12 * pinScale}
+                    y={y + 4 * pinScale}
+                    fontSize={13.5 * pinScale}
+                    fontWeight="800"
+                    fill={isSel ? '#C4E344' : '#FFFFFF'}
+                  >
+                    {branch.code}
+                  </SvgText>
+                </G>
+              );
+            })}
+          </G>
+        </Svg>
+
+        {/* Top Floating Glass Controls: Mode Switcher + Zoom Toolbar */}
+        <View
+          style={{
+            position: 'absolute',
+            top: 12,
+            left: 12,
+            right: 12,
+            flexDirection: 'row',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 8,
+          }}
+        >
+          <View
+            style={{
+              flexDirection: 'row',
+              backgroundColor: 'rgba(255, 255, 255, 0.13)',
+              borderWidth: 1,
+              borderColor: 'rgba(255, 255, 255, 0.22)',
+              borderRadius: 14,
+              padding: 3,
+              gap: 3,
+            }}
+          >
+            {(
+              [
+                { id: 'zones', label: 'Zones' },
+                { id: 'heat', label: 'Heat' },
+                { id: 'profit', label: 'Margin' },
+              ] as const
+            ).map((m) => {
+              const active = colorMode === m.id;
+              return (
+                <TouchableOpacity
+                  key={m.id}
+                  onPress={() => setColorMode(m.id)}
+                  style={{
+                    paddingHorizontal: 10,
+                    paddingVertical: 5,
+                    borderRadius: 11,
+                    backgroundColor: active ? NGZ_THEME.lime : 'transparent',
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 10.5,
+                      fontWeight: '800',
+                      color: active ? NGZ_THEME.forest : '#E2EFE5',
+                    }}
+                  >
+                    {m.label}
                   </Text>
                 </TouchableOpacity>
               );
             })}
-          </ScrollView>
+          </View>
+
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 4,
+              backgroundColor: 'rgba(255, 255, 255, 0.13)',
+              borderWidth: 1,
+              borderColor: 'rgba(255, 255, 255, 0.22)',
+              borderRadius: 14,
+              padding: 3,
+            }}
+          >
+            <TouchableOpacity
+              onPress={() => setZoomLevel((z) => Math.min(2.6, Number((z + 0.4).toFixed(1))))}
+              style={glassIconBtnStyle}
+              accessibilityLabel="Zoom in map"
+            >
+              <ZoomIn size={14} color="#FFFFFF" />
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => setZoomLevel((z) => Math.max(1, Number((z - 0.4).toFixed(1))))}
+              style={glassIconBtnStyle}
+              accessibilityLabel="Zoom out map"
+            >
+              <ZoomOut size={14} color="#FFFFFF" />
+            </TouchableOpacity>
+            {isFocused && (
+              <TouchableOpacity
+                onPress={resetView}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 4,
+                  backgroundColor: NGZ_THEME.lime,
+                  paddingHorizontal: 9,
+                  paddingVertical: 5,
+                  borderRadius: 10,
+                }}
+              >
+                <RotateCcw size={11} color={NGZ_THEME.forest} />
+                <Text style={{ fontSize: 10, fontWeight: '800', color: NGZ_THEME.forest }}>All</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        </View>
+
+        {/* Bottom Floating Frosted Glass Detail Overlay */}
+        {(selectedPin || selectedDistrict || selectedZone) ? (
+          <Animated.View
+            style={{
+              position: 'absolute',
+              bottom: 12,
+              left: 12,
+              right: 12,
+              backgroundColor: 'rgba(10, 44, 19, 0.84)',
+              borderRadius: 22,
+              borderWidth: 1,
+              borderColor: 'rgba(255, 255, 255, 0.26)',
+              padding: 14,
+              gap: 8,
+              elevation: 12,
+              transform: [
+                { scale: glassSlideAnim },
+                {
+                  translateY: glassSlideAnim.interpolate({
+                    inputRange: [0.86, 1],
+                    outputRange: [14, 0],
+                  }),
+                },
+              ],
+            }}
+          >
+            {selectedPin ? (
+              <>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 9.5, fontWeight: '800', color: NGZ_THEME.lime, letterSpacing: 0.7 }}>
+                      BRANCH OFFICE • {selectedPin.branch.code}
+                    </Text>
+                    <Text style={{ fontSize: 15.5, fontWeight: '900', color: '#FFFFFF', marginTop: 1 }}>
+                      {selectedPin.branch.name}
+                    </Text>
+                    <Text style={{ fontSize: 11, color: 'rgba(226, 239, 229, 0.85)' }} numberOfLines={1}>
+                      {selectedDistrict?.name || selectedPin.branch.address || 'Sri Lanka'} • Target{' '}
+                      {formatLKR(selectedPin.branch.monthly_target, true)} ({targetPct}%)
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    onPress={() => {
+                      setSelectedBranchId(null);
+                      setSelectedDistrictCode(null);
+                    }}
+                    style={glassCloseCircle}
+                  >
+                    <X size={14} color="#FFFFFF" />
+                  </TouchableOpacity>
+                </View>
+
+                <View style={{ height: 4, borderRadius: 99, backgroundColor: 'rgba(255,255,255,0.16)', overflow: 'hidden' }}>
+                  <View style={{ width: `${targetPct}%`, height: '100%', backgroundColor: NGZ_THEME.lime }} />
+                </View>
+
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <View style={glassStatCell}>
+                    <Text style={glassStatLabel}>CAPITAL</Text>
+                    <Text style={[glassStatValue, { color: NGZ_THEME.lime }]}>
+                      {formatLKR(selectedPin.vol, true)}
+                    </Text>
+                  </View>
+                  <View style={glassStatCell}>
+                    <Text style={glassStatLabel}>OPEX</Text>
+                    <Text style={glassStatValue}>{formatLKR(selectedPin.exp, true)}</Text>
+                  </View>
+                  <View style={glassStatCell}>
+                    <Text style={glassStatLabel}>CLIENTS</Text>
+                    <Text style={glassStatValue}>
+                      {selectedPin.invCount} ({selectedPin.dealsCount})
+                    </Text>
+                  </View>
+                </View>
+              </>
+            ) : selectedDistrict ? (
+              <>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 9.5, fontWeight: '800', color: NGZ_THEME.lime, letterSpacing: 0.7 }}>
+                      {selectedDistrict.province.toUpperCase()} PROVINCE
+                    </Text>
+                    <Text style={{ fontSize: 15.5, fontWeight: '900', color: '#FFFFFF', marginTop: 1 }}>
+                      {selectedDistrict.name} District
+                    </Text>
+                    <Text style={{ fontSize: 11, color: 'rgba(226, 239, 229, 0.85)' }}>
+                      {districtBranches.length} Active Office(s) • Capital:{' '}
+                      {formatLKR(districtStats[selectedDistrict.code.toUpperCase()]?.volume || 0, true)}
+                    </Text>
+                  </View>
+                  <TouchableOpacity onPress={() => setSelectedDistrictCode(null)} style={glassCloseCircle}>
+                    <X size={14} color="#FFFFFF" />
+                  </TouchableOpacity>
+                </View>
+
+                {districtBranches.length > 0 && (
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+                    {districtBranches.map((db) => (
+                      <TouchableOpacity
+                        key={db.branch.id}
+                        onPress={() => {
+                          setSelectedBranchId(db.branch.id);
+                          onSelectBranch?.(db.branch);
+                        }}
+                        style={{
+                          backgroundColor: NGZ_THEME.lime,
+                          paddingHorizontal: 11,
+                          paddingVertical: 6,
+                          borderRadius: 11,
+                        }}
+                      >
+                        <Text style={{ fontSize: 11, fontWeight: '800', color: NGZ_THEME.forest }}>
+                          Inspect {db.branch.name} →
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+                )}
+              </>
+            ) : selectedZone ? (
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 9.5, fontWeight: '800', color: NGZ_THEME.lime, letterSpacing: 0.7 }}>
+                    FOCUSED ZONE
+                  </Text>
+                  <Text style={{ fontSize: 15, fontWeight: '900', color: '#FFFFFF' }}>{selectedZone.name}</Text>
+                  <Text style={{ fontSize: 11, color: 'rgba(226, 239, 229, 0.85)' }}>
+                    {(selectedZone.assigned_districts || []).length} Districts • Target{' '}
+                    {formatLKR(selectedZone.monthly_target, true)}
+                  </Text>
+                </View>
+                <TouchableOpacity onPress={() => setSelectedZoneId(null)} style={glassCloseCircle}>
+                  <X size={14} color="#FFFFFF" />
+                </TouchableOpacity>
+              </View>
+            ) : null}
+          </Animated.View>
+        ) : (
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              bottom: 12,
+              alignSelf: 'center',
+              backgroundColor: 'rgba(255, 255, 255, 0.14)',
+              borderWidth: 1,
+              borderColor: 'rgba(255, 255, 255, 0.24)',
+              paddingHorizontal: 13,
+              paddingVertical: 6,
+              borderRadius: 99,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 6,
+            }}
+          >
+            <LocateFixed size={12} color={NGZ_THEME.lime} />
+            <Text style={{ fontSize: 10.5, fontWeight: '700', color: '#FFFFFF' }}>
+              Tap any pin, district, or branch below ({branches.length} Offices)
+            </Text>
+          </View>
         )}
       </View>
 
-      {/* Responsive Interactive Map + Inspector Container */}
-      <View
-        style={{
-          flexDirection: compact ? 'column' : 'row',
-          alignItems: 'stretch',
-          gap: 10,
-        }}
-      >
-        {/* High-Contrast Map Frame with Dynamic Zoom ViewBox */}
-        <View
-          onLayout={(ev) => {
-            const w = ev.nativeEvent.layout.width;
-            if (w > 40 && Math.abs(w - canvasWidth) > 4) {
-              setCanvasWidth(w);
-            }
-          }}
-          style={{
-            width: compact ? '100%' : 245,
-            height: mapHeight,
-            backgroundColor: '#0A2E14',
-            borderRadius: 16,
-            overflow: 'hidden',
-            borderWidth: 1,
-            borderColor: NGZ_THEME.canopy,
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          <Svg
-            width="100%"
-            height="100%"
-            viewBox={`${activeViewBox.x} ${activeViewBox.y} ${activeViewBox.w} ${activeViewBox.h}`}
+      {/* Clean Minimalist Zone Filter Pills */}
+      {zones.length > 0 && (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 7 }}>
+          <TouchableOpacity
+            onPress={resetView}
+            style={[
+              zonePillStyle,
+              !selectedZoneId &&
+                !selectedDistrictCode &&
+                !selectedBranchId && {
+                  backgroundColor: NGZ_THEME.forest,
+                  borderColor: NGZ_THEME.forest,
+                },
+            ]}
           >
-            <Rect
-              x={activeViewBox.x - 50}
-              y={activeViewBox.y - 50}
-              width={activeViewBox.w + 100}
-              height={activeViewBox.h + 100}
-              fill="#0A2E14"
-            />
-            <G>
-              {SRI_LANKA_DISTRICTS.map((d) => {
-                const codeUp = d.code.toUpperCase();
-                const stat = districtStats[codeUp];
-                const isSel = selectedDistrictCode?.toUpperCase() === codeUp;
-                const inSelectedZone =
-                  !selectedZone || (selectedZone.assigned_districts || []).some((dc) => dc.toUpperCase() === codeUp);
-
-                let fill = '#1B4332';
-                if (colorMode === 'zones') {
-                  if (stat?.zoneColor) fill = stat.zoneColor;
-                  else if (stat && stat.volume > 0) fill = '#4A8C38';
-                } else if (colorMode === 'heat') {
-                  const ratio = (stat?.volume || 0) / maxDistrictVol;
-                  fill = ratio <= 0 ? '#163B23' : ratio < 0.3 ? '#15803D' : ratio < 0.7 ? '#4A8C38' : '#C4E344';
-                } else {
-                  const net = (stat?.volume || 0) - (stat?.expenses || 0);
-                  fill = net > 0 ? '#22C55E' : net < 0 ? '#E11D48' : '#163B23';
-                }
-
-                if (isSel) fill = '#C4E344';
-
-                return (
-                  <Path
-                    key={d.code}
-                    d={d.svgPath}
-                    fill={fill}
-                    fillOpacity={inSelectedZone ? 0.94 : 0.35}
-                    stroke={isSel ? '#FFFFFF' : '#08220F'}
-                    strokeWidth={(isSel ? 2.8 : 1.1) * pinScale}
-                    onPress={() => {
-                      setSelectedDistrictCode(d.code);
-                      setSelectedBranchId(null);
-                    }}
-                  />
-                );
-              })}
-
-              {branchPins.map(({ branch, x, y }) => {
-                const isSel = selectedBranchId === branch.id;
-                return (
-                  <G
-                    key={branch.id}
-                    onPress={() => {
-                      setSelectedBranchId(branch.id);
-                      if (branch.district_code) setSelectedDistrictCode(branch.district_code);
-                      onSelectBranch?.(branch);
-                    }}
-                  >
-                    {/* Large invisible finger hit target for reliable small-phone taps */}
-                    <Circle cx={x} cy={y} r={24 * pinScale} fill="transparent" />
-                    <Circle
-                      cx={x}
-                      cy={y}
-                      r={(isSel ? 13 : 9) * pinScale}
-                      fill={isSel ? '#C4E344' : '#FFFFFF'}
-                      stroke="#0D4A1F"
-                      strokeWidth={2.5 * pinScale}
-                    />
-                    <Circle
-                      cx={x}
-                      cy={y}
-                      r={(isSel ? 5 : 3.5) * pinScale}
-                      fill="#0D4A1F"
-                    />
-                    <SvgText
-                      x={x + 12 * pinScale}
-                      y={y + 4 * pinScale}
-                      fontSize={14 * pinScale}
-                      fontWeight="800"
-                      fill="#08220F"
-                      stroke="#08220F"
-                      strokeWidth={3 * pinScale}
-                    >
-                      {branch.code}
-                    </SvgText>
-                    <SvgText
-                      x={x + 12 * pinScale}
-                      y={y + 4 * pinScale}
-                      fontSize={14 * pinScale}
-                      fontWeight="800"
-                      fill={isSel ? '#C4E344' : '#FFFFFF'}
-                    >
-                      {branch.code}
-                    </SvgText>
-                  </G>
-                );
-              })}
-            </G>
-          </Svg>
-
-          {/* Bottom-left quick location overlay */}
-          <View
-            style={{
-              position: 'absolute',
-              bottom: 8,
-              left: 8,
-              right: 8,
-              flexDirection: 'row',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              pointerEvents: 'none',
-            }}
-          >
-            <View
+            <Text
               style={{
-                backgroundColor: 'rgba(8,34,15,0.82)',
-                paddingHorizontal: 9,
-                paddingVertical: 4,
-                borderRadius: 99,
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 4,
+                fontSize: 11,
+                fontWeight: '800',
+                color: !selectedZoneId && !selectedDistrictCode && !selectedBranchId ? NGZ_THEME.lime : NGZ_THEME.ink,
               }}
             >
-              <LocateFixed size={11} color={NGZ_THEME.lime} />
-              <Text style={{ fontSize: 10, fontWeight: '700', color: '#FFFFFF' }}>
-                {selectedPin
-                  ? `${selectedPin.branch.name} (${selectedPin.branch.code})`
-                  : selectedDistrict
-                  ? `${selectedDistrict.name} District`
-                  : selectedZone
-                  ? `${selectedZone.name}`
-                  : 'All 25 Districts'}
-              </Text>
-            </View>
-          </View>
-        </View>
-
-        {/* Inspector Panel + Touch-Friendly Branch Pin Selector */}
-        <View style={{ flex: 1, gap: 8, justifyContent: 'space-between' }}>
-          {selectedPin ? (
-            <View
-              style={{
-                backgroundColor: NGZ_THEME.forest,
-                borderRadius: 15,
-                padding: 12,
-                gap: 6,
-              }}
-            >
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                <Text style={{ fontSize: 10, fontWeight: '800', color: NGZ_THEME.lime, textTransform: 'uppercase' }}>
-                  Branch Office • {selectedPin.branch.code}
-                </Text>
-                <Text style={{ fontSize: 10, fontWeight: '800', color: '#D1E7D6' }}>
-                  {selectedPin.dealsCount} Active Deal(s)
-                </Text>
-              </View>
-              <Text style={{ fontSize: 15.5, fontWeight: '800', color: '#FFFFFF' }}>{selectedPin.branch.name}</Text>
-              <Text style={{ fontSize: 11, color: '#D1E7D6' }}>
-                {selectedDistrict?.name || selectedPin.branch.address || 'Sri Lanka'} • Monthly Target{' '}
-                {formatLKR(selectedPin.branch.monthly_target, true)}
-              </Text>
-              <View style={{ flexDirection: 'row', gap: 10, marginTop: 4 }}>
-                <View style={{ flex: 1, backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: 10, padding: 8 }}>
-                  <Text style={{ fontSize: 9.5, color: '#A7CCB0', fontWeight: '700' }}>CAPITAL</Text>
-                  <Text style={{ fontSize: 13, fontWeight: '900', color: NGZ_THEME.lime }}>
-                    {formatLKR(selectedPin.vol, true)}
-                  </Text>
-                </View>
-                <View style={{ flex: 1, backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: 10, padding: 8 }}>
-                  <Text style={{ fontSize: 9.5, color: '#A7CCB0', fontWeight: '700' }}>EXPENSES</Text>
-                  <Text style={{ fontSize: 13, fontWeight: '900', color: '#FFFFFF' }}>
-                    {formatLKR(selectedPin.exp, true)}
-                  </Text>
-                </View>
-                <View style={{ flex: 1, backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: 10, padding: 8 }}>
-                  <Text style={{ fontSize: 9.5, color: '#A7CCB0', fontWeight: '700' }}>INVESTORS</Text>
-                  <Text style={{ fontSize: 13, fontWeight: '900', color: '#FFFFFF' }}>{selectedPin.invCount}</Text>
-                </View>
-              </View>
-            </View>
-          ) : selectedDistrict ? (
-            <View
-              style={{
-                backgroundColor: NGZ_THEME.forest,
-                borderRadius: 15,
-                padding: 12,
-                gap: 5,
-              }}
-            >
-              <Text style={{ fontSize: 10, fontWeight: '800', color: NGZ_THEME.lime, textTransform: 'uppercase' }}>
-                {selectedDistrict.province} Province
-              </Text>
-              <Text style={{ fontSize: 15.5, fontWeight: '800', color: '#FFFFFF' }}>
-                {selectedDistrict.name} District
-              </Text>
-              <Text style={{ fontSize: 11.5, color: '#D1E7D6' }}>
-                {districtBranches.length} Branch(es) • Capital:{' '}
-                {formatLKR(districtStats[selectedDistrict.code.toUpperCase()]?.volume || 0, true)}
-              </Text>
-              {districtBranches.length > 0 && (
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
-                  {districtBranches.map((db) => (
-                    <TouchableOpacity
-                      key={db.branch.id}
-                      onPress={() => {
-                        setSelectedBranchId(db.branch.id);
-                        onSelectBranch?.(db.branch);
-                      }}
-                      style={{ backgroundColor: NGZ_THEME.lime, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 10 }}
-                    >
-                      <Text style={{ fontSize: 10.5, fontWeight: '800', color: NGZ_THEME.forest }}>
-                        Focus {db.branch.name}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              )}
-            </View>
-          ) : (
-            <View
-              style={{
-                backgroundColor: NGZ_THEME.cream,
-                borderRadius: 14,
-                padding: 11,
-                borderWidth: 1,
-                borderColor: NGZ_THEME.border,
-                gap: 5,
-              }}
-            >
-              <Text style={{ fontSize: 11.5, fontWeight: '800', color: NGZ_THEME.forest }}>
-                National Territory Snapshot
-              </Text>
-              <Text style={{ fontSize: 11, color: NGZ_THEME.muted }}>
-                Tap any branch office chip below to focus the map and inspect capital, OPEX, and investor counts.
-              </Text>
-            </View>
-          )}
-
-          {/* Large Touch-Friendly Branch Selector Cards (Guaranteed usable on 320px-390px phones!) */}
-          <View style={{ gap: 5 }}>
-            <Text style={{ fontSize: 10.5, fontWeight: '800', color: NGZ_THEME.muted, textTransform: 'uppercase' }}>
-              Branch Locations ({branchPins.length})
+              All Sri Lanka
             </Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 7 }}>
-              {branchPins.map(({ branch, vol, dealsCount }) => {
-                const active = selectedBranchId === branch.id;
-                return (
-                  <TouchableOpacity
-                    key={branch.id}
-                    onPress={() => {
-                      setSelectedBranchId(branch.id);
-                      if (branch.district_code) setSelectedDistrictCode(branch.district_code);
-                      onSelectBranch?.(branch);
-                    }}
+          </TouchableOpacity>
+          {zones.map((z) => {
+            const active = selectedZoneId === z.id;
+            return (
+              <TouchableOpacity
+                key={z.id}
+                onPress={() => {
+                  setSelectedZoneId(z.id);
+                  setSelectedDistrictCode(null);
+                  setSelectedBranchId(null);
+                }}
+                style={[zonePillStyle, active && { backgroundColor: NGZ_THEME.forest, borderColor: NGZ_THEME.forest }]}
+              >
+                <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: z.color || NGZ_THEME.lime }} />
+                <Text style={{ fontSize: 11, fontWeight: '800', color: active ? NGZ_THEME.lime : NGZ_THEME.ink }}>
+                  {z.name}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      )}
+
+      {/* Minimalist Frosted Glass Branch Cards */}
+      <View style={{ gap: 6 }}>
+        <Text style={{ fontSize: 10.5, fontWeight: '800', color: NGZ_THEME.muted, letterSpacing: 0.6 }}>
+          BRANCH LOCATIONS ({branchPins.length})
+        </Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+          {branchPins.map(({ branch, vol, dealsCount }) => {
+            const active = selectedBranchId === branch.id;
+            return (
+              <TouchableOpacity
+                key={branch.id}
+                onPress={() => {
+                  setSelectedBranchId(branch.id);
+                  if (branch.district_code) setSelectedDistrictCode(branch.district_code);
+                  onSelectBranch?.(branch);
+                }}
+                style={{
+                  minWidth: 146,
+                  paddingHorizontal: 13,
+                  paddingVertical: 10,
+                  borderRadius: 16,
+                  borderWidth: 1,
+                  borderColor: active ? NGZ_THEME.forest : NGZ_THEME.glassBorder,
+                  backgroundColor: active ? NGZ_THEME.glassDark : NGZ_THEME.glass,
+                  gap: 3,
+                }}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                  <MapPin size={12} color={active ? NGZ_THEME.lime : NGZ_THEME.forest} />
+                  <Text
                     style={{
-                      minWidth: 136,
-                      paddingHorizontal: 11,
-                      paddingVertical: 9,
-                      borderRadius: 13,
-                      borderWidth: 1,
-                      borderColor: active ? NGZ_THEME.forest : NGZ_THEME.border,
-                      backgroundColor: active ? NGZ_THEME.forest : NGZ_THEME.cream,
-                      gap: 2,
+                      fontSize: 12.5,
+                      fontWeight: '800',
+                      color: active ? '#FFFFFF' : NGZ_THEME.ink,
                     }}
+                    numberOfLines={1}
                   >
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                      <MapPin size={12} color={active ? NGZ_THEME.lime : NGZ_THEME.forest} />
-                      <Text
-                        style={{
-                          fontSize: 12,
-                          fontWeight: '800',
-                          color: active ? '#FFFFFF' : NGZ_THEME.ink,
-                        }}
-                        numberOfLines={1}
-                      >
-                        {branch.name}
-                      </Text>
-                    </View>
-                    <Text
-                      style={{
-                        fontSize: 10.5,
-                        fontWeight: '700',
-                        color: active ? NGZ_THEME.lime : NGZ_THEME.forestMid,
-                      }}
-                    >
-                      {formatLKR(vol, true)} • {dealsCount} deal(s)
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-          </View>
-        </View>
+                    {branch.name}
+                  </Text>
+                </View>
+                <Text
+                  style={{
+                    fontSize: 11,
+                    fontWeight: '700',
+                    color: active ? NGZ_THEME.lime : NGZ_THEME.forestMid,
+                  }}
+                >
+                  {formatLKR(vol, true)} • {dealsCount} deal(s)
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
       </View>
     </View>
   );
 }
 
-const iconToolBtnStyle = {
+const glassIconBtnStyle = {
   width: 28,
   height: 28,
-  borderRadius: 9,
-  backgroundColor: NGZ_THEME.creamAlt,
+  borderRadius: 10,
+  backgroundColor: 'rgba(255,255,255,0.1)',
   alignItems: 'center' as const,
   justifyContent: 'center' as const,
+};
+
+const glassCloseCircle = {
+  width: 26,
+  height: 26,
+  borderRadius: 13,
+  backgroundColor: 'rgba(255,255,255,0.16)',
+  alignItems: 'center' as const,
+  justifyContent: 'center' as const,
+};
+
+const glassStatCell = {
+  flex: 1,
+  backgroundColor: 'rgba(255,255,255,0.1)',
+  borderWidth: 1,
+  borderColor: 'rgba(255,255,255,0.12)',
+  borderRadius: 12,
+  paddingHorizontal: 9,
+  paddingVertical: 7,
+};
+
+const glassStatLabel = {
+  fontSize: 9,
+  color: 'rgba(216, 240, 221, 0.78)',
+  fontWeight: '800' as const,
+  letterSpacing: 0.5,
+};
+
+const glassStatValue = {
+  fontSize: 12.5,
+  fontWeight: '900' as const,
+  color: '#FFFFFF',
+  marginTop: 1,
 };
 
 const zonePillStyle = {
   flexDirection: 'row' as const,
   alignItems: 'center' as const,
   gap: 5,
-  paddingHorizontal: 10,
-  paddingVertical: 6,
+  paddingHorizontal: 12,
+  paddingVertical: 7,
   borderRadius: 99,
   borderWidth: 1,
-  borderColor: NGZ_THEME.border,
-  backgroundColor: NGZ_THEME.cream,
+  borderColor: NGZ_THEME.glassBorder,
+  backgroundColor: NGZ_THEME.glass,
 };

@@ -450,10 +450,10 @@ export function NovaGreenShell() {
     (isAdminApprover ? pendingBadgeCount : 0) + duePayoutAlerts.length + pendingExpenseAlerts.length;
 
   return (
-    <div className="h-screen overflow-hidden bg-[#F8FAFC] flex text-slate-900">
-      {/* Fixed Viewport Sidebar — NGZ Forest Emerald */}
+    <div className="h-screen overflow-hidden bg-transparent flex text-slate-900">
+      {/* Fixed Viewport Sidebar — Frosted Deep Forest Glass */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 h-screen bg-[#0D4A1F] text-white flex flex-col justify-between transition-all duration-200 lg:static lg:translate-x-0 shrink-0 border-r border-emerald-950/60 ${
+        className={`fixed inset-y-0 left-0 z-40 h-screen ngz-glass-dark text-white flex flex-col justify-between transition-all duration-200 lg:static lg:translate-x-0 shrink-0 border-r border-white/15 shadow-2xl ${
           sidebarCollapsed ? 'w-60 lg:w-[72px] p-2.5' : 'w-60 p-3.5'
         } ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'}`}
       >
@@ -463,7 +463,7 @@ export function NovaGreenShell() {
           className={`flex items-center ${sidebarCollapsed ? 'lg:justify-center justify-between' : 'justify-between'} px-1.5 py-2 mb-3 shrink-0`}
         >
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-white p-1 flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-white/95 p-1 flex items-center justify-center shrink-0 shadow-sm">
               <img src="/ngz-logo.png" alt="Nova Green Zest (Pvt) Ltd." className="w-full h-full object-contain" />
             </div>
             <div className={sidebarCollapsed ? 'lg:hidden' : ''}>
@@ -508,9 +508,9 @@ export function NovaGreenShell() {
                     }}
                     className={`group relative w-full flex items-center ${
                       sidebarCollapsed ? 'lg:justify-center justify-between lg:px-0 px-3' : 'justify-between px-3'
-                    } py-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                    } py-2 rounded-xl text-xs font-semibold transition-all duration-150 cursor-pointer ${
                       active
-                        ? 'bg-[#C4E344] text-[#0D4A1F] font-bold shadow-xs'
+                        ? 'bg-[#C4E344] text-[#0D4A1F] font-bold shadow-sm'
                         : 'text-emerald-100/85 hover:bg-white/10 hover:text-white'
                     }`}
                   >
@@ -530,7 +530,7 @@ export function NovaGreenShell() {
                       </span>
                     )}
                     {sidebarCollapsed && (
-                      <span className="hidden lg:group-hover:block fixed left-[78px] px-2.5 py-1 rounded-lg bg-[#0D4A1F] text-white text-[11px] font-semibold whitespace-nowrap shadow-xl border border-emerald-500/20 z-50 pointer-events-none">
+                      <span className="hidden lg:group-hover:block fixed left-[78px] px-2.5 py-1 rounded-lg bg-[#0D4A1F]/95 backdrop-blur-md text-white text-[11px] font-semibold whitespace-nowrap shadow-xl border border-emerald-500/20 z-50 pointer-events-none">
                         {item.label}
                       </span>
                     )}
@@ -556,10 +556,10 @@ export function NovaGreenShell() {
 
       {/* Main Content Canvas (Scrolls independently from fixed sidebar) */}
       <div className="flex-1 flex flex-col min-w-0 h-screen overflow-hidden">
-        {/* Clean Header Bar (Acts as Frameless Window Drag Handle on Desktop) */}
+        {/* Clean Minimalist Glass Header Bar */}
         <header
           style={isDesktopShell ? ({ WebkitAppRegion: 'drag' } as React.CSSProperties) : undefined}
-          className="shrink-0 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-4 lg:px-7 py-2.5 flex items-center justify-between gap-3 select-none"
+          className="shrink-0 bg-white/72 backdrop-blur-xl border-b border-white/70 shadow-2xs px-4 lg:px-7 py-2.5 flex items-center justify-between gap-3 select-none"
         >
           <div
             style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
@@ -567,14 +567,14 @@ export function NovaGreenShell() {
           >
             <button
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-2 rounded-xl bg-slate-100 text-slate-700"
+              className="lg:hidden p-2 rounded-xl bg-white/80 border border-slate-200/70 text-slate-700"
             >
               <Menu className="w-4 h-4" />
             </button>
             <button
               onClick={toggleSidebarCollapsed}
               title={sidebarCollapsed ? 'Expand Sidebar' : 'Icon-Only Sidebar'}
-              className="hidden lg:inline-flex p-2 rounded-xl bg-slate-100 hover:bg-emerald-50 text-slate-700 hover:text-emerald-800 cursor-pointer transition"
+              className="hidden lg:inline-flex p-2 rounded-xl bg-white/75 border border-slate-200/60 hover:bg-emerald-50 text-slate-700 hover:text-emerald-800 cursor-pointer transition"
             >
               {sidebarCollapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
             </button>
@@ -602,7 +602,7 @@ export function NovaGreenShell() {
                   setLookupDropdownOpen(true);
                 }}
                 placeholder="Search Agreement No, NIC, Phone, Name..."
-                className="w-full rounded-xl bg-slate-100/80 border border-slate-200 pl-8 pr-7 py-1.5 text-xs focus:outline-none focus:bg-white focus:border-emerald-600"
+                className="w-full rounded-xl bg-white/75 backdrop-blur-md border border-slate-200/75 pl-8 pr-7 py-1.5 text-xs focus:outline-none focus:bg-white focus:border-emerald-600 transition"
               />
               {searchQuery && (
                 <button
@@ -618,7 +618,7 @@ export function NovaGreenShell() {
               )}
 
               {lookupDropdownOpen && searchQuery.trim().length > 0 && (
-                <div className="absolute right-0 left-0 sm:left-auto sm:w-[430px] mt-2 rounded-2xl bg-white shadow-2xl border border-slate-200 z-50 overflow-hidden">
+                <div className="absolute right-0 left-0 sm:left-auto sm:w-[430px] mt-2 rounded-2xl bg-white/92 backdrop-blur-2xl shadow-2xl border border-white/80 z-50 overflow-hidden">
                   <div className="px-4 py-2.5 bg-[#0D4A1F] text-white flex items-center justify-between text-xs">
                     <span className="font-bold text-[#C4E344]">
                       Quick Lookup ({globalLookup.investors.length} Client • {globalLookup.proposals.length} Plan)

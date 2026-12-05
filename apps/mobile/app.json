@@ -2,7 +2,7 @@
   "expo": {
     "name": "Nova Green Zest",
     "slug": "novagreen-zest",
-    "icon": "./assets/ngz-logo.png",
+    "icon": "./assets/app-icon.png",
     "version": "1.0.0",
     "runtimeVersion": {
       "policy": "appVersion"
@@ -15,14 +15,14 @@
     "orientation": "default",
     "userInterfaceStyle": "light",
     "splash": {
-      "backgroundColor": "#13161F"
+      "backgroundColor": "#061B12"
     },
     "android": {
       "package": "com.novagreenzest.investment",
       "versionCode": 1,
       "adaptiveIcon": {
-        "foregroundImage": "./assets/ngz-logo.png",
-        "backgroundColor": "#13161F"
+        "foregroundImage": "./assets/app-icon.png",
+        "backgroundColor": "#061B12"
       },
       "permissions": [
         "android.permission.CAMERA",
