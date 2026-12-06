@@ -7,11 +7,13 @@ import {
   findDuplicateInvestor,
   formatLKR,
   matchesInvestorQuery,
+  type Branch,
   type DocType,
   type InvestmentPlan,
   type Investor,
   type PayoutFrequency,
   type Proposal,
+  type Region,
   type UserProfile,
 } from '@novagreen/shared';
 import { API_BASE_URL, supabaseMobile } from '../supabase';
@@ -26,6 +28,8 @@ interface ProposalWizardModalProps {
   plans: InvestmentPlan[];
   proposals?: Proposal[];
   agreementMap?: Record<string, string>;
+  branches?: Branch[];
+  regions?: Region[];
   initialInvestorId?: string | null;
   sessionToken: string | null;
   maxWidth: number;
@@ -40,6 +44,8 @@ export function ProposalWizardModal({
   plans,
   proposals = [],
   agreementMap = {},
+  branches = [],
+  regions = [],
   initialInvestorId = null,
   sessionToken,
   maxWidth,
@@ -206,6 +212,11 @@ export function ProposalWizardModal({
       }
 
       const pl = plans.find((p) => p.id === selectedPlanId);
+      const submitterBranch = branches.find((b) => b.id === currentUser.branch_id);
+      const resolvedRegionId = currentUser.region_id || submitterBranch?.region_id || null;
+      const submitterRegion = regions.find((r) => r.id === resolvedRegionId);
+      const resolvedZoneId = currentUser.zone_id || submitterRegion?.zone_id || null;
+
       const { data: propRow, error: propErr } = await supabaseMobile
         .from('proposals')
         .insert({
@@ -215,8 +226,8 @@ export function ProposalWizardModal({
           submitted_by: currentUser.id,
           bdo_id: currentUser.id,
           branch_id: currentUser.branch_id || null,
-          region_id: currentUser.region_id || null,
-          zone_id: currentUser.zone_id || null,
+          region_id: resolvedRegionId,
+          zone_id: resolvedZoneId,
           principal_amount: Number(principal),
           annual_interest_rate: Number(rate),
           tenure_months: Number(tenure),

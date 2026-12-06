@@ -16,6 +16,7 @@ import {
   ChevronUp,
   Users,
   ListFilter,
+  Trash2,
 } from 'lucide-react';
 import {
   canPerform,
@@ -31,6 +32,7 @@ import { getSupabaseBrowser } from '@/lib/supabase';
 import { loadAgreementNumberState } from '@/lib/agreementNumbering';
 import { exportBenefitPayoutReceiptPdf, exportBrandedPdf, exportMultiSheetExcel } from '@/lib/exports';
 import { optimizeUploadFileToWebp } from '@/lib/imageWebp';
+import { executeAdminDelete } from '@/lib/adminDelete';
 import { ReceiptPreviewModal, type ReceiptPreviewTarget } from '@/components/ReceiptPreviewModal';
 
 const PAGE_SIZE = 25;
@@ -372,6 +374,25 @@ export function PayoutsCommissionsView({ searchQuery }: { searchQuery: string })
       })
       .eq('id', planId);
     await refreshAll();
+  };
+
+  const canDeletePlans =
+    currentUser?.role === 'super_admin' || canPerform(permissions, 'admin', 'manage_plans');
+
+  const handleDeletePlan = async (planId: string, planName: string) => {
+    const res = await executeAdminDelete(apiFetch, {
+      entityType: 'plan',
+      id: planId,
+      label: `Investment Plan "${planName}"`,
+      warning: 'Existing proposals under this plan will remain intact as Custom Mutually Agreed terms.',
+    });
+    if (res.error) {
+      window.alert(res.error);
+      return;
+    }
+    if (res.deleted) {
+      await refreshAll();
+    }
   };
 
   const handleExport = (mode: 'excel' | 'pdf') => {
@@ -1176,7 +1197,13 @@ export function PayoutsCommissionsView({ searchQuery }: { searchQuery: string })
       {tab === 'rates' && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {plans.map((pl) => (
-            <PlanRateCard key={pl.id} plan={pl} onSave={(r) => handleUpdatePlanRates(pl.id, r)} />
+            <PlanRateCard
+              key={pl.id}
+              plan={pl}
+              canDelete={canDeletePlans}
+              onSave={(r) => handleUpdatePlanRates(pl.id, r)}
+              onDelete={() => handleDeletePlan(pl.id, pl.name)}
+            />
           ))}
         </div>
       )}
@@ -1187,10 +1214,14 @@ export function PayoutsCommissionsView({ searchQuery }: { searchQuery: string })
 
 function PlanRateCard({
   plan,
+  canDelete,
   onSave,
+  onDelete,
 }: {
   plan: { id: string; name: string; code: string; bdo_commission_pct: number; bm_commission_pct: number; rm_commission_pct: number; zm_commission_pct: number };
+  canDelete: boolean;
   onSave: (rates: { bdo: number; bm: number; rm: number; zm: number }) => Promise<void>;
+  onDelete: () => Promise<void>;
 }) {
   const [bdo, setBdo] = useState(plan.bdo_commission_pct);
   const [bm, setBm] = useState(plan.bm_commission_pct);
@@ -1200,9 +1231,21 @@ function PlanRateCard({
 
   return (
     <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
-      <div>
-        <span className="text-[11px] font-semibold text-slate-400">{plan.code}</span>
-        <h3 className="font-bold text-slate-900">{plan.name}</h3>
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <span className="text-[11px] font-semibold text-slate-400">{plan.code}</span>
+          <h3 className="font-bold text-slate-900">{plan.name}</h3>
+        </div>
+        {canDelete && (
+          <button
+            type="button"
+            title={`Delete ${plan.name}`}
+            onClick={() => void onDelete()}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold cursor-pointer"
+          >
+            <Trash2 className="w-3.5 h-3.5" /> Delete
+          </button>
+        )}
       </div>
       <div className="grid grid-cols-2 gap-3 text-xs">
         <label>

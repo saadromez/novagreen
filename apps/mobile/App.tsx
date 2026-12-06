@@ -39,6 +39,7 @@ import {
   RefreshCw,
   Search,
   Sprout,
+  Trash2,
   TrendingUp,
   Upload,
   UserPlus,
@@ -55,9 +56,12 @@ import {
   matchesProposalQuery,
   resolveEffectivePermissions,
   resolveProposalAgreementNo,
+  resolveProposalCommissionTiers,
   ROLE_LABELS,
   type Branch,
   type Commission,
+  type CommissionTierAllocation,
+  type CommissionTierKey,
   type Expense,
   type InvestmentPlan,
   type Investor,
@@ -139,6 +143,28 @@ export default function App() {
   const [approvalSignedPhoto, setApprovalSignedPhoto] = useState<{ uri: string; name: string } | null>(null);
   const [attachingProposalDoc, setAttachingProposalDoc] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
+  const [mobileCommAllocations, setMobileCommAllocations] = useState<CommissionTierAllocation[]>([]);
+  const [expandedCommTierPicker, setExpandedCommTierPicker] = useState<CommissionTierKey | null>(null);
+
+  const mobileCommResolution = useMemo(() => {
+    if (!selectedProposal) return null;
+    return resolveProposalCommissionTiers({
+      proposal: selectedProposal,
+      users: staffUsers,
+      branches,
+      regions,
+      zones,
+    });
+  }, [selectedProposal, staffUsers, branches, regions, zones]);
+
+  useEffect(() => {
+    setExpandedCommTierPicker(null);
+    if (!mobileCommResolution) {
+      setMobileCommAllocations([]);
+      return;
+    }
+    setMobileCommAllocations(mobileCommResolution.tiers);
+  }, [selectedProposal?.id, mobileCommResolution]);
 
   const [previewDocModal, setPreviewDocModal] = useState<{
     title: string;
@@ -657,10 +683,26 @@ export default function App() {
       if (action === 'approve' && approvalSignedPhoto) {
         await uploadSignedAgreementForProposal(prop, approvalSignedPhoto);
       }
+      const isAdminApprove =
+        action === 'approve' && canPerform(permissions, 'proposals', 'approve_admin');
       const res = await fetch(`${API_BASE_URL}/api/proposals/action`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sessionToken}` },
-        body: JSON.stringify({ proposalId: prop.id, action, remarks: reviewRemarks.trim() }),
+        body: JSON.stringify({
+          proposalId: prop.id,
+          action,
+          remarks: reviewRemarks.trim(),
+          ...(isAdminApprove && mobileCommAllocations.length > 0
+            ? {
+                commissionAllocations: mobileCommAllocations.map((c) => ({
+                  tier: c.tier,
+                  include: c.include,
+                  staffId: c.staffId,
+                  ratePct: Number(c.ratePct || 0),
+                })),
+              }
+            : {}),
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -671,6 +713,7 @@ export default function App() {
       setSelectedProposal(null);
       setReviewRemarks('');
       setApprovalSignedPhoto(null);
+      setExpandedCommTierPicker(null);
       Alert.alert('Updated', `Proposal ${prop.proposal_no} -> ${data.status || action}.`);
     } catch (err) {
       Alert.alert('Error', err instanceof Error ? err.message : 'Unable to reach workflow endpoint.');
@@ -691,6 +734,59 @@ export default function App() {
     }
     await loadLiveCloud(currentUser.id);
     Alert.alert('Expense Approved', 'Voucher approved and posted to accounting.');
+  };
+
+  const isAdminDelete =
+    currentUser?.role === 'super_admin' ||
+    canPerform(permissions, 'proposals', 'approve_admin') ||
+    canPerform(permissions, 'admin', 'manage_users');
+
+  const handleAdminDelete = (
+    entityType: 'employee' | 'investor' | 'proposal' | 'plan' | 'project',
+    id: string,
+    title: string,
+    warningText: string
+  ) => {
+    if (!sessionToken || !currentUser || !isAdminDelete) return;
+    Alert.alert(
+      `Delete ${title}?`,
+      `${warningText}\n\nThis action cannot be undone.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete Permanently',
+          style: 'destructive',
+          onPress: () => {
+            void (async () => {
+              setActionBusy(true);
+              try {
+                const res = await fetch(`${API_BASE_URL}/api/admin/delete`, {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${sessionToken}`,
+                  },
+                  body: JSON.stringify({ entityType, id }),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                  Alert.alert('Delete Failed', data.error || 'Unable to delete record.');
+                  return;
+                }
+                if (entityType === 'proposal' && selectedProposal?.id === id) setSelectedProposal(null);
+                if (entityType === 'investor' && selectedInvestor360?.id === id) setSelectedInvestor360(null);
+                await loadLiveCloud(currentUser.id);
+                Alert.alert('Deleted', `${data.deletedLabel || title} has been permanently removed.`);
+              } catch (err) {
+                Alert.alert('Error', err instanceof Error ? err.message : 'Unable to reach delete endpoint.');
+              } finally {
+                setActionBusy(false);
+              }
+            })();
+          },
+        },
+      ]
+    );
   };
 
   const handlePayCommission = async (comId: string) => {
@@ -1838,7 +1934,7 @@ export default function App() {
                   {[
                     { id: 'projects' as const, title: 'Projects & Plantations', sub: `${projects.length} Ventures • Allocate & Harvest`, Icon: Sprout },
                     { id: 'expenses' as const, title: 'Expenses & Vouchers', sub: `${expenses.length} Vouchers • Record & Approve`, Icon: Receipt },
-                    { id: 'territories' as const, title: 'Branches & Team', sub: `${zones.length} Zones • ${branches.length} Branches • ${staffUsers.length} Staff`, Icon: MapPin },
+                    { id: 'territories' as const, title: 'Branches, Team & Plans', sub: `${branches.length} Branches • ${staffUsers.length} Staff • ${plans.length} Plans`, Icon: MapPin },
                   ].map((item) => {
                     const MIcon = item.Icon;
                     return (
@@ -1915,6 +2011,31 @@ export default function App() {
                               <Text style={{ fontSize: 11, fontWeight: '800', color: NGZ_THEME.ink }}>+ Cost</Text>
                             </TouchableOpacity>
                           )}
+                          {isAdminDelete && (
+                            <TouchableOpacity
+                              disabled={actionBusy}
+                              onPress={() =>
+                                handleAdminDelete(
+                                  'project',
+                                  prj.id,
+                                  `Project ${prj.name}`,
+                                  'Allocations and harvest revenues logged to this project will be removed.'
+                                )
+                              }
+                              style={{
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                gap: 4,
+                                backgroundColor: NGZ_THEME.roseBg,
+                                paddingHorizontal: 10,
+                                paddingVertical: 6,
+                                borderRadius: 10,
+                              }}
+                            >
+                              <Trash2 size={12} color={NGZ_THEME.roseInk} />
+                              <Text style={{ fontSize: 11, fontWeight: '800', color: NGZ_THEME.roseInk }}>Delete</Text>
+                            </TouchableOpacity>
+                          )}
                         </View>
                       </View>
                     );
@@ -1970,16 +2091,108 @@ export default function App() {
               )}
 
               {adminSub === 'territories' && (
-                <View style={styles.gridWrap}>
-                  {branches.map((b) => (
-                    <View key={b.id} style={[styles.gridCard, cardWidthStyle, { padding: layout.cardPad }]}>
-                      <View style={styles.rowBetween}>
-                        <Text style={styles.cardTitle}>{b.name}</Text>
-                        <Text style={{ fontSize: 11, fontWeight: '800', color: NGZ_THEME.forest }}>{b.code}</Text>
+                <View style={{ gap: 14 }}>
+                  <Text style={[styles.sectionTitle, { fontSize: layout.titleFont }]}>Branches ({branches.length})</Text>
+                  <View style={styles.gridWrap}>
+                    {branches.map((b) => (
+                      <View key={b.id} style={[styles.gridCard, cardWidthStyle, { padding: layout.cardPad }]}>
+                        <View style={styles.rowBetween}>
+                          <Text style={styles.cardTitle}>{b.name}</Text>
+                          <Text style={{ fontSize: 11, fontWeight: '800', color: NGZ_THEME.forest }}>{b.code}</Text>
+                        </View>
+                        <Text style={styles.cardSub}>{b.address || b.district_code || 'Sri Lanka'} • Target {formatLKR(b.monthly_target, true)}</Text>
                       </View>
-                      <Text style={styles.cardSub}>{b.address || b.district_code || 'Sri Lanka'} • Target {formatLKR(b.monthly_target, true)}</Text>
-                    </View>
-                  ))}
+                    ))}
+                  </View>
+
+                  <Text style={[styles.sectionTitle, { fontSize: layout.titleFont, marginTop: 4 }]}>Employees / Team ({staffUsers.length})</Text>
+                  <View style={styles.gridWrap}>
+                    {staffUsers.map((u) => {
+                      const ub = branches.find((b) => b.id === u.branch_id);
+                      const ur = regions.find((r) => r.id === u.region_id);
+                      const uz = zones.find((z) => z.id === u.zone_id);
+                      return (
+                        <View key={u.id} style={[styles.gridCard, cardWidthStyle, { padding: layout.cardPad, gap: 6 }]}>
+                          <View style={styles.rowBetween}>
+                            <View style={{ flex: 1, paddingRight: 8 }}>
+                              <Text style={styles.cardTitle}>{u.full_name}</Text>
+                              <Text style={styles.cardSub}>{ROLE_LABELS[u.role]} • {u.employee_code || u.email}</Text>
+                              <Text style={styles.cardSub}>{ub?.name || ur?.name || uz?.name || 'Head Office'}</Text>
+                            </View>
+                            {isAdminDelete && u.id !== currentUser?.id && (
+                              <TouchableOpacity
+                                disabled={actionBusy}
+                                onPress={() =>
+                                  handleAdminDelete(
+                                    'employee',
+                                    u.id,
+                                    `Employee ${u.full_name}`,
+                                    'Their login account and commission ledger entries will be removed. Proposals created by them are preserved under Head Office.'
+                                  )
+                                }
+                                style={{
+                                  flexDirection: 'row',
+                                  alignItems: 'center',
+                                  gap: 4,
+                                  backgroundColor: NGZ_THEME.roseBg,
+                                  paddingHorizontal: 10,
+                                  paddingVertical: 6,
+                                  borderRadius: 10,
+                                }}
+                              >
+                                <Trash2 size={12} color={NGZ_THEME.roseInk} />
+                                <Text style={{ fontSize: 11, fontWeight: '800', color: NGZ_THEME.roseInk }}>Delete</Text>
+                              </TouchableOpacity>
+                            )}
+                          </View>
+                        </View>
+                      );
+                    })}
+                  </View>
+
+                  <Text style={[styles.sectionTitle, { fontSize: layout.titleFont, marginTop: 4 }]}>Investment Plans ({plans.length})</Text>
+                  <View style={styles.gridWrap}>
+                    {plans.map((pl) => (
+                      <View key={pl.id} style={[styles.gridCard, cardWidthStyle, { padding: layout.cardPad, gap: 6 }]}>
+                        <View style={styles.rowBetween}>
+                          <View style={{ flex: 1, paddingRight: 8 }}>
+                            <Text style={styles.cardTitle}>{pl.name}</Text>
+                            <Text style={styles.cardSub}>
+                              {pl.code} • {pl.annual_interest_rate}% p.a. • {pl.default_tenure_months}M
+                            </Text>
+                            <Text style={styles.cardSub}>
+                              Commissions: BDO {pl.bdo_commission_pct}% • BM {pl.bm_commission_pct}% • RM {pl.rm_commission_pct}% • ZM {pl.zm_commission_pct}%
+                            </Text>
+                          </View>
+                          {isAdminDelete && (
+                            <TouchableOpacity
+                              disabled={actionBusy}
+                              onPress={() =>
+                                handleAdminDelete(
+                                  'plan',
+                                  pl.id,
+                                  `Plan ${pl.name}`,
+                                  'Existing deals using this plan will remain intact as Custom Mutually Agreed terms.'
+                                )
+                              }
+                              style={{
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                gap: 4,
+                                backgroundColor: NGZ_THEME.roseBg,
+                                paddingHorizontal: 10,
+                                paddingVertical: 6,
+                                borderRadius: 10,
+                              }}
+                            >
+                              <Trash2 size={12} color={NGZ_THEME.roseInk} />
+                              <Text style={{ fontSize: 11, fontWeight: '800', color: NGZ_THEME.roseInk }}>Delete</Text>
+                            </TouchableOpacity>
+                          )}
+                        </View>
+                      </View>
+                    ))}
+                  </View>
                 </View>
               )}
             </View>
@@ -2262,6 +2475,325 @@ export default function App() {
                           </View>
                         </View>
 
+                        {/* Submitted By & Commission Eligibility (Admin customizable on approval) */}
+                        {mobileCommResolution && (() => {
+                          const isAdminApprovingNow =
+                            canAct &&
+                            selectedProposal.status !== 'approved' &&
+                            canPerform(permissions, 'proposals', 'approve_admin');
+                          const principal = Number(selectedProposal.principal_amount || 0);
+                          const awardedRows = commissions.filter((c) => c.proposal_id === selectedProposal.id);
+                          const totalSelectedPct = mobileCommAllocations
+                            .filter((c) => c.include && c.staffId && Number(c.ratePct) > 0)
+                            .reduce((s, c) => s + Number(c.ratePct || 0), 0);
+                          const totalSelectedAmt = mobileCommAllocations
+                            .filter((c) => c.include && c.staffId && Number(c.ratePct) > 0)
+                            .reduce((s, c) => s + Math.round(((principal * Number(c.ratePct || 0)) / 100) * 100) / 100, 0);
+                          const activeStaff = staffUsers.filter((u) => u.is_active !== false);
+                          const expectedRoleForTier = (tier: CommissionTierKey) =>
+                            tier === 'bdo'
+                              ? 'bdo'
+                              : tier === 'bm'
+                              ? 'branch_manager'
+                              : tier === 'rm'
+                              ? 'regional_manager'
+                              : 'zonal_manager';
+
+                          return (
+                            <View style={styles.detailBox}>
+                              <View style={styles.rowBetween}>
+                                <Text style={styles.detailHeading}>Submitted By &amp; Commissions</Text>
+                                {isAdminApprovingNow && (
+                                  <TouchableOpacity
+                                    onPress={() => {
+                                      setExpandedCommTierPicker(null);
+                                      setMobileCommAllocations(mobileCommResolution.tiers);
+                                    }}
+                                    style={{
+                                      backgroundColor: NGZ_THEME.creamAlt,
+                                      paddingHorizontal: 8,
+                                      paddingVertical: 4,
+                                      borderRadius: 8,
+                                      borderWidth: 1,
+                                      borderColor: NGZ_THEME.border,
+                                    }}
+                                  >
+                                    <Text style={{ fontSize: 10.5, fontWeight: '800', color: NGZ_THEME.forest }}>Reset</Text>
+                                  </TouchableOpacity>
+                                )}
+                              </View>
+
+                              <Text style={{ fontSize: 12.5, fontWeight: '700', color: NGZ_THEME.ink }}>
+                                Originated by:{' '}
+                                {mobileCommResolution.submitter
+                                  ? `${mobileCommResolution.submitter.full_name} (${ROLE_LABELS[mobileCommResolution.submitter.role]})`
+                                  : 'Unknown Submitter'}
+                              </Text>
+                              <Text style={styles.cardSub}>
+                                Branch: {mobileCommResolution.branch?.name || 'Unassigned'} • Region: {mobileCommResolution.region?.name || 'Unassigned'} • Zone: {mobileCommResolution.zone?.name || 'Unassigned'}
+                              </Text>
+
+                              {selectedProposal.status === 'approved' ? (
+                                awardedRows.length === 0 ? (
+                                  <Text style={[styles.cardSub, { marginTop: 4, fontStyle: 'italic' }]}>
+                                    Approved with 0% commissions awarded (excluded by Admin).
+                                  </Text>
+                                ) : (
+                                  <View style={{ gap: 6, marginTop: 6 }}>
+                                    {awardedRows.map((c) => {
+                                      const rec = staffUsers.find((u) => u.id === c.staff_id);
+                                      return (
+                                        <View
+                                          key={c.id}
+                                          style={{
+                                            flexDirection: 'row',
+                                            justifyContent: 'space-between',
+                                            alignItems: 'center',
+                                            backgroundColor: '#FFFFFF',
+                                            borderRadius: 10,
+                                            borderWidth: 1,
+                                            borderColor: NGZ_THEME.border,
+                                            paddingHorizontal: 10,
+                                            paddingVertical: 7,
+                                          }}
+                                        >
+                                          <View style={{ flex: 1 }}>
+                                            <Text style={{ fontSize: 12, fontWeight: '800', color: NGZ_THEME.ink }}>
+                                              {rec?.full_name || 'Staff Member'}
+                                            </Text>
+                                            <Text style={{ fontSize: 10.5, color: NGZ_THEME.muted }}>
+                                              {ROLE_LABELS[c.staff_role as keyof typeof ROLE_LABELS] || c.staff_role} • {c.rate_pct}%
+                                            </Text>
+                                          </View>
+                                          <Text style={{ fontSize: 12, fontWeight: '900', color: NGZ_THEME.forest }}>
+                                            {formatLKR(c.commission_amount)}
+                                          </Text>
+                                        </View>
+                                      );
+                                    })}
+                                  </View>
+                                )
+                              ) : isAdminApprovingNow ? (
+                                <View style={{ gap: 8, marginTop: 6 }}>
+                                  <Text style={{ fontSize: 11, color: NGZ_THEME.muted }}>
+                                    Defaults match the submitter role (e.g. BM proposals skip BDO). Tap Include/Skip, change staff, or edit % before approving.
+                                  </Text>
+                                  {mobileCommAllocations.map((row, idx) => {
+                                    const rowAmt =
+                                      row.include && row.staffId && Number(row.ratePct) > 0
+                                        ? Math.round(((principal * Number(row.ratePct)) / 100) * 100) / 100
+                                        : 0;
+                                    const preferredRole = expectedRoleForTier(row.tier);
+                                    const sortedCandidates = [
+                                      ...activeStaff.filter((u) => u.role === preferredRole),
+                                      ...activeStaff.filter((u) => u.role !== preferredRole),
+                                    ];
+                                    const pickerOpen = expandedCommTierPicker === row.tier;
+
+                                    return (
+                                      <View
+                                        key={row.tier}
+                                        style={{
+                                          backgroundColor: row.include ? '#FFFFFF' : NGZ_THEME.creamAlt,
+                                          borderWidth: 1,
+                                          borderColor: row.include ? NGZ_THEME.forest : NGZ_THEME.border,
+                                          borderRadius: 12,
+                                          padding: 10,
+                                          gap: 6,
+                                          opacity: row.include ? 1 : 0.82,
+                                        }}
+                                      >
+                                        <View style={styles.rowBetween}>
+                                          <View style={{ flex: 1, paddingRight: 8 }}>
+                                            <Text style={{ fontSize: 12, fontWeight: '800', color: NGZ_THEME.ink }}>
+                                              {row.tierLabel}
+                                            </Text>
+                                            <Text style={{ fontSize: 10.5, color: NGZ_THEME.muted }}>{row.note}</Text>
+                                          </View>
+                                          <TouchableOpacity
+                                            onPress={() =>
+                                              setMobileCommAllocations((prev) =>
+                                                prev.map((item, i) =>
+                                                  i === idx ? { ...item, include: !item.include } : item
+                                                )
+                                              )
+                                            }
+                                            style={{
+                                              backgroundColor: row.include ? NGZ_THEME.forest : NGZ_THEME.roseBg,
+                                              paddingHorizontal: 10,
+                                              paddingVertical: 5,
+                                              borderRadius: 99,
+                                            }}
+                                          >
+                                            <Text
+                                              style={{
+                                                fontSize: 10.5,
+                                                fontWeight: '800',
+                                                color: row.include ? NGZ_THEME.lime : NGZ_THEME.roseInk,
+                                              }}
+                                            >
+                                              {row.include ? 'INCLUDED ✓' : 'EXCLUDED ✕'}
+                                            </Text>
+                                          </TouchableOpacity>
+                                        </View>
+
+                                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                                          <TouchableOpacity
+                                            onPress={() =>
+                                              setExpandedCommTierPicker((prev) => (prev === row.tier ? null : row.tier))
+                                            }
+                                            style={{
+                                              flex: 1,
+                                              backgroundColor: NGZ_THEME.cream,
+                                              borderWidth: 1,
+                                              borderColor: NGZ_THEME.border,
+                                              borderRadius: 9,
+                                              paddingHorizontal: 9,
+                                              paddingVertical: 7,
+                                            }}
+                                          >
+                                            <Text numberOfLines={1} style={{ fontSize: 11.5, fontWeight: '700', color: NGZ_THEME.ink }}>
+                                              {row.staffName} {pickerOpen ? '▲' : '▼'}
+                                            </Text>
+                                          </TouchableOpacity>
+                                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                                            <TextInput
+                                              keyboardType="decimal-pad"
+                                              editable={row.include}
+                                              value={String(row.ratePct)}
+                                              onChangeText={(txt) => {
+                                                const parsed = Math.max(0, Number(txt.replace(/[^0-9.]/g, '') || 0));
+                                                setMobileCommAllocations((prev) =>
+                                                  prev.map((item, i) =>
+                                                    i === idx ? { ...item, ratePct: parsed } : item
+                                                  )
+                                                );
+                                              }}
+                                              style={{
+                                                width: 54,
+                                                backgroundColor: '#FFFFFF',
+                                                borderWidth: 1,
+                                                borderColor: NGZ_THEME.border,
+                                                borderRadius: 9,
+                                                paddingHorizontal: 8,
+                                                paddingVertical: 5,
+                                                fontSize: 12,
+                                                fontWeight: '800',
+                                                textAlign: 'right',
+                                                color: NGZ_THEME.ink,
+                                              }}
+                                            />
+                                            <Text style={{ fontSize: 11.5, fontWeight: '800', color: NGZ_THEME.muted }}>%</Text>
+                                          </View>
+                                          <Text style={{ fontSize: 11.5, fontWeight: '900', color: NGZ_THEME.forest, minWidth: 74, textAlign: 'right' }}>
+                                            {row.include && row.staffId ? formatLKR(rowAmt) : 'Rs. 0'}
+                                          </Text>
+                                        </View>
+
+                                        {pickerOpen && (
+                                          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
+                                            <TouchableOpacity
+                                              onPress={() => {
+                                                setMobileCommAllocations((prev) =>
+                                                  prev.map((item, i) =>
+                                                    i === idx
+                                                      ? { ...item, staffId: null, staffName: 'Unassigned', staffRole: null, include: false }
+                                                      : item
+                                                  )
+                                                );
+                                                setExpandedCommTierPicker(null);
+                                              }}
+                                              style={{
+                                                paddingHorizontal: 9,
+                                                paddingVertical: 5,
+                                                borderRadius: 8,
+                                                backgroundColor: NGZ_THEME.roseBg,
+                                              }}
+                                            >
+                                              <Text style={{ fontSize: 10.5, fontWeight: '800', color: NGZ_THEME.roseInk }}>
+                                                Unassigned (Skip)
+                                              </Text>
+                                            </TouchableOpacity>
+                                            {sortedCandidates.slice(0, 12).map((u) => (
+                                              <TouchableOpacity
+                                                key={u.id}
+                                                onPress={() => {
+                                                  setMobileCommAllocations((prev) =>
+                                                    prev.map((item, i) =>
+                                                      i === idx
+                                                        ? {
+                                                            ...item,
+                                                            staffId: u.id,
+                                                            staffName: u.full_name,
+                                                            staffRole: u.role,
+                                                            include: true,
+                                                          }
+                                                        : item
+                                                    )
+                                                  );
+                                                  setExpandedCommTierPicker(null);
+                                                }}
+                                                style={{
+                                                  paddingHorizontal: 9,
+                                                  paddingVertical: 5,
+                                                  borderRadius: 8,
+                                                  backgroundColor:
+                                                    row.staffId === u.id ? NGZ_THEME.forest : NGZ_THEME.creamAlt,
+                                                  borderWidth: 1,
+                                                  borderColor: NGZ_THEME.border,
+                                                }}
+                                              >
+                                                <Text
+                                                  style={{
+                                                    fontSize: 10.5,
+                                                    fontWeight: '700',
+                                                    color: row.staffId === u.id ? NGZ_THEME.lime : NGZ_THEME.ink,
+                                                  }}
+                                                >
+                                                  {u.full_name} ({ROLE_LABELS[u.role].split(' ')[0]})
+                                                </Text>
+                                              </TouchableOpacity>
+                                            ))}
+                                          </View>
+                                        )}
+                                      </View>
+                                    );
+                                  })}
+                                  <View
+                                    style={{
+                                      flexDirection: 'row',
+                                      justifyContent: 'space-between',
+                                      paddingTop: 6,
+                                      borderTopWidth: 1,
+                                      borderTopColor: NGZ_THEME.border,
+                                    }}
+                                  >
+                                    <Text style={{ fontSize: 11.5, fontWeight: '800', color: NGZ_THEME.forest }}>
+                                      Total Comm: {totalSelectedPct.toFixed(1)}% ({formatLKR(totalSelectedAmt)})
+                                    </Text>
+                                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: NGZ_THEME.ink }}>
+                                      Pool: {formatLKR(Math.max(0, principal - totalSelectedAmt))}
+                                    </Text>
+                                  </View>
+                                </View>
+                              ) : (
+                                <View style={{ gap: 5, marginTop: 6 }}>
+                                  {mobileCommResolution.tiers.map((row) => (
+                                    <View key={row.tier} style={styles.rowBetween}>
+                                      <Text style={{ fontSize: 11.5, color: row.include ? NGZ_THEME.ink : NGZ_THEME.muted, flex: 1 }}>
+                                        {row.tierLabel}: {row.staffName}
+                                      </Text>
+                                      <Text style={{ fontSize: 11.5, fontWeight: '800', color: row.include ? NGZ_THEME.forest : NGZ_THEME.muted }}>
+                                        {row.include ? `${row.ratePct}% (${formatLKR(row.amount)})` : 'Excluded'}
+                                      </Text>
+                                    </View>
+                                  ))}
+                                </View>
+                              )}
+                            </View>
+                          );
+                        })()}
+
                         {(canAct || canReject) && (
                           <View style={{ gap: 10 }}>
                             {canAct && (
@@ -2356,6 +2888,37 @@ export default function App() {
                               )}
                             </View>
                           </View>
+                        )}
+
+                        {isAdminDelete && (
+                          <TouchableOpacity
+                            disabled={actionBusy}
+                            onPress={() =>
+                              handleAdminDelete(
+                                'proposal',
+                                selectedProposal.id,
+                                `Deal ${selectedProposal.proposal_no}`,
+                                'Any generated payout schedule, commissions, and approval history for this deal will also be permanently deleted.'
+                              )
+                            }
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: 6,
+                              backgroundColor: NGZ_THEME.roseBg,
+                              borderWidth: 1,
+                              borderColor: '#FECDD3',
+                              borderRadius: 12,
+                              paddingVertical: 11,
+                              marginTop: 4,
+                            }}
+                          >
+                            <Trash2 size={14} color={NGZ_THEME.roseInk} />
+                            <Text style={{ color: NGZ_THEME.roseInk, fontWeight: '800', fontSize: 12.5 }}>
+                              Delete Deal / Proposal
+                            </Text>
+                          </TouchableOpacity>
                         )}
                       </>
                     );
@@ -2481,6 +3044,35 @@ export default function App() {
                           <Text style={{ fontSize: 10.5, fontWeight: '800', color: NGZ_THEME.lime }}>{sc.label}</Text>
                         </TouchableOpacity>
                       ))}
+                      {isAdminDelete && (
+                        <TouchableOpacity
+                          disabled={actionBusy}
+                          onPress={() =>
+                            handleAdminDelete(
+                              'investor',
+                              selectedInvestor360.id,
+                              `Investor ${selectedInvestor360.full_name}`,
+                              invProps.length > 0
+                                ? `This investor has ${invProps.length} investment plan(s)/proposal(s). Deleting them will ALSO permanently delete their proposals, payout schedules, commissions, and KYC files.`
+                                : 'All KYC files attached to this investor will be permanently removed.'
+                            )
+                          }
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 4,
+                            backgroundColor: NGZ_THEME.roseBg,
+                            paddingHorizontal: 10,
+                            paddingVertical: 6,
+                            borderRadius: 10,
+                          }}
+                        >
+                          <Trash2 size={12} color={NGZ_THEME.roseInk} />
+                          <Text style={{ fontSize: 10.5, fontWeight: '800', color: NGZ_THEME.roseInk }}>
+                            Delete Investor
+                          </Text>
+                        </TouchableOpacity>
+                      )}
                     </View>
 
                     {investor360Tab === 'bio' && (
@@ -2765,6 +3357,8 @@ export default function App() {
         plans={plans}
         proposals={proposals}
         agreementMap={agreementMap}
+        branches={branches}
+        regions={regions}
         initialInvestorId={proposalInitialInvestorId}
         sessionToken={sessionToken}
         maxWidth={layout.modalMaxWidth}

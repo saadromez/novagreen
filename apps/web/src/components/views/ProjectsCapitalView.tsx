@@ -14,11 +14,13 @@ import {
   Receipt,
   MapPin,
   ChevronRight,
+  Trash2,
 } from 'lucide-react';
 import { calculateCapitalPoolAndPnL, canPerform, formatLKR, type Project } from '@novagreen/shared';
 import { useApp } from '@/components/AppProvider';
 import { getSupabaseBrowser } from '@/lib/supabase';
 import { exportBrandedPdf, exportMultiSheetExcel } from '@/lib/exports';
+import { executeAdminDelete } from '@/lib/adminDelete';
 
 export function ProjectsCapitalView() {
   const {
@@ -32,7 +34,31 @@ export function ProjectsCapitalView() {
     expenses,
     payouts,
     refreshAll,
+    apiFetch,
   } = useApp();
+
+  const canDeleteProjects =
+    currentUser?.role === 'super_admin' ||
+    (canPerform(permissions, 'proposals', 'approve_admin') &&
+      canPerform(permissions, 'projects', 'create'));
+
+  const handleDeleteProject = async (proj: Project) => {
+    const res = await executeAdminDelete(apiFetch, {
+      entityType: 'project',
+      id: proj.id,
+      label: `Project "${proj.name}" (${proj.project_code})`,
+      warning:
+        'Capital allocations and harvest revenues logged to this venture will be removed. General expenses will be preserved cleanly.',
+    });
+    if (res.error) {
+      window.alert(res.error);
+      return;
+    }
+    if (res.deleted) {
+      if (selectedProjectId === proj.id) setSelectedProjectId(null);
+      await refreshAll();
+    }
+  };
 
   const summary = useMemo(
     () =>
@@ -286,6 +312,15 @@ export function ProjectsCapitalView() {
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-rose-200 hover:bg-rose-50 text-rose-700 text-xs font-bold cursor-pointer"
                     >
                       <Receipt className="w-3.5 h-3.5" /> Record Project Expense
+                    </button>
+                  )}
+                  {canDeleteProjects && (
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteProject(selectedProject)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Delete Project
                     </button>
                   )}
                 </div>
@@ -602,12 +637,20 @@ export function ProjectsCapitalView() {
                 proj.target_capital > 0 ? ((row?.allocatedCapital || 0) / proj.target_capital) * 100 : 0;
 
               return (
-                <button
+                <div
                   key={proj.id}
-                  type="button"
+                  role="button"
+                  tabIndex={0}
                   onClick={() => {
                     setSelectedProjectId(proj.id);
                     setDetailTab('allocations');
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setSelectedProjectId(proj.id);
+                      setDetailTab('allocations');
+                    }
                   }}
                   className="text-left group bg-white rounded-2xl border border-slate-200/90 hover:border-emerald-500 p-5 shadow-xs hover:shadow-md transition flex flex-col justify-between gap-4 cursor-pointer"
                 >
@@ -657,12 +700,27 @@ export function ProjectsCapitalView() {
                       <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
                         <TrendingUp className="w-3.5 h-3.5" /> ROI {(row?.roiPct || 0).toFixed(1)}%
                       </span>
-                      <span className="inline-flex items-center gap-1 font-bold text-slate-700 group-hover:text-emerald-700">
-                        Open Details <ChevronRight className="w-3.5 h-3.5" />
-                      </span>
+                      <div className="flex items-center gap-2">
+                        {canDeleteProjects && (
+                          <button
+                            type="button"
+                            title={`Delete ${proj.name}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleDeleteProject(proj);
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[11px] font-bold cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" /> Delete
+                          </button>
+                        )}
+                        <span className="inline-flex items-center gap-1 font-bold text-slate-700 group-hover:text-emerald-700">
+                          Open Details <ChevronRight className="w-3.5 h-3.5" />
+                        </span>
+                      </div>
                     </div>
                   </div>
-                </button>
+                </div>
               );
             })}
             {projects.length === 0 && (

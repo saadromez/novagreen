@@ -2,7 +2,25 @@ import { NextResponse } from 'next/server';
 import { authenticateApiRequest } from '@/lib/supabase';
 import { sendAndLogSms } from '@/lib/smsServer';
 import { sendAdminApprovalEmail } from '@/lib/emailServer';
-import { canPerform, type ProposalStatus } from '@novagreen/shared';
+import {
+  canPerform,
+  resolveProposalCommissionTiers,
+  type Branch,
+  type CommissionTierKey,
+  type Proposal,
+  type ProposalStatus,
+  type Region,
+  type UserProfile,
+  type Zone,
+} from '@novagreen/shared';
+
+interface CustomCommissionAllocationInput {
+  tier: CommissionTierKey;
+  tierLabel?: string;
+  include: boolean;
+  staffId: string | null;
+  ratePct: number;
+}
 
 export async function POST(req: Request) {
   try {
@@ -14,6 +32,7 @@ export async function POST(req: Request) {
       action: 'submit' | 'approve' | 'return' | 'reject' | 'terminate';
       remarks?: string;
       settlement?: Record<string, unknown>;
+      commissionAllocations?: CustomCommissionAllocationInput[];
     };
     const { proposalId, action, remarks } = reqBody;
 
@@ -128,6 +147,85 @@ export async function POST(req: Request) {
           return NextResponse.json({ error: rpcErr.message }, { status: 400 });
         }
 
+        // Resolve final commission recipients & rates (Admin override or smart role-based defaults)
+        const [{ data: usersRows }, { data: branchesRows }, { data: regionsRows }, { data: zonesRows }] =
+          await Promise.all([
+            auth.supabaseAdmin.from('user_profiles').select('*'),
+            auth.supabaseAdmin.from('branches').select('*'),
+            auth.supabaseAdmin.from('regions').select('*'),
+            auth.supabaseAdmin.from('zones').select('*'),
+          ]);
+
+        const allUsers = (usersRows as UserProfile[]) || [];
+        const resolved = resolveProposalCommissionTiers({
+          proposal: proposal as Proposal,
+          users: allUsers,
+          branches: (branchesRows as Branch[]) || [],
+          regions: (regionsRows as Region[]) || [],
+          zones: (zonesRows as Zone[]) || [],
+        });
+
+        const finalTiers: CustomCommissionAllocationInput[] =
+          Array.isArray(reqBody.commissionAllocations) && reqBody.commissionAllocations.length > 0
+            ? reqBody.commissionAllocations
+            : resolved.tiers.map((t) => ({
+                tier: t.tier,
+                tierLabel: t.tierLabel,
+                include: t.include,
+                staffId: t.staffId,
+                ratePct: t.ratePct,
+              }));
+
+        const tierDefaultLabels: Record<CommissionTierKey, string> = {
+          bdo: 'BDO Direct Commission',
+          bm: 'Branch Manager Override',
+          rm: 'Regional Manager Override',
+          zm: 'Zonal Manager Override',
+        };
+
+        await auth.supabaseAdmin.from('commissions').delete().eq('proposal_id', proposalId);
+
+        const principalNum = Number(proposal.principal_amount || 0);
+        const approvedRows = finalTiers
+          .filter((t) => t.include && t.staffId && Number(t.ratePct) > 0)
+          .map((t) => {
+            const staff = allUsers.find((u) => u.id === t.staffId);
+            const rateNum = Math.max(0, Number(t.ratePct || 0));
+            return {
+              proposal_id: proposalId,
+              staff_id: t.staffId!,
+              staff_role: staff?.role || (t.tier === 'bdo' ? 'bdo' : t.tier === 'bm' ? 'branch_manager' : t.tier === 'rm' ? 'regional_manager' : 'zonal_manager'),
+              tier_label: t.tierLabel || tierDefaultLabels[t.tier],
+              base_amount: principalNum,
+              rate_pct: rateNum,
+              commission_amount: Math.round(principalNum * (rateNum / 100) * 100) / 100,
+              status: 'pending' as const,
+            };
+          });
+
+        if (approvedRows.length > 0) {
+          await auth.supabaseAdmin.from('commissions').insert(approvedRows);
+        }
+
+        const rateFor = (tierKey: CommissionTierKey) => {
+          const match = finalTiers.find((t) => t.tier === tierKey);
+          if (!match || !match.include || !match.staffId) return 0;
+          return Math.max(0, Number(match.ratePct || 0));
+        };
+
+        await auth.supabaseAdmin
+          .from('proposals')
+          .update({
+            branch_id: proposal.branch_id || resolved.branch?.id || null,
+            region_id: proposal.region_id || resolved.region?.id || null,
+            zone_id: proposal.zone_id || resolved.zone?.id || null,
+            bdo_commission_pct: rateFor('bdo'),
+            bm_commission_pct: rateFor('bm'),
+            rm_commission_pct: rateFor('rm'),
+            zm_commission_pct: rateFor('zm'),
+          })
+          .eq('id', proposalId);
+
         await auth.supabaseAdmin.from('audit_logs').insert({
           actor_id: auth.userId,
           actor_name: auth.profile.full_name,
@@ -135,7 +233,16 @@ export async function POST(req: Request) {
           action: 'PROPOSAL_FINAL_APPROVED',
           entity_type: 'proposals',
           entity_id: proposalId,
-          details: { proposal_no: proposal.proposal_no, principal: proposal.principal_amount },
+          details: {
+            proposal_no: proposal.proposal_no,
+            principal: proposal.principal_amount,
+            commissions_awarded: approvedRows.map((r) => ({
+              staff_id: r.staff_id,
+              tier: r.tier_label,
+              rate_pct: r.rate_pct,
+              amount: r.commission_amount,
+            })),
+          },
         });
 
         // Mandatory SMS notification on Investment Approval

@@ -7,3 +7,4 @@ export * from './nacAnalytics';
 export * from './smsTemplates';
 export * from './agreementNumbering';
 export * from './investorSearch';
+export * from './commissionTiers';

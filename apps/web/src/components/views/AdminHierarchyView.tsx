@@ -11,12 +11,14 @@ import {
   Check,
   X,
   History,
+  Trash2,
 } from 'lucide-react';
 import {
   DEFAULT_ROLE_PERMISSIONS,
   resolveEffectivePermissions,
   ROLE_LABELS,
   SRI_LANKA_DISTRICTS,
+  canPerform,
   formatLKR,
   type Branch,
   type PermissionMatrix,
@@ -27,9 +29,12 @@ import {
 } from '@novagreen/shared';
 import { useApp } from '@/components/AppProvider';
 import { getSupabaseBrowser } from '@/lib/supabase';
+import { executeAdminDelete } from '@/lib/adminDelete';
 
 export function AdminHierarchyView() {
   const {
+    currentUser,
+    permissions,
     zones,
     regions,
     branches,
@@ -459,13 +464,40 @@ export function AdminHierarchyView() {
                           : 'Role/Plan Default'}
                       </td>
                       <td className="py-3 px-4 text-xs text-slate-600">{formatLKR(u.monthly_target, true)}</td>
-                      <td className="py-3 px-4 text-right">
-                        <button
-                          onClick={() => openPermissionModal(u)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0D4A1F] text-[#C4E344] text-xs font-semibold cursor-pointer"
-                        >
-                          <Shield className="w-3.5 h-3.5" /> Edit Permissions &amp; %
-                        </button>
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            onClick={() => openPermissionModal(u)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0D4A1F] text-[#C4E344] text-xs font-semibold cursor-pointer"
+                          >
+                            <Shield className="w-3.5 h-3.5" /> Edit Permissions &amp; %
+                          </button>
+                          {(currentUser?.role === 'super_admin' || canPerform(permissions, 'admin', 'manage_users')) &&
+                            u.id !== currentUser?.id && (
+                              <button
+                                type="button"
+                                title={`Delete ${u.full_name}`}
+                                onClick={async () => {
+                                  const res = await executeAdminDelete(apiFetch, {
+                                    entityType: 'employee',
+                                    id: u.id,
+                                    label: `${u.full_name} (${ROLE_LABELS[u.role]})`,
+                                    warning:
+                                      'Their login account and unpaid/pending commission ledger entries will be removed. Proposals submitted by them will be preserved under Head Office.',
+                                  });
+                                  if (res.error) {
+                                    setFeedback(`Error: ${res.error}`);
+                                  } else if (res.deleted) {
+                                    setFeedback(`Employee deleted: ${res.deletedLabel}`);
+                                    await refreshAll();
+                                  }
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" /> Delete
+                              </button>
+                            )}
+                        </div>
                       </td>
                     </tr>
                   );

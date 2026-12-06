@@ -22,6 +22,7 @@ import {
   AlertTriangle,
   ChevronDown,
   ChevronUp,
+  Trash2,
 } from 'lucide-react';
 import {
   canPerform,
@@ -45,6 +46,7 @@ import {
   exportNGZProposalPdf,
 } from '@/lib/exports';
 import { optimizeUploadFileToWebp } from '@/lib/imageWebp';
+import { executeAdminDelete } from '@/lib/adminDelete';
 import { ReceiptPreviewModal, type ReceiptPreviewTarget } from '@/components/ReceiptPreviewModal';
 
 type ProfileTab = 'bio' | 'plans' | 'transactions' | 'kyc';
@@ -111,6 +113,32 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
   const [stagedDocFile, setStagedDocFile] = useState<File | null>(null);
   const [docNotice, setDocNotice] = useState<string | null>(null);
   const [previewReceipt, setPreviewReceipt] = useState<ReceiptPreviewTarget | null>(null);
+
+  const canDeleteInvestors =
+    currentUser?.role === 'super_admin' ||
+    canPerform(permissions, 'proposals', 'approve_admin') ||
+    canPerform(permissions, 'admin', 'manage_users');
+
+  const handleDeleteInvestor = async (inv: Investor) => {
+    const invPropCount = proposals.filter((p) => p.investor_id === inv.id).length;
+    const res = await executeAdminDelete(apiFetch, {
+      entityType: 'investor',
+      id: inv.id,
+      label: `${inv.full_name} (${inv.investor_code})`,
+      warning:
+        invPropCount > 0
+          ? `This investor has ${invPropCount} investment plan(s)/proposal(s). Deleting them will ALSO permanently delete their proposals, payout schedules, commissions, and KYC files.`
+          : 'All KYC files attached to this investor will be permanently removed.',
+    });
+    if (res.error) {
+      window.alert(res.error);
+      return;
+    }
+    if (res.deleted) {
+      if (selectedInvestor?.id === inv.id) setSelectedInvestor(null);
+      await refreshAll();
+    }
+  };
 
   const [form, setForm] = useState({
     full_name: '',
@@ -687,6 +715,16 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
                           >
                             <Printer className="w-3 h-3" /> PDF
                           </button>
+                          {canDeleteInvestors && (
+                            <button
+                              type="button"
+                              title={`Delete ${inv.full_name}`}
+                              onClick={() => void handleDeleteInvestor(inv)}
+                              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[11px] font-bold cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -774,13 +812,25 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
                 </div>
 
                 <div className="flex items-center justify-between gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => triggerScopedStatement(inv, 'all')}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[#E2E8F0] text-slate-700 text-xs font-bold cursor-pointer hover:border-[#0D4A1F]"
-                  >
-                    <Printer className="w-3.5 h-3.5" /> Statement
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => triggerScopedStatement(inv, 'all')}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[#E2E8F0] text-slate-700 text-xs font-bold cursor-pointer hover:border-[#0D4A1F]"
+                    >
+                      <Printer className="w-3.5 h-3.5" /> Statement
+                    </button>
+                    {canDeleteInvestors && (
+                      <button
+                        type="button"
+                        title={`Delete ${inv.full_name}`}
+                        onClick={() => void handleDeleteInvestor(inv)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
                   <button
                     type="button"
                     onClick={() => openInvestorProfile(inv, 'bio')}
@@ -877,6 +927,15 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
                     >
                       <Clock className="w-3 h-3" /> Remaining Due PDF
                     </button>
+                    {canDeleteInvestors && (
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteInvestor(selectedInvestor)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3" /> Delete Investor
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setSelectedInvestor(null)}

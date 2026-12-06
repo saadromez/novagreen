@@ -14,6 +14,7 @@ import {
   X,
   Search,
   AlertTriangle,
+  Trash2,
 } from 'lucide-react';
 import {
   DEFAULT_TERMINATION_POLICY,
@@ -27,7 +28,10 @@ import {
   matchesProposalQuery,
   numberToWordsLKR,
   resolveProposalAgreementNo,
+  resolveProposalCommissionTiers,
+  ROLE_LABELS,
   type AgreementCustomFields,
+  type CommissionTierAllocation,
   type DocType,
   type Investor,
   type PayoutFrequency,
@@ -51,6 +55,7 @@ import {
   exportTerminationSettlementPdf,
 } from '@/lib/exports';
 import { optimizeUploadFileToWebp } from '@/lib/imageWebp';
+import { executeAdminDelete } from '@/lib/adminDelete';
 import { ReceiptPreviewModal, type ReceiptPreviewTarget } from '@/components/ReceiptPreviewModal';
 
 const STATUS_BADGE: Record<ProposalStatus, string> = {
@@ -109,6 +114,28 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
   const [termReason, setTermReason] = useState('');
   const [termPenaltyPct, setTermPenaltyPct] = useState<number>(25);
   const [termAdminFee, setTermAdminFee] = useState<number>(5000);
+
+  // Admin Approval Commission Customization State
+  const [commissionAllocations, setCommissionAllocations] = useState<CommissionTierAllocation[]>([]);
+
+  const selectedCommissionResolution = useMemo(() => {
+    if (!selectedProposal) return null;
+    return resolveProposalCommissionTiers({
+      proposal: selectedProposal,
+      users,
+      branches,
+      regions,
+      zones,
+    });
+  }, [selectedProposal, users, branches, regions, zones]);
+
+  useEffect(() => {
+    if (!selectedCommissionResolution) {
+      setCommissionAllocations([]);
+      return;
+    }
+    setCommissionAllocations(selectedCommissionResolution.tiers);
+  }, [selectedProposal?.id, selectedCommissionResolution]);
 
   useEffect(() => {
     if (!selectedProposal) return;
@@ -411,6 +438,11 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
         targetInvestorPhone = existingInv?.phone || '';
       }
 
+      const submitterBranch = branches.find((b) => b.id === currentUser.branch_id);
+      const resolvedRegionId = currentUser.region_id || submitterBranch?.region_id || null;
+      const submitterRegion = regions.find((r) => r.id === resolvedRegionId);
+      const resolvedZoneId = currentUser.zone_id || submitterRegion?.zone_id || null;
+
       const { data: propData, error: propErr } = await sb
         .from('proposals')
         .insert({
@@ -420,8 +452,8 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
           submitted_by: currentUser.id,
           bdo_id: currentUser.id,
           branch_id: currentUser.branch_id || null,
-          region_id: currentUser.region_id || null,
-          zone_id: currentUser.zone_id || null,
+          region_id: resolvedRegionId,
+          zone_id: resolvedZoneId,
           principal_amount: Number(principalAmount),
           annual_interest_rate: Number(annualRate),
           tenure_months: Number(tenureMonths),
@@ -591,10 +623,26 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
         }
       }
 
+      const isAdminApprove =
+        action === 'approve' && canPerform(permissions, 'proposals', 'approve_admin');
       const res = await apiFetch('/api/proposals/action', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ proposalId: proposal.id, action, remarks }),
+        body: JSON.stringify({
+          proposalId: proposal.id,
+          action,
+          remarks,
+          ...(isAdminApprove && commissionAllocations.length > 0
+            ? {
+                commissionAllocations: commissionAllocations.map((c) => ({
+                  tier: c.tier,
+                  include: c.include,
+                  staffId: c.staffId,
+                  ratePct: Number(c.ratePct || 0),
+                })),
+              }
+            : {}),
+        }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Action failed');
@@ -817,22 +865,49 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                       </span>
                     )}
                   </td>
-                  <td className="py-3.5 px-4 text-right">
-                    <button
-                      onClick={() => {
-                        setSelectedProposal(p);
-                        setRemarks('');
-                        setApprovalDocs([]);
-                        setModalError(null);
-                      }}
-                      className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
-                        canApprove
-                          ? 'bg-[#0D4A1F] text-[#C4E344] hover:bg-[#083615]'
-                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                      }`}
-                    >
-                      <Eye className="w-3.5 h-3.5" /> {canApprove ? 'Review / Approve' : 'View'}
-                    </button>
+                  <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                    <div className="inline-flex items-center gap-1.5">
+                      <button
+                        onClick={() => {
+                          setSelectedProposal(p);
+                          setRemarks('');
+                          setApprovalDocs([]);
+                          setModalError(null);
+                        }}
+                        className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                          canApprove
+                            ? 'bg-[#0D4A1F] text-[#C4E344] hover:bg-[#083615]'
+                            : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                        }`}
+                      >
+                        <Eye className="w-3.5 h-3.5" /> {canApprove ? 'Review / Approve' : 'View'}
+                      </button>
+                      {(currentUser?.role === 'super_admin' || canPerform(permissions, 'proposals', 'approve_admin')) && (
+                        <button
+                          type="button"
+                          title={`Delete ${p.proposal_no}`}
+                          onClick={async () => {
+                            const res = await executeAdminDelete(apiFetch, {
+                              entityType: 'proposal',
+                              id: p.id,
+                              label: `Deal / Proposal ${p.proposal_no}`,
+                              warning:
+                                'Any generated payout schedule, commissions, and approval history for this proposal will also be permanently deleted.',
+                            });
+                            if (res.error) {
+                              setFeedback(`Error: ${res.error}`);
+                            } else if (res.deleted) {
+                              if (selectedProposal?.id === p.id) setSelectedProposal(null);
+                              setFeedback(`Deleted proposal ${p.proposal_no}`);
+                              await refreshAll();
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               );
@@ -2032,6 +2107,276 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                     </div>
                   )}
 
+                  {/* Submitted By & Commission Recipients (Admin Customizable on Approval) */}
+                  {selectedCommissionResolution && (() => {
+                    const isAdminApprovingNow =
+                      canApprove &&
+                      selectedProposal.status !== 'approved' &&
+                      canPerform(permissions, 'proposals', 'approve_admin');
+                    const principal = Number(selectedProposal.principal_amount || 0);
+                    const awardedRows = commissions.filter((c) => c.proposal_id === selectedProposal.id);
+                    const totalSelectedPct = commissionAllocations
+                      .filter((c) => c.include && c.staffId && Number(c.ratePct) > 0)
+                      .reduce((s, c) => s + Number(c.ratePct || 0), 0);
+                    const totalSelectedAmt = commissionAllocations
+                      .filter((c) => c.include && c.staffId && Number(c.ratePct) > 0)
+                      .reduce((s, c) => s + Math.round(((principal * Number(c.ratePct || 0)) / 100) * 100) / 100, 0);
+                    const expectedRoleForTier = (tier: string) =>
+                      tier === 'bdo'
+                        ? 'bdo'
+                        : tier === 'bm'
+                        ? 'branch_manager'
+                        : tier === 'rm'
+                        ? 'regional_manager'
+                        : 'zonal_manager';
+                    const activeStaff = users.filter((u) => u.is_active !== false);
+
+                    return (
+                      <div className="rounded-2xl border border-emerald-200/80 bg-white/75 backdrop-blur-md p-4 space-y-3 shadow-xs">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div>
+                            <div className="text-xs font-extrabold uppercase tracking-wide text-[#0D4A1F]">
+                              Submitted By &amp; Commission Eligibility
+                            </div>
+                            <div className="text-xs text-slate-700 mt-0.5">
+                              Originated by{' '}
+                              <span className="font-bold text-slate-900">
+                                {selectedCommissionResolution.submitter
+                                  ? `${selectedCommissionResolution.submitter.full_name} (${ROLE_LABELS[selectedCommissionResolution.submitter.role]})`
+                                  : 'Unknown Submitter'}
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap gap-1.5 mt-1.5 text-[10.5px]">
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-900 font-semibold">
+                                Branch: {selectedCommissionResolution.branch?.name || 'Unassigned'}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-slate-700 font-semibold">
+                                Region: {selectedCommissionResolution.region?.name || 'Unassigned'}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-slate-700 font-semibold">
+                                Zone: {selectedCommissionResolution.zone?.name || 'Unassigned'}
+                              </span>
+                            </div>
+                          </div>
+                          {isAdminApprovingNow && (
+                            <button
+                              type="button"
+                              onClick={() => setCommissionAllocations(selectedCommissionResolution.tiers)}
+                              className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-bold text-slate-700 cursor-pointer"
+                            >
+                              Reset Defaults
+                            </button>
+                          )}
+                        </div>
+
+                        {selectedProposal.status === 'approved' ? (
+                          awardedRows.length === 0 ? (
+                            <div className="text-xs text-slate-500 italic">
+                              Approved with 0% commissions awarded (all tiers excluded by Admin).
+                            </div>
+                          ) : (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                              {awardedRows.map((c) => {
+                                const recipient = users.find((u) => u.id === c.staff_id);
+                                return (
+                                  <div
+                                    key={c.id}
+                                    className="flex items-center justify-between gap-2 rounded-xl border border-emerald-100 bg-emerald-50/60 px-3 py-2 text-xs"
+                                  >
+                                    <div>
+                                      <div className="font-bold text-slate-900">
+                                        {recipient?.full_name || 'Staff Member'}
+                                      </div>
+                                      <div className="text-[11px] text-slate-600">
+                                        {ROLE_LABELS[c.staff_role as keyof typeof ROLE_LABELS] || c.staff_role} • {c.rate_pct}%
+                                      </div>
+                                    </div>
+                                    <div className="font-extrabold text-[#0D4A1F] text-right">
+                                      {formatLKR(c.commission_amount)}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )
+                        ) : isAdminApprovingNow ? (
+                          <>
+                            <p className="text-[11px] text-slate-500">
+                              Role-based defaults are pre-checked (e.g. Branch Manager proposals exclude BDO). Toggle who receives commission, reassign staff, or adjust % before final Admin approval.
+                            </p>
+                            <div className="space-y-2">
+                              {commissionAllocations.map((row, idx) => {
+                                const preferredRole = expectedRoleForTier(row.tier);
+                                const roleMatches = activeStaff.filter((u) => u.role === preferredRole);
+                                const otherStaff = activeStaff.filter((u) => u.role !== preferredRole);
+                                const rowAmt =
+                                  row.include && row.staffId && Number(row.ratePct) > 0
+                                    ? Math.round(((principal * Number(row.ratePct)) / 100) * 100) / 100
+                                    : 0;
+                                return (
+                                  <div
+                                    key={row.tier}
+                                    className={`grid grid-cols-1 md:grid-cols-12 items-center gap-2 rounded-xl border px-3 py-2 text-xs transition ${
+                                      row.include
+                                        ? 'bg-emerald-50/50 border-emerald-200'
+                                        : 'bg-slate-50/70 border-slate-200 opacity-75'
+                                    }`}
+                                  >
+                                    <label className="md:col-span-4 flex items-start gap-2 cursor-pointer">
+                                      <input
+                                        type="checkbox"
+                                        checked={row.include}
+                                        onChange={(e) => {
+                                          const checked = e.target.checked;
+                                          setCommissionAllocations((prev) =>
+                                            prev.map((item, i) =>
+                                              i === idx
+                                                ? {
+                                                    ...item,
+                                                    include: checked,
+                                                    amount:
+                                                      checked && item.staffId
+                                                        ? Math.round(((principal * Number(item.ratePct || 0)) / 100) * 100) / 100
+                                                        : 0,
+                                                  }
+                                                : item
+                                            )
+                                          );
+                                        }}
+                                        className="mt-0.5 h-4 w-4 accent-[#0D4A1F] cursor-pointer"
+                                      />
+                                      <div>
+                                        <div className="font-bold text-slate-900">{row.tierLabel}</div>
+                                        <div className="text-[10.5px] text-slate-500">{row.note}</div>
+                                      </div>
+                                    </label>
+
+                                    <div className="md:col-span-4">
+                                      <select
+                                        value={row.staffId || ''}
+                                        onChange={(e) => {
+                                          const nextId = e.target.value || null;
+                                          const nextUser = activeStaff.find((u) => u.id === nextId) || null;
+                                          setCommissionAllocations((prev) =>
+                                            prev.map((item, i) =>
+                                              i === idx
+                                                ? {
+                                                    ...item,
+                                                    staffId: nextId,
+                                                    staffName: nextUser?.full_name || 'Unassigned',
+                                                    staffRole: nextUser?.role || null,
+                                                    include: nextId ? item.include || true : false,
+                                                  }
+                                                : item
+                                            )
+                                          );
+                                        }}
+                                        className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800"
+                                      >
+                                        <option value="">-- Exclude / Unassigned --</option>
+                                        {roleMatches.length > 0 && (
+                                          <optgroup label={ROLE_LABELS[preferredRole]}>
+                                            {roleMatches.map((u) => (
+                                              <option key={u.id} value={u.id}>
+                                                {u.full_name} ({u.employee_code || u.email})
+                                              </option>
+                                            ))}
+                                          </optgroup>
+                                        )}
+                                        {otherStaff.length > 0 && (
+                                          <optgroup label="Other Active Staff">
+                                            {otherStaff.map((u) => (
+                                              <option key={u.id} value={u.id}>
+                                                {u.full_name} — {ROLE_LABELS[u.role]}
+                                              </option>
+                                            ))}
+                                          </optgroup>
+                                        )}
+                                      </select>
+                                    </div>
+
+                                    <div className="md:col-span-2 flex items-center gap-1">
+                                      <input
+                                        type="number"
+                                        min="0"
+                                        max="50"
+                                        step="0.1"
+                                        disabled={!row.include}
+                                        value={row.ratePct}
+                                        onChange={(e) => {
+                                          const nextPct = Math.max(0, Number(e.target.value || 0));
+                                          setCommissionAllocations((prev) =>
+                                            prev.map((item, i) =>
+                                              i === idx
+                                                ? {
+                                                    ...item,
+                                                    ratePct: nextPct,
+                                                    amount:
+                                                      item.include && item.staffId
+                                                        ? Math.round(((principal * nextPct) / 100) * 100) / 100
+                                                        : 0,
+                                                  }
+                                                : item
+                                            )
+                                          );
+                                        }}
+                                        className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-mono text-right disabled:bg-slate-100"
+                                      />
+                                      <span className="text-[11px] font-bold text-slate-500">%</span>
+                                    </div>
+
+                                    <div className="md:col-span-2 text-right font-extrabold text-[#0D4A1F]">
+                                      {row.include && row.staffId ? formatLKR(rowAmt) : 'Excluded'}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-emerald-100 text-xs">
+                              <span className="text-slate-600">
+                                Total Approved Commissions:{' '}
+                                <strong className="text-[#0D4A1F]">
+                                  {totalSelectedPct.toFixed(2)}% ({formatLKR(totalSelectedAmt)})
+                                </strong>
+                              </span>
+                              <span className="text-slate-600">
+                                Net Capital Pool:{' '}
+                                <strong className="text-slate-900">
+                                  {formatLKR(Math.max(0, principal - totalSelectedAmt))}
+                                </strong>
+                              </span>
+                            </div>
+                          </>
+                        ) : (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            {selectedCommissionResolution.tiers.map((row) => (
+                              <div
+                                key={row.tier}
+                                className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${
+                                  row.include
+                                    ? 'bg-emerald-50/50 border-emerald-200'
+                                    : 'bg-slate-50 border-slate-200 opacity-70'
+                                }`}
+                              >
+                                <div>
+                                  <div className="font-bold text-slate-900">
+                                    {row.tierLabel} • {row.staffName}
+                                  </div>
+                                  <div className="text-[10.5px] text-slate-500">
+                                    {row.include ? `${row.ratePct}% eligible` : `Excluded (${row.note})`}
+                                  </div>
+                                </div>
+                                <div className="font-bold text-[#0D4A1F]">
+                                  {row.include ? formatLKR(row.amount) : '—'}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+
                   {(canApprove || canReject) && (
                     <div className="space-y-3 pt-3 border-t border-slate-200">
                       {/* Scanned Approved Agreement / Photo Upload Bar during Approval */}
@@ -2133,6 +2478,37 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                           </div>
                         )}
                       </div>
+                    </div>
+                  )}
+
+                  {(currentUser?.role === 'super_admin' || canPerform(permissions, 'proposals', 'approve_admin')) && (
+                    <div className="pt-3 border-t border-rose-100 flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] text-slate-500">
+                        Admin Record Control • Permanently erase this proposal and linked payouts/commissions
+                      </span>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={async () => {
+                          const res = await executeAdminDelete(apiFetch, {
+                            entityType: 'proposal',
+                            id: selectedProposal.id,
+                            label: `Deal / Proposal ${selectedProposal.proposal_no}`,
+                            warning:
+                              'All generated payout schedules, commissions, and approval records for this deal will be permanently deleted.',
+                          });
+                          if (res.error) {
+                            setModalError(res.error);
+                          } else if (res.deleted) {
+                            setSelectedProposal(null);
+                            setFeedback(`Deleted proposal ${selectedProposal.proposal_no}`);
+                            await refreshAll();
+                          }
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" /> Delete Deal / Proposal
+                      </button>
                     </div>
                   )}
                 </div>
