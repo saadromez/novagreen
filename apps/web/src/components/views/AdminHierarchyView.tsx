@@ -89,10 +89,12 @@ export function AdminHierarchyView() {
     email: '',
     password: '',
     full_name: '',
+    phone: '',
     role: 'bdo' as RoleType,
     zone_id: '',
     region_id: '',
     branch_id: '',
+    reports_to_id: '',
     commission_rate_override: '',
     monthly_target: 1000000,
   });
@@ -102,9 +104,11 @@ export function AdminHierarchyView() {
   const [permDraft, setPermDraft] = useState<PermissionMatrix>(DEFAULT_ROLE_PERMISSIONS.bdo);
   const [overrideRateDraft, setOverrideRateDraft] = useState<string>('');
   const [editRoleDraft, setEditRoleDraft] = useState<RoleType>('bdo');
+  const [editPhoneDraft, setEditPhoneDraft] = useState<string>('');
   const [editZoneDraft, setEditZoneDraft] = useState<string>('');
   const [editRegionDraft, setEditRegionDraft] = useState<string>('');
   const [editBranchDraft, setEditBranchDraft] = useState<string>('');
+  const [editReportsToDraft, setEditReportsToDraft] = useState<string>('');
   const [editTargetDraft, setEditTargetDraft] = useState<number>(500000);
 
   const toggleDistrict = (list: string[], code: string): string[] =>
@@ -178,9 +182,11 @@ export function AdminHierarchyView() {
     setPermDraft(resolveEffectivePermissions(u, roleTemplates));
     setOverrideRateDraft(u.commission_rate_override !== null && u.commission_rate_override !== undefined ? String(u.commission_rate_override) : '');
     setEditRoleDraft(u.role);
+    setEditPhoneDraft(u.phone || '');
     setEditZoneDraft(u.zone_id || '');
     setEditRegionDraft(u.region_id || '');
     setEditBranchDraft(u.branch_id || '');
+    setEditReportsToDraft(u.reports_to_id || '');
     setEditTargetDraft(Number(u.monthly_target || 500000));
   };
 
@@ -194,9 +200,11 @@ export function AdminHierarchyView() {
       body: JSON.stringify({
         id: permUser.id,
         role: editRoleDraft,
+        phone: editPhoneDraft.trim() || null,
         zone_id: editZoneDraft || null,
         region_id: editRegionDraft || null,
         branch_id: editBranchDraft || null,
+        reports_to_id: editReportsToDraft || null,
         monthly_target: editTargetDraft,
         custom_permissions: permDraft,
         commission_rate_override: rateVal,
@@ -610,7 +618,10 @@ export function AdminHierarchyView() {
               <button onClick={() => setShowCreateUser(false)}><X className="w-5 h-5" /></button>
             </div>
             <form onSubmit={handleCreateUser} className="p-5 space-y-3 text-sm">
-              <input required placeholder="Full Name *" value={userForm.full_name} onChange={(e) => setUserForm({ ...userForm, full_name: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2" />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <input required placeholder="Full Name *" value={userForm.full_name} onChange={(e) => setUserForm({ ...userForm, full_name: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2" />
+                <input placeholder="Mobile Number (for NAC / SMS)" value={userForm.phone} onChange={(e) => setUserForm({ ...userForm, phone: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2" />
+              </div>
               <div className="grid grid-cols-2 gap-3">
                 <input required type="email" placeholder="Work Email *" value={userForm.email} onChange={(e) => setUserForm({ ...userForm, email: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2" />
                 <input required type="password" minLength={6} placeholder="Temp Password *" value={userForm.password} onChange={(e) => setUserForm({ ...userForm, password: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2" />
@@ -618,9 +629,9 @@ export function AdminHierarchyView() {
               <div className="grid grid-cols-2 gap-3">
                 <select value={userForm.role} onChange={(e) => setUserForm({ ...userForm, role: e.target.value as RoleType })} className="rounded-xl border border-slate-200 px-3 py-2">
                   <option value="bdo">BDO</option>
-                  <option value="branch_manager">Branch Manager</option>
-                  <option value="regional_manager">Regional Manager</option>
-                  <option value="zonal_manager">Zonal Manager</option>
+                  <option value="branch_manager">Branch Manager (BDM)</option>
+                  <option value="regional_manager">Regional Manager (RM)</option>
+                  <option value="zonal_manager">Zonal Manager (ZM)</option>
                   <option value="super_admin">Super Admin</option>
                 </select>
                 <input type="number" step="0.1" placeholder="Custom Commission % (optional)" value={userForm.commission_rate_override} onChange={(e) => setUserForm({ ...userForm, commission_rate_override: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2" />
@@ -631,7 +642,7 @@ export function AdminHierarchyView() {
                   {zones.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
                 </select>
                 <select value={userForm.region_id} onChange={(e) => setUserForm({ ...userForm, region_id: e.target.value })} className="rounded-xl border border-slate-200 px-2 py-2">
-                  <option value="">Region (optional)</option>
+                  <option value="">Region / (Z Direct)</option>
                   {regions.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
                 </select>
                 <select value={userForm.branch_id} onChange={(e) => setUserForm({ ...userForm, branch_id: e.target.value })} className="rounded-xl border border-slate-200 px-2 py-2">
@@ -639,6 +650,16 @@ export function AdminHierarchyView() {
                   {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
                 </select>
               </div>
+              <select value={userForm.reports_to_id} onChange={(e) => setUserForm({ ...userForm, reports_to_id: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs">
+                <option value="">Reports To (optional — select BDM, RM, or ZM for Z Direct)</option>
+                {users
+                  .filter((u) => u.role === 'branch_manager' || u.role === 'regional_manager' || u.role === 'zonal_manager')
+                  .map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.full_name} ({u.role === 'branch_manager' ? 'BDM' : u.role === 'regional_manager' ? 'RM' : 'ZM — Z Direct'})
+                    </option>
+                  ))}
+              </select>
               <div className="flex justify-end gap-2 pt-2">
                 <button type="button" onClick={() => setShowCreateUser(false)} className="px-4 py-2 rounded-xl border border-slate-200 font-semibold">Cancel</button>
                 <button type="submit" className="px-4 py-2 rounded-xl bg-[#16A34A] hover:bg-[#15803D] font-bold text-white cursor-pointer">Create User</button>
@@ -660,15 +681,32 @@ export function AdminHierarchyView() {
               <button onClick={() => setPermUser(null)}><X className="w-5 h-5" /></button>
             </div>
             <div className="p-6 space-y-5">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs bg-slate-50 p-4 rounded-xl border border-slate-200">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs bg-slate-50 p-4 rounded-xl border border-slate-200">
                 <label>
                   <span className="text-slate-500 font-semibold block mb-1">Role</span>
                   <select value={editRoleDraft} onChange={(e) => setEditRoleDraft(e.target.value as RoleType)} className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2">
                     <option value="bdo">BDO</option>
-                    <option value="branch_manager">Branch Manager</option>
-                    <option value="regional_manager">Regional Manager</option>
-                    <option value="zonal_manager">Zonal Manager</option>
+                    <option value="branch_manager">Branch Manager (BDM)</option>
+                    <option value="regional_manager">Regional Manager (RM)</option>
+                    <option value="zonal_manager">Zonal Manager (ZM)</option>
                     <option value="super_admin">Super Admin</option>
+                  </select>
+                </label>
+                <label>
+                  <span className="text-slate-500 font-semibold block mb-1">Mobile Number</span>
+                  <input value={editPhoneDraft} onChange={(e) => setEditPhoneDraft(e.target.value)} placeholder="077..." className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2" />
+                </label>
+                <label>
+                  <span className="text-slate-500 font-semibold block mb-1">Reports To (BDM / RM / ZM Direct)</span>
+                  <select value={editReportsToDraft} onChange={(e) => setEditReportsToDraft(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2">
+                    <option value="">Auto by Branch / Region</option>
+                    {users
+                      .filter((u) => u.id !== permUser.id && (u.role === 'branch_manager' || u.role === 'regional_manager' || u.role === 'zonal_manager'))
+                      .map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.full_name} ({u.role === 'branch_manager' ? 'BDM' : u.role === 'regional_manager' ? 'RM' : 'ZM — Z Direct'})
+                        </option>
+                      ))}
                   </select>
                 </label>
                 <label>
@@ -679,9 +717,9 @@ export function AdminHierarchyView() {
                   </select>
                 </label>
                 <label>
-                  <span className="text-slate-500 font-semibold block mb-1">Region</span>
+                  <span className="text-slate-500 font-semibold block mb-1">Region (blank = Z Direct if Zone set)</span>
                   <select value={editRegionDraft} onChange={(e) => setEditRegionDraft(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2">
-                    <option value="">None</option>
+                    <option value="">None / ( Z Direct )</option>
                     {regions.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
                   </select>
                 </label>

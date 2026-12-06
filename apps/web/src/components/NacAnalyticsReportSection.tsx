@@ -49,7 +49,7 @@ interface NacAnalyticsReportSectionProps {
   onInspectBranch?: (branch: Branch) => void;
 }
 
-type NacTab = 'zones' | 'regions' | 'branches' | 'leaderboard';
+type NacTab = 'zones' | 'regions' | 'branches' | 'leaderboard' | 'bdm_payroll';
 
 function formatMonthLabel(ym: string): string {
   if (ym === 'ALL') return 'All Months';
@@ -123,8 +123,52 @@ export function NacAnalyticsReportSection({
   };
 
   const handleExportPdf = () => {
+    if (activeTab === 'bdm_payroll') {
+      void exportBrandedPdf({
+        title: `NAC BDM Ranking & Team Profitability Report — ${formatMonthLabel(report.selectedMonth)}`,
+        subtitle: `Includes BDM + Subordinate BDO Business, 10th Salary, 25th Commission & Incentives, and Branch Utilities/Rent`,
+        orientation: 'landscape',
+        summaryCards: [
+          { label: 'Total Capital Brought In', value: formatLKR(report.totals.investmentBrought) },
+          { label: 'Most Profitable BDM', value: report.mostProfitableBdm?.bdmName || 'N/A' },
+          { label: 'Leading BDO', value: report.leadingBdo?.fullName || 'N/A' },
+          { label: 'Net Territorial Profitability', value: formatLKR(report.totals.netProfitability) },
+        ],
+        columns: [
+          'Rank',
+          'BDM Name',
+          'Zone / Region',
+          'BDOs',
+          'Team Business',
+          'Performance / Amount',
+          '10th Salary',
+          '25th Comm & Inc.',
+          'Total Package',
+          'Rent+Elec+Water',
+          'Total Expenses',
+          'Net Profit',
+        ],
+        rows: report.bdmRankings.map((b, i) => [
+          i + 1,
+          b.bdmName,
+          `${b.zoneName} / ${b.regionOrDirectLabel}`,
+          b.subordinateBdoCount,
+          b.teamBusinessCount,
+          formatLKR(b.teamPerformanceAmount),
+          formatLKR(b.team10thSalary),
+          formatLKR(b.team25thCommission),
+          formatLKR(b.teamTotalPackage),
+          formatLKR(b.utilitiesAndRent),
+          formatLKR(b.totalExpenses),
+          formatLKR(b.netProfit),
+        ]),
+        filename: `NGZ-NAC-BDM-Ranking-${report.selectedMonth}`,
+      });
+      return;
+    }
+
     const rowsToPrint = activeTab === 'leaderboard' ? report.branches : activeRows;
-    exportBrandedPdf({
+    void exportBrandedPdf({
       title: `NAC Monthly Territory Profitability Report — ${formatMonthLabel(report.selectedMonth)}`,
       subtitle: `Nova Green Zest (Pvt) Ltd. | Capital Brought In vs. Rent, Light Bill, Water Bill, Salaries, Other OpEx & Commissions`,
       orientation: 'landscape',
@@ -235,8 +279,51 @@ export function NacAnalyticsReportSection({
       };
     };
 
+    const nacPayrollFormatted = report.staffPayrollRows.map((s) => ({
+      'Designation ': s.designation,
+      Name: s.isZoneDirect ? `${s.fullName} ( Z Direct )` : s.fullName,
+      Mobile: s.mobile,
+      'Business Count': s.businessCount,
+      'Performance/Amount': s.performanceAmount,
+      '10th Salary': s.salary10th,
+      '25th Commision & Incentives': s.commission25th,
+      Total: s.totalPackage,
+    }));
+
     exportMultiSheetExcel(
       [
+        {
+          sheetName: 'NAC Format (Payroll)',
+          rows: nacPayrollFormatted,
+          formulaCells: nacPayrollFormatted.map((row, idx) => {
+            const excelRow = idx + 2;
+            return {
+              cell: `H${excelRow}`,
+              formula: `F${excelRow}+G${excelRow}`,
+              value: row.Total,
+            };
+          }),
+        },
+        {
+          sheetName: 'BDM Team Ranking',
+          rows: report.bdmRankings.map((b, idx) => ({
+            Rank: idx + 1,
+            BDM: b.bdmName,
+            Mobile: b.mobile,
+            Zone: b.zoneName,
+            'Region / Reporting': b.regionOrDirectLabel,
+            Branch: b.branchName,
+            'Subordinate BDOs': b.subordinateBdoCount,
+            'Team Business Count': b.teamBusinessCount,
+            'Performance / Amount (LKR)': b.teamPerformanceAmount,
+            'BDM+BDO 10th Salary (LKR)': b.team10thSalary,
+            'BDM+BDO 25th Comm & Inc (LKR)': b.team25thCommission,
+            'BDO & BDM Total Package (LKR)': b.teamTotalPackage,
+            'Water / Light / Rent (LKR)': b.utilitiesAndRent,
+            'Total Expenses (LKR)': b.totalExpenses,
+            'Net Profit (LKR)': b.netProfit,
+          })),
+        },
         mapSheet(report.zones, 'Zones NAC'),
         mapSheet(report.regions, 'Regions NAC'),
         mapSheet(report.branches, 'Branches NAC'),
@@ -451,12 +538,13 @@ export function NacAnalyticsReportSection({
 
       {/* Expense Breakdown Pill Strip + Level Tabs */}
       <div className="px-6 py-3.5 bg-white border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-xl bg-slate-100 p-1">
+        <div className="inline-flex flex-wrap rounded-xl bg-slate-100 p-1">
           {[
             { id: 'zones' as const, label: `Zones (${report.zones.length})` },
             { id: 'regions' as const, label: `Regions (${report.regions.length})` },
             { id: 'branches' as const, label: `Branches (${report.branches.length})` },
             { id: 'leaderboard' as const, label: 'Top BDOs & Plans' },
+            { id: 'bdm_payroll' as const, label: `BDM & NAC Format (${report.bdmRankings.length})` },
           ].map((t) => (
             <button
               key={t.id}
@@ -600,6 +688,131 @@ export function NacAnalyticsReportSection({
                       </td>
                     </tr>
                   )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      ) : activeTab === 'bdm_payroll' ? (
+        <div className="p-6 space-y-6">
+          {/* Card 1: BDM Team Profitability Ranking */}
+          <div className="rounded-2xl border border-slate-200 overflow-hidden">
+            <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
+                  <Award className="w-4 h-4 text-[#16A34A]" /> BDM Team Profitability Ranking (BDM + Subordinate BDOs)
+                </h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Team Business Count &amp; Performance include BDM + subordinate BDOs. Total Package combines 10th Salary + 25th Commission &amp; Incentives plus Rent, Water &amp; Electricity overheads.
+                </p>
+              </div>
+              <span className="text-[11px] font-bold text-[#0D4A1F] bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200">
+                {report.bdmRankings.length} BDMs Ranked
+              </span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-slate-50 text-[10px] uppercase text-slate-500 border-b border-slate-200">
+                  <tr>
+                    <th className="py-2.5 px-3">#</th>
+                    <th className="py-2.5 px-3">BDM &amp; Territory</th>
+                    <th className="py-2.5 px-2.5 text-right">BDOs</th>
+                    <th className="py-2.5 px-2.5 text-right">Team Business</th>
+                    <th className="py-2.5 px-3 text-right">Performance / Amount</th>
+                    <th className="py-2.5 px-2.5 text-right">10th Salary</th>
+                    <th className="py-2.5 px-2.5 text-right">25th Comm &amp; Inc.</th>
+                    <th className="py-2.5 px-2.5 text-right">BDO+BDM Package</th>
+                    <th className="py-2.5 px-2.5 text-right">Rent+Elec+Water</th>
+                    <th className="py-2.5 px-3 text-right">Total Expenses</th>
+                    <th className="py-2.5 px-3 text-right">Net Profit</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {report.bdmRankings.map((b, i) => (
+                    <tr key={b.bdmId} className={`hover:bg-emerald-50/40 transition ${i === 0 && b.teamPerformanceAmount > 0 ? 'bg-emerald-50/30' : ''}`}>
+                      <td className="py-2.5 px-3 font-bold text-slate-500">{i === 0 ? '🏆 1' : i + 1}</td>
+                      <td className="py-2.5 px-3">
+                        <div className="font-bold text-slate-900">{b.bdmName}</div>
+                        <div className="text-[10px] text-slate-500">
+                          {b.zoneName} · {b.regionOrDirectLabel} · {b.branchName}
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-2.5 text-right font-semibold">{b.subordinateBdoCount}</td>
+                      <td className="py-2.5 px-2.5 text-right font-semibold">{b.teamBusinessCount}</td>
+                      <td className="py-2.5 px-3 text-right font-extrabold text-slate-900">{formatLKR(b.teamPerformanceAmount)}</td>
+                      <td className="py-2.5 px-2.5 text-right text-slate-600">{formatLKR(b.team10thSalary)}</td>
+                      <td className="py-2.5 px-2.5 text-right text-amber-700">{formatLKR(b.team25thCommission)}</td>
+                      <td className="py-2.5 px-2.5 text-right font-bold text-slate-800">{formatLKR(b.teamTotalPackage)}</td>
+                      <td className="py-2.5 px-2.5 text-right text-slate-600">{formatLKR(b.utilitiesAndRent)}</td>
+                      <td className="py-2.5 px-3 text-right font-bold text-rose-700">{formatLKR(b.totalExpenses)}</td>
+                      <td className={`py-2.5 px-3 text-right font-extrabold ${b.netProfit >= 0 ? 'text-[#15803D]' : 'text-rose-600'}`}>
+                        {formatLKR(b.netProfit)}
+                      </td>
+                    </tr>
+                  ))}
+                  {report.bdmRankings.length === 0 && (
+                    <tr>
+                      <td colSpan={11} className="py-8 text-center text-slate-400">
+                        No BDMs (Branch Managers) active yet. Assign BDMs and BDOs under Territories &amp; Staff.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Card 2: NAC Format.xlsx Sales Hierarchy Sheet */}
+          <div className="rounded-2xl border border-slate-200 overflow-hidden">
+            <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
+                  <Users className="w-4 h-4 text-[#16A34A]" /> NAC Sales Payroll Sheet (`NAC Format.xlsx` Standard)
+                </h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Ordered by Zone (ZM) → Region (RM) / ( Z Direct ) → BDM → BDO. Click <strong>Excel</strong> above to export this exact format.
+                </p>
+              </div>
+              <span className="text-[11px] text-slate-500">{report.staffPayrollRows.length} Sales Members</span>
+            </div>
+            <div className="overflow-x-auto max-h-96">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-slate-50 text-[10px] uppercase text-slate-500 border-b border-slate-200">
+                  <tr>
+                    <th className="py-2.5 px-3">Designation</th>
+                    <th className="py-2.5 px-3">Name</th>
+                    <th className="py-2.5 px-3">Mobile</th>
+                    <th className="py-2.5 px-3 text-right">Business Count</th>
+                    <th className="py-2.5 px-3 text-right">Performance / Amount</th>
+                    <th className="py-2.5 px-3 text-right">10th Salary</th>
+                    <th className="py-2.5 px-3 text-right">25th Commision &amp; Incentives</th>
+                    <th className="py-2.5 px-3 text-right">Total</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {report.staffPayrollRows.map((s) => (
+                    <tr key={s.staffId} className={s.designation === 'ZM' ? 'bg-emerald-50/40 font-semibold' : s.designation === 'RM' ? 'bg-slate-50/60' : ''}>
+                      <td className="py-2 px-3">
+                        <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-800 font-mono text-[10px] font-bold">
+                          {s.designation}
+                        </span>
+                      </td>
+                      <td className="py-2 px-3">
+                        <span className="font-bold text-slate-900">{s.fullName}</span>
+                        {s.isZoneDirect && (
+                          <span className="ml-2 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
+                            ( Z Direct )
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-2 px-3 font-mono text-[11px] text-slate-500">{s.mobile || '—'}</td>
+                      <td className="py-2 px-3 text-right font-semibold">{s.businessCount}</td>
+                      <td className="py-2 px-3 text-right font-bold text-slate-900">{formatLKR(s.performanceAmount)}</td>
+                      <td className="py-2 px-3 text-right text-slate-600">{formatLKR(s.salary10th)}</td>
+                      <td className="py-2 px-3 text-right text-amber-700">{formatLKR(s.commission25th)}</td>
+                      <td className="py-2 px-3 text-right font-extrabold text-[#0D4A1F]">{formatLKR(s.totalPackage)}</td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
