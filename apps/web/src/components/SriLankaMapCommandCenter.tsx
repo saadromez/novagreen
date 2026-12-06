@@ -57,6 +57,8 @@ interface SriLankaMapCommandCenterProps {
   initialZoneId?: string | null;
   initialRegionId?: string | null;
   initialBranchId?: string | null;
+  scopedOnly?: boolean;
+  scopeLabel?: string;
 }
 
 interface ViewBoxRect {
@@ -159,6 +161,8 @@ export function SriLankaMapCommandCenter({
   initialZoneId = null,
   initialRegionId = null,
   initialBranchId = null,
+  scopedOnly = false,
+  scopeLabel,
 }: SriLankaMapCommandCenterProps) {
   const [selectedZoneId, setSelectedZoneId] = useState<string | null>(initialZoneId);
   const [selectedRegionId, setSelectedRegionId] = useState<string | null>(initialRegionId);
@@ -506,6 +510,10 @@ export function SriLankaMapCommandCenter({
   };
 
   const handleSelectZone = (zoneId: string | null) => {
+    if (scopedOnly) {
+      if (initialRegionId || initialBranchId) return;
+      if (!zoneId || !zones.some((z) => z.id === zoneId)) return;
+    }
     if (initialZoneId && zoneId !== initialZoneId) return;
     setSelectedZoneId(zoneId);
     setSelectedRegionId(null);
@@ -514,17 +522,25 @@ export function SriLankaMapCommandCenter({
   };
 
   const handleSelectRegion = (region: Region) => {
+    if (scopedOnly) {
+      if (initialBranchId) return;
+      if (!regions.some((r) => r.id === region.id)) return;
+    }
     if (initialRegionId && region.id !== initialRegionId) return;
-    setSelectedZoneId(region.zone_id);
+    setSelectedZoneId(zones.some((z) => z.id === region.zone_id) ? region.zone_id : null);
     setSelectedRegionId(region.id);
     setSelectedBranchId(null);
     setManualZoomScale(1);
   };
 
   const handleSelectBranch = (branch: Branch) => {
+    if (scopedOnly) {
+      if (!branches.some((b) => b.id === branch.id)) return;
+      if (initialBranchId && branch.id !== initialBranchId) return;
+    }
     const parentRegion = regions.find((r) => r.id === branch.region_id) || null;
     if (parentRegion) {
-      setSelectedZoneId(parentRegion.zone_id);
+      setSelectedZoneId(zones.some((z) => z.id === parentRegion.zone_id) ? parentRegion.zone_id : null);
       setSelectedRegionId(parentRegion.id);
     }
     setSelectedBranchId(branch.id);
@@ -538,6 +554,8 @@ export function SriLankaMapCommandCenter({
       handleSelectRegion(st.region);
     } else if (st.zone) {
       handleSelectZone(st.zone.id);
+    } else if (st.branches.length === 1 && scopedOnly) {
+      handleSelectBranch(st.branches[0]);
     }
   };
 
@@ -558,23 +576,29 @@ export function SriLankaMapCommandCenter({
           <div>
             <div className="flex items-center gap-2">
               <h2 className="text-sm sm:text-base font-extrabold text-slate-900 tracking-tight">
-                Territory Map
+                {scopedOnly ? scopeLabel || 'My Territory Map' : 'Territory Map'}
               </h2>
-              <InfoTip text="Click any district or branch pin to filter metrics by Zone, Region, or Branch." />
+              <InfoTip
+                text={
+                  scopedOnly
+                    ? 'Restricted to your assigned territory hierarchy and subordinate branches.'
+                    : 'Click any district or branch pin to filter metrics by Zone, Region, or Branch.'
+                }
+              />
               <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200/80 text-[#0D4A1F] text-[10px] font-bold uppercase tracking-wider">
-                25 Districts · {monthDisplayLabel}
+                {scopedOnly ? 'Scoped View' : '25 Districts'} · {monthDisplayLabel}
               </span>
             </div>
             {/* Interactive Breadcrumb */}
             <div className="flex items-center flex-wrap gap-1 text-xs text-slate-500 mt-0.5">
               <button
                 onClick={resetToScopeFloor}
-                disabled={Boolean(initialZoneId)}
+                disabled={scopedOnly || Boolean(initialZoneId || initialRegionId || initialBranchId)}
                 className={`hover:text-[#0D4A1F] transition ${
                   !activeZone && !activeRegion && !activeBranch ? 'text-[#0D4A1F] font-semibold' : ''
-                } ${initialZoneId ? 'cursor-default' : 'cursor-pointer'}`}
+                } ${scopedOnly || initialZoneId || initialRegionId || initialBranchId ? 'cursor-default' : 'cursor-pointer'}`}
               >
-                All Island
+                {scopedOnly ? scopeLabel || 'My Scope' : 'All Island'}
               </button>
               {activeZone && (
                 <>

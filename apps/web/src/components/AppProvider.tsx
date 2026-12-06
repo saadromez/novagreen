@@ -3,12 +3,14 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import {
+  buildUserHierarchyScope,
   DEFAULT_ROLE_PERMISSIONS,
   resolveEffectivePermissions,
   type AuditLog,
   type Branch,
   type Commission,
   type Expense,
+  type HierarchyScope,
   type InvestmentPlan,
   type Investor,
   type InvestorDocument,
@@ -39,6 +41,7 @@ interface AppContextValue {
   session: Session | null;
   currentUser: UserProfile | null;
   permissions: PermissionMatrix;
+  hierarchyScope: HierarchyScope;
   zones: Zone[];
   regions: Region[];
   branches: Branch[];
@@ -59,6 +62,7 @@ interface AppContextValue {
   signIn: (email: string, password: string) => Promise<{ error?: string }>;
   signOut: () => Promise<void>;
   refreshAll: () => Promise<void>;
+  refreshUsers: () => Promise<void>;
   apiFetch: (path: string, init?: RequestInit) => Promise<Response>;
 }
 
@@ -132,7 +136,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       sb.from('project_allocations').select('*').order('allocation_date', { ascending: false }),
       sb.from('project_revenues').select('*').order('received_date', { ascending: false }),
       sb.from('expenses').select('*').order('expense_date', { ascending: false }),
-      sb.from('audit_logs').select('*').order('created_at', { ascending: false }).limit(100),
+      sb.from('audit_logs').select('*').order('created_at', { ascending: false }).limit(1000),
     ]);
 
     if (profileRes.data) setLiveProfile(profileRes.data as UserProfile);
@@ -243,11 +247,52 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
     setSession(null);
     setLiveProfile(null);
+    setZones([]);
+    setRegions([]);
+    setBranches([]);
+    setUsers([]);
+    setInvestors([]);
+    setInvestorDocuments([]);
+    setProposals([]);
+    setCommissions([]);
+    setPayouts([]);
+    setProjects([]);
+    setAllocations([]);
+    setRevenues([]);
+    setExpenses([]);
+    setAuditLogs([]);
+  }, []);
+
+  const refreshUsers = useCallback(async () => {
+    if (!isSupabaseConfigured()) return;
+    const sb = getSupabaseBrowser();
+    const [usersRes, zonesRes, regionsRes, branchesRes] = await Promise.all([
+      sb.from('user_profiles').select('*').order('full_name'),
+      sb.from('zones').select('*').order('name'),
+      sb.from('regions').select('*').order('name'),
+      sb.from('branches').select('*').order('name'),
+    ]);
+    if (usersRes.data) setUsers(usersRes.data as UserProfile[]);
+    if (zonesRes.data) setZones(zonesRes.data as Zone[]);
+    if (regionsRes.data) setRegions(regionsRes.data as Region[]);
+    if (branchesRes.data) setBranches(branchesRes.data as Branch[]);
   }, []);
 
   const permissions = useMemo(
     () => resolveEffectivePermissions(liveProfile, roleTemplates),
     [liveProfile, roleTemplates]
+  );
+
+  const hierarchyScope = useMemo(
+    () =>
+      buildUserHierarchyScope({
+        currentUser: liveProfile,
+        zones,
+        regions,
+        branches,
+        users,
+      }),
+    [liveProfile, zones, regions, branches, users]
   );
 
   const apiFetch = useCallback(
@@ -272,6 +317,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     session,
     currentUser: liveProfile,
     permissions,
+    hierarchyScope,
     zones,
     regions,
     branches,
@@ -292,6 +338,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     signIn,
     signOut,
     refreshAll,
+    refreshUsers,
     apiFetch,
   };
 

@@ -85,6 +85,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
   const {
     currentUser,
     permissions,
+    hierarchyScope,
     proposals,
     investors,
     investorDocuments,
@@ -342,6 +343,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
 
   const filteredProposals = useMemo(() => {
     return proposals.filter((p) => {
+      if (!hierarchyScope.canSeeProposal(p)) return false;
       if (statusFilter === 'pending_all' && !p.status.startsWith('pending')) return false;
       if (statusFilter !== 'all' && statusFilter !== 'pending_all' && p.status !== statusFilter) return false;
       if (searchQuery) {
@@ -355,20 +357,14 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
       }
       return true;
     });
-  }, [proposals, statusFilter, searchQuery, investors, plans, agreementMap]);
+  }, [proposals, hierarchyScope, statusFilter, searchQuery, investors, plans, agreementMap]);
 
   const canActOnProposal = (p: Proposal): { canApprove: boolean; canReject: boolean } => {
     if (p.status === 'approved' || p.status === 'rejected') return { canApprove: false, canReject: false };
-    const isAdmin = canPerform(permissions, 'proposals', 'approve_admin');
-    const canApprove =
-      isAdmin ||
-      (p.status === 'pending_branch' && canPerform(permissions, 'proposals', 'approve_branch')) ||
-      (p.status === 'pending_region' && canPerform(permissions, 'proposals', 'approve_region')) ||
-      (p.status === 'pending_zone' && canPerform(permissions, 'proposals', 'approve_zone'));
-
+    const isAdmin = hierarchyScope.isAdmin || canPerform(permissions, 'proposals', 'approve_admin');
     return {
-      canApprove,
-      canReject: (canApprove || p.status === 'returned') && canPerform(permissions, 'proposals', 'reject'),
+      canApprove: isAdmin,
+      canReject: isAdmin && canPerform(permissions, 'proposals', 'reject'),
     };
   };
 
@@ -810,7 +806,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
           <InfoTip text="Create, review, and approve investment proposals and legal agreements." />
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {canPerform(permissions, 'proposals', 'export') && (
+          {hierarchyScope.isAdmin && canPerform(permissions, 'proposals', 'export') && (
             <>
               <button
                 onClick={() => handleExportProposals('excel')}

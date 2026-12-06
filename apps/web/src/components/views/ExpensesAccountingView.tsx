@@ -17,6 +17,7 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
   const {
     currentUser,
     permissions,
+    hierarchyScope,
     proposals,
     commissions,
     projects,
@@ -31,16 +32,20 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
     apiFetch,
   } = useApp();
 
-  const [tab, setTab] = useState<'expenses' | 'salary' | 'accounting'>(defaultTab);
+  const isAdmin = hierarchyScope.isAdmin;
+  const availableBranches = isAdmin ? branches : hierarchyScope.scopedBranches;
+  const [tab, setTab] = useState<'expenses' | 'salary' | 'accounting'>(isAdmin ? defaultTab : 'expenses');
+  const activeTab = isAdmin ? tab : 'expenses';
   const [scopeFilter, setScopeFilter] = useState<'all' | ExpenseScope>('all');
+  const [expenseMonthFilter, setExpenseMonthFilter] = useState<string>('');
   const [showAddExp, setShowAddExp] = useState(false);
   const [editingExpId, setEditingExpId] = useState<string | null>(null);
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [savingExp, setSavingExp] = useState(false);
   const { previewTarget, openPreview, closePreview } = useReceiptPreview();
   const [expForm, setExpForm] = useState({
-    scope: 'general' as ExpenseScope,
-    branch_id: branches[0]?.id || '',
+    scope: (isAdmin ? 'general' : 'branch') as ExpenseScope,
+    branch_id: availableBranches[0]?.id || '',
     project_id: projects[0]?.id || '',
     category: 'Operations & Utilities',
     title: '',
@@ -50,6 +55,11 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
     vendor_name: '',
   });
 
+  const scopedExpenses = useMemo(
+    () => expenses.filter((e) => hierarchyScope.canSeeExpense(e)),
+    [expenses, hierarchyScope]
+  );
+
   const summary = useMemo(
     () =>
       calculateCapitalPoolAndPnL({
@@ -58,16 +68,19 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
         projects,
         allocations,
         revenues,
-        expenses,
+        expenses: scopedExpenses,
         payouts,
       }),
-    [proposals, commissions, projects, allocations, revenues, expenses, payouts]
+    [proposals, commissions, projects, allocations, revenues, scopedExpenses, payouts]
   );
 
   const filteredExpenses = useMemo(() => {
-    if (scopeFilter === 'all') return expenses;
-    return expenses.filter((e) => e.scope === scopeFilter);
-  }, [expenses, scopeFilter]);
+    return scopedExpenses.filter((e) => {
+      if (isAdmin && scopeFilter !== 'all' && e.scope !== scopeFilter) return false;
+      if (expenseMonthFilter && !e.expense_date.startsWith(expenseMonthFilter)) return false;
+      return true;
+    });
+  }, [scopedExpenses, scopeFilter, expenseMonthFilter, isAdmin]);
 
   // Unified chronological Cash Flow Ledger
   const cashFlowLedger = useMemo(() => {
@@ -451,13 +464,15 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <h1 className="text-2xl font-bold text-slate-900">
-            {tab === 'expenses' ? 'Expenses' : tab === 'salary' ? 'Salary Sheets' : 'Accounting'}
+            {activeTab === 'expenses' ? 'Expenses' : activeTab === 'salary' ? 'Salary Sheets' : 'Accounting'}
           </h1>
           <InfoTip
             text={
-              tab === 'expenses'
-                ? 'Manage general, branch & project operational expenses with receipts and approvals.'
-                : tab === 'salary'
+              activeTab === 'expenses'
+                ? isAdmin
+                  ? 'Manage general, branch & project operational expenses with receipts and approvals.'
+                  : 'View and submit branch expenses within your assigned territory scope.'
+                : activeTab === 'salary'
                 ? 'Customizable monthly staff salary sheets with custom allowances, bonuses, deductions, Excel/PDF exports & individual payslips.'
                 : 'Financial statements, ledger entries, investor liabilities & audit trail.'
             }
@@ -465,33 +480,35 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-xl bg-white border border-slate-200 p-1">
-            <button
-              onClick={() => setTab('expenses')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition ${
-                tab === 'expenses' ? 'bg-[#16A34A] text-white' : 'text-slate-600 hover:bg-slate-50'
-              }`}
-            >
-              <Receipt className="w-3.5 h-3.5" /> Expenses
-            </button>
-            <button
-              onClick={() => setTab('salary')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition ${
-                tab === 'salary' ? 'bg-[#16A34A] text-white' : 'text-slate-600 hover:bg-slate-50'
-              }`}
-            >
-              <Calculator className="w-3.5 h-3.5" /> Salary Sheets
-            </button>
-            <button
-              onClick={() => setTab('accounting')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition ${
-                tab === 'accounting' ? 'bg-[#16A34A] text-white' : 'text-slate-600 hover:bg-slate-50'
-              }`}
-            >
-              <BookOpen className="w-3.5 h-3.5" /> Accounting Suite
-            </button>
-          </div>
-          {tab === 'expenses' && (
+          {isAdmin && (
+            <div className="inline-flex rounded-xl bg-white border border-slate-200 p-1">
+              <button
+                onClick={() => setTab('expenses')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition ${
+                  activeTab === 'expenses' ? 'bg-[#16A34A] text-white' : 'text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                <Receipt className="w-3.5 h-3.5" /> Expenses
+              </button>
+              <button
+                onClick={() => setTab('salary')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition ${
+                  activeTab === 'salary' ? 'bg-[#16A34A] text-white' : 'text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                <Calculator className="w-3.5 h-3.5" /> Salary Sheets
+              </button>
+              <button
+                onClick={() => setTab('accounting')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition ${
+                  activeTab === 'accounting' ? 'bg-[#16A34A] text-white' : 'text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                <BookOpen className="w-3.5 h-3.5" /> Accounting Suite
+              </button>
+            </div>
+          )}
+          {isAdmin && activeTab === 'expenses' && (
             <button
               onClick={exportFullAccountingWorkbook}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0D4A1F] text-[#C4E344] text-xs font-bold cursor-pointer"
@@ -502,40 +519,65 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
         </div>
       </div>
 
-      {tab === 'salary' ? (
+      {activeTab === 'salary' && isAdmin ? (
         <SalarySheetsPanel />
-      ) : tab === 'expenses' ? (
+      ) : activeTab === 'expenses' ? (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex gap-2">
-              {(['all', 'general', 'branch', 'project'] as const).map((sc) => (
-                <button
-                  key={sc}
-                  onClick={() => setScopeFilter(sc)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold capitalize cursor-pointer ${
-                    scopeFilter === sc ? 'bg-[#0D4A1F] text-white' : 'bg-white border border-slate-200 text-slate-600'
-                  }`}
-                >
-                  {sc === 'all' ? 'All Scopes' : `${sc} Expenses`}
-                </button>
-              ))}
+              {isAdmin ? (
+                (['all', 'general', 'branch', 'project'] as const).map((sc) => (
+                  <button
+                    key={sc}
+                    onClick={() => setScopeFilter(sc)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold capitalize cursor-pointer ${
+                      scopeFilter === sc ? 'bg-[#0D4A1F] text-white' : 'bg-white border border-slate-200 text-slate-600'
+                    }`}
+                  >
+                    {sc === 'all' ? 'All Scopes' : `${sc} Expenses`}
+                  </button>
+                ))
+              ) : (
+                <span className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-[#0D4A1F] text-white">
+                  My Scoped Branch Expenses
+                </span>
+              )}
             </div>
-            <div className="flex gap-2">
-              <button
-                onClick={exportExpensesPdf}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 cursor-pointer"
-              >
-                <FileText className="w-3.5 h-3.5" /> Expenses PDF
-              </button>
-              {(canPerform(permissions, 'expenses', 'create_general') ||
-                canPerform(permissions, 'expenses', 'create_branch') ||
-                canPerform(permissions, 'expenses', 'create_project')) && (
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5">
+                <input
+                  type="month"
+                  value={expenseMonthFilter}
+                  onChange={(e) => setExpenseMonthFilter(e.target.value)}
+                  title="Filter expenses by month & year (blank = All History)"
+                  className="bg-transparent text-xs font-semibold text-slate-700 outline-none"
+                />
+                {expenseMonthFilter && (
+                  <button
+                    type="button"
+                    onClick={() => setExpenseMonthFilter('')}
+                    className="text-[10px] font-bold text-emerald-700 hover:underline cursor-pointer"
+                  >
+                    All History
+                  </button>
+                )}
+              </div>
+              {isAdmin && (
+                <button
+                  onClick={exportExpensesPdf}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 cursor-pointer"
+                >
+                  <FileText className="w-3.5 h-3.5" /> Expenses PDF
+                </button>
+              )}
+              {(isAdmin ||
+                (availableBranches.length > 0 && canPerform(permissions, 'expenses', 'create_branch'))) && (
                 <button
                   onClick={() => {
                     setEditingExpId(null);
                     setExpForm({
-                      scope: 'general',
-                      branch_id: branches[0]?.id || '',
+                      scope: isAdmin ? 'general' : 'branch',
+                      branch_id: availableBranches[0]?.id || '',
                       project_id: projects[0]?.id || '',
                       category: 'Operations & Utilities',
                       title: '',
@@ -774,16 +816,16 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
             <form onSubmit={handleAddExpense} className="p-5 space-y-3 text-sm">
               <div className="grid grid-cols-2 gap-3">
                 <select value={expForm.scope} onChange={(e) => setExpForm({ ...expForm, scope: e.target.value as ExpenseScope })} className="rounded-xl border border-slate-200 px-3 py-2">
-                  {canPerform(permissions, 'expenses', 'create_general') && <option value="general">General / Head Office</option>}
-                  {canPerform(permissions, 'expenses', 'create_branch') && <option value="branch">Branch Expense</option>}
-                  {canPerform(permissions, 'expenses', 'create_project') && <option value="project">Project Expense</option>}
+                  {isAdmin && canPerform(permissions, 'expenses', 'create_general') && <option value="general">General / Head Office</option>}
+                  {(isAdmin || canPerform(permissions, 'expenses', 'create_branch')) && <option value="branch">Branch Expense</option>}
+                  {isAdmin && canPerform(permissions, 'expenses', 'create_project') && <option value="project">Project Expense</option>}
                 </select>
                 {expForm.scope === 'branch' && (
-                  <select value={expForm.branch_id} onChange={(e) => setExpForm({ ...expForm, branch_id: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2">
-                    {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                  <select required value={expForm.branch_id} onChange={(e) => setExpForm({ ...expForm, branch_id: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2">
+                    {availableBranches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
                   </select>
                 )}
-                {expForm.scope === 'project' && (
+                {isAdmin && expForm.scope === 'project' && (
                   <select value={expForm.project_id} onChange={(e) => setExpForm({ ...expForm, project_id: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2">
                     {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                   </select>

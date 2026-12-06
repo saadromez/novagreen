@@ -122,48 +122,62 @@ export function NacAnalyticsReportSection({
     }
   };
 
+  const handleExportNacFormatPdf = () => {
+    const totalPerf = report.staffPayrollRows.reduce((s, r) => s + r.performanceAmount, 0);
+    const total10th = report.staffPayrollRows.reduce((s, r) => s + r.salary10th, 0);
+    const total25th = report.staffPayrollRows.reduce((s, r) => s + r.commission25th, 0);
+    const grandTotal = report.staffPayrollRows.reduce((s, r) => s + r.totalPackage, 0);
+    const totalBiz = report.staffPayrollRows.reduce((s, r) => s + r.businessCount, 0);
+
+    void exportBrandedPdf({
+      title: `NAC Format Staff Payroll & Performance Report — ${formatMonthLabel(report.selectedMonth)}`,
+      subtitle: `Nova Green Zest (Pvt) Ltd. | Hierarchical ZM → RM → (Z Direct) → BDM → BDO Business, 10th Salary & 25th Commission Schedule`,
+      orientation: 'landscape',
+      summaryCards: [
+        { label: 'Total Performance / Volume', value: formatLKR(totalPerf) },
+        { label: '10th Salary Total', value: formatLKR(total10th) },
+        { label: '25th Comm. & Incentives', value: formatLKR(total25th) },
+        { label: 'Grand Total Package', value: formatLKR(grandTotal) },
+      ],
+      columns: [
+        'Designation',
+        'Name',
+        'Mobile',
+        'Business Count',
+        'Performance / Amount',
+        '10th Salary',
+        '25th Commision & Incentives',
+        'Total',
+      ],
+      rows: [
+        ...report.staffPayrollRows.map((s) => [
+          s.designation,
+          s.isZoneDirect ? `${s.fullName} ( Z Direct )` : s.fullName,
+          s.mobile || '—',
+          s.businessCount,
+          formatLKR(s.performanceAmount),
+          formatLKR(s.salary10th),
+          formatLKR(s.commission25th),
+          formatLKR(s.totalPackage),
+        ]),
+        [
+          'TOTAL',
+          `${report.staffPayrollRows.length} Staff Members`,
+          '—',
+          totalBiz,
+          formatLKR(totalPerf),
+          formatLKR(total10th),
+          formatLKR(total25th),
+          formatLKR(grandTotal),
+        ],
+      ],
+      filename: `NGZ-NAC-Format-${report.selectedMonth}.pdf`,
+    });
+  };
+
   const handleExportPdf = () => {
     if (activeTab === 'bdm_payroll') {
-      void exportBrandedPdf({
-        title: `NAC BDM Ranking & Team Profitability Report — ${formatMonthLabel(report.selectedMonth)}`,
-        subtitle: `Includes BDM + Subordinate BDO Business, 10th Salary, 25th Commission & Incentives, and Branch Utilities/Rent`,
-        orientation: 'landscape',
-        summaryCards: [
-          { label: 'Total Capital Brought In', value: formatLKR(report.totals.investmentBrought) },
-          { label: 'Most Profitable BDM', value: report.mostProfitableBdm?.bdmName || 'N/A' },
-          { label: 'Leading BDO', value: report.leadingBdo?.fullName || 'N/A' },
-          { label: 'Net Territorial Profitability', value: formatLKR(report.totals.netProfitability) },
-        ],
-        columns: [
-          'Rank',
-          'BDM Name',
-          'Zone / Region',
-          'BDOs',
-          'Team Business',
-          'Performance / Amount',
-          '10th Salary',
-          '25th Comm & Inc.',
-          'Total Package',
-          'Rent+Elec+Water',
-          'Total Expenses',
-          'Net Profit',
-        ],
-        rows: report.bdmRankings.map((b, i) => [
-          i + 1,
-          b.bdmName,
-          `${b.zoneName} / ${b.regionOrDirectLabel}`,
-          b.subordinateBdoCount,
-          b.teamBusinessCount,
-          formatLKR(b.teamPerformanceAmount),
-          formatLKR(b.team10thSalary),
-          formatLKR(b.team25thCommission),
-          formatLKR(b.teamTotalPackage),
-          formatLKR(b.utilitiesAndRent),
-          formatLKR(b.totalExpenses),
-          formatLKR(b.netProfit),
-        ]),
-        filename: `NGZ-NAC-BDM-Ranking-${report.selectedMonth}`,
-      });
+      handleExportNacFormatPdf();
       return;
     }
 
@@ -211,7 +225,7 @@ export function NacAnalyticsReportSection({
         formatLKR(r.netProfitability),
         `${r.profitMarginPct.toFixed(1)}%`,
       ]),
-      filename: `NGZ-NAC-Report-${report.selectedMonth}`,
+      filename: `NGZ-NAC-Territory-Report-${report.selectedMonth}.pdf`,
     });
   };
 
@@ -366,9 +380,9 @@ export function NacAnalyticsReportSection({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-sm sm:text-base font-extrabold text-slate-900 tracking-tight">
-              Territory Analytics
+              NAC Format &amp; Territory Analytics
             </h2>
-            <InfoTip text="Compares capital brought by every Zone, Region & Branch against Rent, Light Bill, Water Bill, Salaries & Commissions." />
+            <InfoTip text="View all historical months or any selected month. Exports NAC Format.xlsx (Payroll & Hierarchy), BDM Ranking, and Territory P&L PDF/Excel reports." />
             <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200/80 text-[#0D4A1F] text-[10px] font-bold uppercase tracking-wider">
               {formatMonthLabel(report.selectedMonth)}
             </span>
@@ -384,27 +398,53 @@ export function NacAnalyticsReportSection({
               aria-label="Select Analytics Month"
               className="bg-transparent text-xs font-semibold text-slate-800 outline-none cursor-pointer"
             >
-              <option value="ALL">All Months</option>
-              {report.availableMonths.map((m) => (
-                <option key={m} value={m}>
-                  {formatMonthLabel(m)}
-                </option>
-              ))}
+              <option value="ALL">All Months (Full History)</option>
+              {Array.from(
+                new Set([
+                  ...report.availableMonths,
+                  ...(selectedMonth !== 'ALL' ? [selectedMonth] : []),
+                ])
+              )
+                .sort((a, b) => b.localeCompare(a))
+                .map((m) => (
+                  <option key={m} value={m}>
+                    {formatMonthLabel(m)}
+                  </option>
+                ))}
             </select>
           </div>
 
+          <input
+            type="month"
+            value={selectedMonth === 'ALL' ? '' : selectedMonth}
+            onChange={(e) => onMonthChange(e.target.value || 'ALL')}
+            title="Jump to any historical month & year"
+            aria-label="Jump to historical month"
+            className="rounded-xl border border-slate-200/80 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700"
+          />
+
           <button
-            onClick={handleExportPdf}
+            onClick={handleExportNacFormatPdf}
+            title="Download NAC Format Payroll & Hierarchy PDF"
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0D4A1F] hover:bg-[#083615] text-[#C4E344] text-xs font-bold transition cursor-pointer"
           >
-            <Download className="w-3.5 h-3.5" /> PDF
+            <Download className="w-3.5 h-3.5" /> NAC PDF
+          </button>
+
+          <button
+            onClick={handleExportPdf}
+            title="Download Current Territory / BDM Tab PDF"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-[#0D4A1F] text-xs font-bold transition cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" /> Territory PDF
           </button>
 
           <button
             onClick={handleExportExcel}
+            title="Download NAC Format.xlsx Multi-Sheet Excel Workbook"
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold transition cursor-pointer"
           >
-            <FileSpreadsheet className="w-3.5 h-3.5 text-[#16A34A]" /> Excel
+            <FileSpreadsheet className="w-3.5 h-3.5 text-[#16A34A]" /> NAC Excel (.xlsx)
           </button>
         </div>
       </div>

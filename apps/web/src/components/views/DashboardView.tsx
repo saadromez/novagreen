@@ -19,6 +19,7 @@ export function DashboardView({
   const {
     currentUser,
     permissions,
+    hierarchyScope,
     zones,
     regions,
     branches,
@@ -34,36 +35,45 @@ export function DashboardView({
   } = useApp();
 
   const [nacMonth, setNacMonth] = useState<string>('ALL');
+  const isAdmin = hierarchyScope.isAdmin;
 
-  // Scope proposals & financials for non-national roles
-  const scopedProposals = useMemo(() => {
-    if (!currentUser || canPerform(permissions, 'dashboard', 'view_national')) {
-      return proposals;
-    }
-    if (canPerform(permissions, 'dashboard', 'view_zone') && currentUser.zone_id) {
-      return proposals.filter((p) => p.zone_id === currentUser.zone_id || p.bdo_id === currentUser.id);
-    }
-    if (canPerform(permissions, 'dashboard', 'view_region') && currentUser.region_id) {
-      return proposals.filter((p) => p.region_id === currentUser.region_id || p.bdo_id === currentUser.id);
-    }
-    if (canPerform(permissions, 'dashboard', 'view_branch') && currentUser.branch_id) {
-      return proposals.filter((p) => p.branch_id === currentUser.branch_id || p.bdo_id === currentUser.id);
-    }
-    return proposals.filter((p) => p.bdo_id === currentUser.id || p.submitted_by === currentUser.id);
-  }, [proposals, currentUser, permissions]);
+  const scopedProposals = useMemo(
+    () => proposals.filter((p) => hierarchyScope.canSeeProposal(p)),
+    [proposals, hierarchyScope]
+  );
+
+  const scopedPropIds = useMemo(
+    () => new Set(scopedProposals.map((p) => p.id)),
+    [scopedProposals]
+  );
+
+  const scopedCommissions = useMemo(
+    () => commissions.filter((c) => hierarchyScope.canSeeCommission(c)),
+    [commissions, hierarchyScope]
+  );
+
+  const scopedExpenses = useMemo(
+    () => expenses.filter((e) => hierarchyScope.canSeeExpense(e)),
+    [expenses, hierarchyScope]
+  );
+
+  const scopedPayouts = useMemo(
+    () => payouts.filter((pay) => hierarchyScope.canSeePayout(pay, scopedPropIds)),
+    [payouts, hierarchyScope, scopedPropIds]
+  );
 
   const summary = useMemo(
     () =>
       calculateCapitalPoolAndPnL({
         proposals: scopedProposals,
-        commissions,
-        projects,
-        allocations,
-        revenues,
-        expenses,
-        payouts,
+        commissions: scopedCommissions,
+        projects: isAdmin ? projects : [],
+        allocations: isAdmin ? allocations : [],
+        revenues: isAdmin ? revenues : [],
+        expenses: scopedExpenses,
+        payouts: scopedPayouts,
       }),
-    [scopedProposals, commissions, projects, allocations, revenues, expenses, payouts]
+    [scopedProposals, scopedCommissions, isAdmin, projects, allocations, revenues, scopedExpenses, scopedPayouts]
   );
 
   const pendingApprovalsCount = useMemo(
@@ -73,10 +83,10 @@ export function DashboardView({
 
   const myCommissionsTotal = useMemo(() => {
     if (!currentUser) return 0;
-    return commissions
+    return scopedCommissions
       .filter((c) => c.staff_id === currentUser.id)
       .reduce((s, c) => s + Number(c.commission_amount || 0), 0);
-  }, [commissions, currentUser]);
+  }, [scopedCommissions, currentUser]);
 
   // Build monthly performance series from approved proposals + revenues
   const areaSeries = useMemo(() => {
@@ -90,48 +100,54 @@ export function DashboardView({
   }, [summary.grossCapitalCollected]);
 
   const donutSegments = useMemo(
-    () => [
-      { label: 'Deployed in Projects', value: summary.capitalDeployedToProjects, color: '#16A34A' },
-      { label: 'Unallocated Pool', value: Math.max(0, summary.unallocatedLiquidCapital), color: '#22C55E' },
-      { label: 'Staff Commissions', value: summary.totalCommissionsAllocated, color: '#F59E0B' },
-      { label: 'Operating Expenses', value: summary.totalOperatingExpenses, color: '#0D4A1F' },
-    ],
-    [summary]
+    () =>
+      isAdmin
+        ? [
+            { label: 'Deployed in Projects', value: summary.capitalDeployedToProjects, color: '#16A34A' },
+            { label: 'Unallocated Pool', value: Math.max(0, summary.unallocatedLiquidCapital), color: '#22C55E' },
+            { label: 'Staff Commissions', value: summary.totalCommissionsAllocated, color: '#F59E0B' },
+            { label: 'Operating Expenses', value: summary.totalOperatingExpenses, color: '#0D4A1F' },
+          ]
+        : [
+            { label: 'Active Portfolio Principal', value: summary.grossCapitalCollected, color: '#16A34A' },
+            { label: 'Team Commissions', value: summary.totalCommissionsAllocated, color: '#F59E0B' },
+            { label: 'Scoped Expenses', value: summary.totalOperatingExpenses, color: '#0D4A1F' },
+          ],
+    [summary, isAdmin]
   );
 
-  const isExecutive = canPerform(permissions, 'dashboard', 'view_national') || canPerform(permissions, 'dashboard', 'view_zone');
-  const isAdminApprover =
-    currentUser?.role === 'super_admin' ||
-    canPerform(permissions, 'proposals', 'approve_admin') ||
-    canPerform(permissions, 'expenses', 'approve');
+  const isExecutive = isAdmin;
+  const isAdminApprover = isAdmin;
   const canSeeTerritoryMap =
-    canPerform(permissions, 'dashboard', 'view_national') ||
-    canPerform(permissions, 'dashboard', 'view_zone') ||
-    canPerform(permissions, 'dashboard', 'view_region') ||
-    canPerform(permissions, 'dashboard', 'view_branch');
+    isAdmin ||
+    (currentUser?.role === 'zonal_manager' && hierarchyScope.scopedZones.length > 0) ||
+    (currentUser?.role === 'regional_manager' && hierarchyScope.scopedRegions.length > 0) ||
+    (currentUser?.role === 'branch_manager' && hierarchyScope.scopedBranches.length > 0);
 
-  const topProject = summary.projectWisePnL[0];
+  const topProject = isAdmin ? summary.projectWisePnL[0] : undefined;
 
   const reminders = useMemo(() => {
     const todayStr = new Date().toISOString().slice(0, 10);
     const plus7 = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
     const recentCutoff = new Date(Date.now() - 14 * 86400000).toISOString();
-    const unpaidPayouts = payouts.filter((p) => p.status !== 'paid');
+    const unpaidPayouts = scopedPayouts.filter((p) => p.status !== 'paid');
     const overdue = unpaidPayouts.filter((p) => p.due_date < todayStr);
     const dueWithin7Days = unpaidPayouts.filter((p) => p.due_date >= todayStr && p.due_date <= plus7);
-    const awaitingAdminProposals = proposals.filter((p) => p.status === 'pending_admin' || (isAdminApprover && p.status.startsWith('pending')));
-    const returnedToMe = proposals.filter(
+    const awaitingAdminProposals = isAdminApprover
+      ? scopedProposals.filter((p) => p.status === 'pending_admin' || p.status.startsWith('pending'))
+      : [];
+    const returnedToMe = scopedProposals.filter(
       (p) => p.status === 'returned' && (!currentUser || p.bdo_id === currentUser.id || isAdminApprover)
     );
-    const rejectedOrRefundedToMe = proposals.filter(
+    const rejectedOrRefundedToMe = scopedProposals.filter(
       (p) =>
         p.status === 'rejected' &&
         currentUser &&
         p.bdo_id === currentUser.id &&
         (p.updated_at || p.created_at || '') >= recentCutoff
     );
-    const pendingExp = expenses.filter((e) => e.status === 'pending');
-    const unpaidComms = commissions.filter((c) => c.status !== 'paid');
+    const pendingExp = isAdminApprover ? scopedExpenses.filter((e) => e.status === 'pending') : [];
+    const unpaidComms = scopedCommissions.filter((c) => c.status !== 'paid');
     return {
       overdueCount: overdue.length,
       overdueTotal: overdue.reduce((s, p) => s + Number(p.amount || 0), 0),
@@ -143,7 +159,7 @@ export function DashboardView({
       pendingExpCount: pendingExp.length,
       unpaidCommsCount: unpaidComms.length,
     };
-  }, [payouts, proposals, expenses, commissions, isAdminApprover, currentUser]);
+  }, [scopedPayouts, scopedProposals, scopedExpenses, scopedCommissions, isAdminApprover, currentUser]);
 
   return (
     <div className="space-y-4">
@@ -262,37 +278,46 @@ export function DashboardView({
       {/* 1. MAP FIRST & BIGGER — Interactive Sri Lanka Territory & NAC Command Map */}
       {canSeeTerritoryMap && (
         <SriLankaMapCommandCenter
-          zones={zones}
-          regions={regions}
-          branches={branches}
-          users={users}
-          proposals={proposals}
-          expenses={expenses}
+          zones={hierarchyScope.scopedZones}
+          regions={hierarchyScope.scopedRegions}
+          branches={hierarchyScope.scopedBranches}
+          users={hierarchyScope.scopedUsers}
+          proposals={scopedProposals}
+          expenses={scopedExpenses}
           plans={plans}
-          commissions={commissions}
+          commissions={scopedCommissions}
           selectedMonth={nacMonth}
           onMonthChange={setNacMonth}
+          scopedOnly={!isAdmin}
+          scopeLabel={
+            isAdmin
+              ? undefined
+              : currentUser?.role === 'zonal_manager'
+              ? `${hierarchyScope.scopedZones[0]?.name || 'My Zone'} Scope`
+              : currentUser?.role === 'regional_manager'
+              ? `${hierarchyScope.scopedRegions[0]?.name || 'My Region'} Scope`
+              : `${hierarchyScope.scopedBranches[0]?.name || 'My Branch'} Scope`
+          }
           initialZoneId={
-            !canPerform(permissions, 'dashboard', 'view_national') ? currentUser?.zone_id || null : null
+            !isAdmin && currentUser?.role === 'zonal_manager'
+              ? hierarchyScope.scopedZones[0]?.id || currentUser.zone_id || null
+              : null
           }
           initialRegionId={
-            !canPerform(permissions, 'dashboard', 'view_national') &&
-            !canPerform(permissions, 'dashboard', 'view_zone')
-              ? currentUser?.region_id || null
+            !isAdmin && currentUser?.role === 'regional_manager'
+              ? hierarchyScope.scopedRegions[0]?.id || currentUser.region_id || null
               : null
           }
           initialBranchId={
-            !canPerform(permissions, 'dashboard', 'view_national') &&
-            !canPerform(permissions, 'dashboard', 'view_zone') &&
-            !canPerform(permissions, 'dashboard', 'view_region')
-              ? currentUser?.branch_id || null
+            !isAdmin && currentUser?.role === 'branch_manager'
+              ? hierarchyScope.scopedBranches[0]?.id || currentUser.branch_id || null
               : null
           }
         />
       )}
 
-      {/* 2. NAC — CUSTOMER & TERRITORY MONTHLY ANALYTIC SYSTEM REPORT */}
-      {canSeeTerritoryMap && (
+      {/* 2. NAC — CUSTOMER & TERRITORY MONTHLY ANALYTIC SYSTEM REPORT (Admin Only) */}
+      {isAdmin && (
         <NacAnalyticsReportSection
           selectedMonth={nacMonth}
           onMonthChange={setNacMonth}
@@ -313,7 +338,7 @@ export function DashboardView({
         <div className="rounded-2xl bg-[#0D4A1F] text-white p-5 shadow-md border border-emerald-900/60 flex flex-col justify-between">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-emerald-100/80">
-              {isExecutive ? 'Gross Capital Collected' : 'My Portfolio Volume'}
+              {isAdmin ? 'Gross Capital Collected' : 'Scoped Capital Volume'}
             </span>
             <span className="w-7 h-7 rounded-lg bg-[#16A34A] text-white flex items-center justify-center">
               <Wallet className="w-4 h-4" />
@@ -339,7 +364,7 @@ export function DashboardView({
         <div className="rounded-2xl bg-white border border-slate-200/80 p-5 shadow-sm flex flex-col justify-between">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-slate-500">
-              {isExecutive ? 'Net Investable Pool' : 'My Earned Commissions'}
+              {isAdmin ? 'Net Investable Pool' : 'My Earned Commissions'}
             </span>
             <span className="w-7 h-7 rounded-lg bg-emerald-50 text-[#15803D] flex items-center justify-center">
               <Users className="w-4 h-4" />
@@ -347,46 +372,61 @@ export function DashboardView({
           </div>
           <div className="my-3">
             <div className="text-2xl font-bold text-slate-900 tracking-tight">
-              {formatLKR(isExecutive ? summary.netInvestableCapitalPool : myCommissionsTotal, true)}
+              {formatLKR(isAdmin ? summary.netInvestableCapitalPool : myCommissionsTotal, true)}
             </div>
             <div className="text-xs text-slate-400 mt-0.5">
-              {isExecutive
+              {isAdmin
                 ? `After ${formatLKR(summary.totalCommissionsAllocated, true)} commissions`
                 : `Override rate: ${currentUser?.commission_rate_override ?? 'Plan Default'}%`}
             </div>
           </div>
           <div className="text-xs text-[#15803D] font-medium">
-            {isExecutive
+            {isAdmin
               ? `${formatLKR(summary.unallocatedLiquidCapital, true)} liquid unallocated`
-              : 'Synced across Web & Android'}
+              : `${scopedCommissions.length} scoped commission records`}
           </div>
         </div>
 
         {/* Card 3 */}
         <div className="rounded-2xl bg-white border border-slate-200/80 p-5 shadow-sm flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">Project Returns (Harvest & Sales)</span>
+            <span className="text-xs font-medium text-slate-500">
+              {isAdmin ? 'Project Returns (Harvest & Sales)' : 'Scoped Team Commissions'}
+            </span>
             <span className="w-7 h-7 rounded-lg bg-emerald-50 text-[#16A34A] flex items-center justify-center">
               <Sprout className="w-4 h-4" />
             </span>
           </div>
           <div className="my-3">
             <div className="text-2xl font-bold text-slate-900 tracking-tight">
-              {formatLKR(summary.totalProjectReturns, true)}
+              {formatLKR(isAdmin ? summary.totalProjectReturns : summary.totalCommissionsAllocated, true)}
             </div>
             <div className="text-xs text-slate-400 mt-0.5">
-              {projects.length} active real-world ventures
+              {isAdmin
+                ? `${projects.length} active real-world ventures`
+                : `${hierarchyScope.scopedUsers.length} active staff in your scope`}
             </div>
           </div>
           <div className="text-xs text-slate-500">
-            Deployed: <span className="font-semibold text-slate-800">{formatLKR(summary.capitalDeployedToProjects, true)}</span>
+            {isAdmin ? (
+              <>
+                Deployed: <span className="font-semibold text-slate-800">{formatLKR(summary.capitalDeployedToProjects, true)}</span>
+              </>
+            ) : (
+              <>
+                Monthly target:{' '}
+                <span className="font-semibold text-slate-800">{formatLKR(currentUser?.monthly_target || 0, true)}</span>
+              </>
+            )}
           </div>
         </div>
 
         {/* Card 4 */}
         <div className="rounded-2xl bg-white border border-slate-200/80 p-5 shadow-sm flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">Net P&amp;L / Payout Reserve</span>
+            <span className="text-xs font-medium text-slate-500">
+              {isAdmin ? 'Net P&L / Payout Reserve' : 'Upcoming Client Payouts'}
+            </span>
             <span className="w-7 h-7 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
               <Clock className="w-4 h-4" />
             </span>
@@ -394,23 +434,35 @@ export function DashboardView({
           <div className="my-3">
             <div
               className={`text-2xl font-bold tracking-tight ${
-                summary.netCompanyProfit >= 0 ? 'text-[#15803D]' : 'text-rose-600'
+                isAdmin
+                  ? summary.netCompanyProfit >= 0
+                    ? 'text-[#15803D]'
+                    : 'text-rose-600'
+                  : 'text-slate-900'
               }`}
             >
-              {formatLKR(summary.netCompanyProfit, true)}
+              {formatLKR(isAdmin ? summary.netCompanyProfit : summary.upcomingPayoutLiability, true)}
             </div>
             <div className="text-xs text-slate-400 mt-0.5">
-              Upcoming investor payouts: {formatLKR(summary.upcomingPayoutLiability, true)}
+              {isAdmin
+                ? `Upcoming investor payouts: ${formatLKR(summary.upcomingPayoutLiability, true)}`
+                : `${scopedPayouts.filter((p) => p.status !== 'paid').length} pending installments in your scope`}
             </div>
           </div>
           <div className="flex items-center gap-1 text-xs">
-            {summary.isSolvent ? (
-              <span className="text-[#15803D] font-semibold flex items-center gap-1">
-                <ArrowUpRight className="w-3.5 h-3.5" /> Solvent Cash Position
-              </span>
+            {isAdmin ? (
+              summary.isSolvent ? (
+                <span className="text-[#15803D] font-semibold flex items-center gap-1">
+                  <ArrowUpRight className="w-3.5 h-3.5" /> Solvent Cash Position
+                </span>
+              ) : (
+                <span className="text-rose-600 font-semibold flex items-center gap-1">
+                  <ArrowDownRight className="w-3.5 h-3.5" /> Review Payout Reserve
+                </span>
+              )
             ) : (
-              <span className="text-rose-600 font-semibold flex items-center gap-1">
-                <ArrowDownRight className="w-3.5 h-3.5" /> Review Payout Reserve
+              <span className="text-[#15803D] font-semibold flex items-center gap-1">
+                <CheckCircle2 className="w-3.5 h-3.5" /> Scoped Hierarchy View
               </span>
             )}
           </div>
@@ -426,31 +478,52 @@ export function DashboardView({
           <CapitalDonutChart
             segments={donutSegments}
             centerLabel="100%"
-            centerSub="Capital Pool"
+            centerSub={isAdmin ? 'Capital Pool' : 'Scoped Mix'}
           />
         </div>
       </div>
 
       {/* 5. Clean Executive Operations Summary Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <button
-          onClick={() => onNavigate('projects')}
-          className="text-left rounded-2xl bg-white border border-slate-200/80 p-5 shadow-xs hover:border-emerald-400 transition flex items-center justify-between cursor-pointer"
-        >
-          <div>
-            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-400">
-              <span className="w-2 h-2 rounded-full bg-[#16A34A]" />
-              Top Venture Revenue
+        {isAdmin ? (
+          <button
+            onClick={() => onNavigate('projects')}
+            className="text-left rounded-2xl bg-white border border-slate-200/80 p-5 shadow-xs hover:border-emerald-400 transition flex items-center justify-between cursor-pointer"
+          >
+            <div>
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-400">
+                <span className="w-2 h-2 rounded-full bg-[#16A34A]" />
+                Top Venture Revenue
+              </div>
+              <div className="text-xl font-extrabold text-slate-900 mt-1.5">
+                {formatLKR(topProject?.totalRevenue || 0, true)}
+              </div>
+              <div className="text-xs font-medium text-slate-500 mt-1 truncate max-w-[200px]">
+                {topProject?.projectName || 'No active project yet'}
+              </div>
             </div>
-            <div className="text-xl font-extrabold text-slate-900 mt-1.5">
-              {formatLKR(topProject?.totalRevenue || 0, true)}
+            <MiniSparkline stroke="#16A34A" />
+          </button>
+        ) : (
+          <button
+            onClick={() => onNavigate('proposals')}
+            className="text-left rounded-2xl bg-white border border-slate-200/80 p-5 shadow-xs hover:border-emerald-400 transition flex items-center justify-between cursor-pointer"
+          >
+            <div>
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-400">
+                <span className="w-2 h-2 rounded-full bg-[#16A34A]" />
+                Scoped Proposals Pipeline
+              </div>
+              <div className="text-xl font-extrabold text-slate-900 mt-1.5">
+                {scopedProposals.length} Records
+              </div>
+              <div className="text-xs font-medium text-slate-500 mt-1 truncate max-w-[200px]">
+                {pendingApprovalsCount} awaiting review
+              </div>
             </div>
-            <div className="text-xs font-medium text-slate-500 mt-1 truncate max-w-[200px]">
-              {topProject?.projectName || 'No active project yet'}
-            </div>
-          </div>
-          <MiniSparkline stroke="#16A34A" />
-        </button>
+            <MiniSparkline stroke="#16A34A" />
+          </button>
+        )}
 
         <button
           onClick={() => onNavigate('payouts')}
@@ -465,26 +538,26 @@ export function DashboardView({
               {formatLKR(summary.upcomingPayoutLiability, true)}
             </div>
             <div className="text-xs font-medium text-slate-500 mt-1">
-              {payouts.filter((p) => p.status !== 'paid').length} pending installments
+              {scopedPayouts.filter((p) => p.status !== 'paid').length} pending installments
             </div>
           </div>
           <MiniSparkline stroke="#F59E0B" />
         </button>
 
         <button
-          onClick={() => onNavigate('accounting')}
+          onClick={() => onNavigate(isAdmin ? 'accounting' : 'expenses')}
           className="text-left rounded-2xl bg-white border border-slate-200/80 p-5 shadow-xs hover:border-emerald-500 transition flex items-center justify-between cursor-pointer"
         >
           <div>
             <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-400">
               <span className="w-2 h-2 rounded-full bg-[#0D4A1F]" />
-              Operating Outflow (OpEx)
+              {isAdmin ? 'Operating Outflow (OpEx)' : 'Scoped Expenses'}
             </div>
             <div className="text-xl font-extrabold text-slate-900 mt-1.5">
               {formatLKR(summary.totalOperatingExpenses, true)}
             </div>
             <div className="text-xs font-medium text-slate-500 mt-1">
-              General, Branch &amp; Project Expenses
+              {isAdmin ? 'General, Branch & Project Expenses' : `${scopedExpenses.length} scoped expense entries`}
             </div>
           </div>
           <MiniSparkline stroke="#0D4A1F" />

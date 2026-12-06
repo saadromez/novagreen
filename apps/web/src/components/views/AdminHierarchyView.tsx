@@ -46,9 +46,11 @@ export function AdminHierarchyView() {
     roleTemplates,
     auditLogs,
     refreshAll,
+    refreshUsers,
     apiFetch,
   } = useApp();
 
+  const isSuperAdmin = currentUser?.role === 'super_admin';
   const [tab, setTab] = useState<'hierarchy' | 'users' | 'audit'>('hierarchy');
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -85,6 +87,8 @@ export function AdminHierarchyView() {
 
   // Create User form
   const [showCreateUser, setShowCreateUser] = useState(false);
+  const [creatingUser, setCreatingUser] = useState(false);
+  const [createUserError, setCreateUserError] = useState<string | null>(null);
   const [userForm, setUserForm] = useState({
     email: '',
     password: '',
@@ -101,6 +105,8 @@ export function AdminHierarchyView() {
 
   // Edit User Permissions modal
   const [permUser, setPermUser] = useState<UserProfile | null>(null);
+  const [savingPerms, setSavingPerms] = useState(false);
+  const [permModalError, setPermModalError] = useState<string | null>(null);
   const [permDraft, setPermDraft] = useState<PermissionMatrix>(DEFAULT_ROLE_PERMISSIONS.bdo);
   const [overrideRateDraft, setOverrideRateDraft] = useState<string>('');
   const [editRoleDraft, setEditRoleDraft] = useState<RoleType>('bdo');
@@ -110,6 +116,18 @@ export function AdminHierarchyView() {
   const [editBranchDraft, setEditBranchDraft] = useState<string>('');
   const [editReportsToDraft, setEditReportsToDraft] = useState<string>('');
   const [editTargetDraft, setEditTargetDraft] = useState<number>(500000);
+
+  if (!isSuperAdmin) {
+    return (
+      <div className="bg-white rounded-2xl border border-rose-200 p-8 text-center space-y-2 shadow-sm">
+        <Shield className="w-8 h-8 text-rose-600 mx-auto" />
+        <h2 className="text-lg font-bold text-slate-900">Administrator Access Only</h2>
+        <p className="text-sm text-slate-600 max-w-md mx-auto">
+          Only Super Admin accounts can create users, edit staff permissions, or manage Sri Lanka territories.
+        </p>
+      </div>
+    );
+  }
 
   const toggleDistrict = (list: string[], code: string): string[] =>
     list.includes(code) ? list.filter((c) => c !== code) : [...list, code];
@@ -124,7 +142,8 @@ export function AdminHierarchyView() {
       assigned_districts: zoneForm.assigned_districts,
     });
     if (error) return setFeedback(error.message);
-    await refreshAll();
+    await refreshUsers();
+    void refreshAll();
     setZoneForm({ name: '', code: '', color: '#B8F22C', monthly_target: 10000000, assigned_districts: [] });
     setFeedback('Custom Zone saved successfully.');
   };
@@ -140,7 +159,8 @@ export function AdminHierarchyView() {
       assigned_districts: regionForm.assigned_districts,
     });
     if (error) return setFeedback(error.message);
-    await refreshAll();
+    await refreshUsers();
+    void refreshAll();
     setRegionForm({ ...regionForm, name: '', code: '', assigned_districts: [] });
     setFeedback('Region saved successfully.');
   };
@@ -158,26 +178,61 @@ export function AdminHierarchyView() {
       monthly_target: Number(branchForm.monthly_target),
     });
     if (error) return setFeedback(error.message);
-    await refreshAll();
+    await refreshUsers();
+    void refreshAll();
     setBranchForm({ ...branchForm, name: '', code: '', address: '' });
     setFeedback('Branch created and plotted.');
   };
 
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await apiFetch('/api/admin/users', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(userForm),
-    });
-    const json = await res.json();
-    if (!res.ok) return setFeedback(json.error || 'Failed to create user');
-    await refreshAll();
-    setShowCreateUser(false);
-    setFeedback(`Staff account ${userForm.full_name} created!`);
+    if (creatingUser) return;
+    setCreatingUser(true);
+    setCreateUserError(null);
+    try {
+      const res = await apiFetch('/api/admin/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(userForm),
+      });
+      const rawText = await res.text();
+      let json: { error?: string; ok?: boolean } = {};
+      try {
+        json = JSON.parse(rawText);
+      } catch {
+        json = { error: rawText || `HTTP ${res.status}` };
+      }
+      if (!res.ok) {
+        setCreateUserError(json.error || 'Failed to create user');
+        return;
+      }
+      const createdName = userForm.full_name;
+      await refreshUsers();
+      setShowCreateUser(false);
+      setUserForm({
+        email: '',
+        password: '',
+        full_name: '',
+        phone: '',
+        role: 'bdo',
+        zone_id: '',
+        region_id: '',
+        branch_id: '',
+        reports_to_id: '',
+        commission_rate_override: '',
+        monthly_target: 1000000,
+      });
+      setFeedback(`Staff account ${createdName} created!`);
+      void refreshAll();
+    } catch (err) {
+      setCreateUserError(err instanceof Error ? err.message : 'Network error while creating user');
+    } finally {
+      setCreatingUser(false);
+    }
   };
 
   const openPermissionModal = (u: UserProfile) => {
+    setPermModalError(null);
     setPermUser(u);
     setPermDraft(resolveEffectivePermissions(u, roleTemplates));
     setOverrideRateDraft(u.commission_rate_override !== null && u.commission_rate_override !== undefined ? String(u.commission_rate_override) : '');
@@ -191,30 +246,53 @@ export function AdminHierarchyView() {
   };
 
   const saveUserPermissions = async () => {
-    if (!permUser) return;
-    const rateVal = overrideRateDraft.trim() === '' ? null : Number(overrideRateDraft);
+    if (!permUser || savingPerms) return;
+    setSavingPerms(true);
+    setPermModalError(null);
+    try {
+      const rateVal = overrideRateDraft.trim() === '' ? null : Number(overrideRateDraft);
+      const effectivePayloadPerms = resolveEffectivePermissions(
+        { ...permUser, role: editRoleDraft, custom_permissions: permDraft },
+        roleTemplates
+      );
 
-    const res = await apiFetch('/api/admin/users', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        id: permUser.id,
-        role: editRoleDraft,
-        phone: editPhoneDraft.trim() || null,
-        zone_id: editZoneDraft || null,
-        region_id: editRegionDraft || null,
-        branch_id: editBranchDraft || null,
-        reports_to_id: editReportsToDraft || null,
-        monthly_target: editTargetDraft,
-        custom_permissions: permDraft,
-        commission_rate_override: rateVal,
-      }),
-    });
-    const json = await res.json();
-    if (!res.ok) return setFeedback(json.error || 'Update failed');
-    await refreshAll();
-    setPermUser(null);
-    setFeedback(`Updated granular permissions & assignment for ${permUser.full_name}`);
+      const res = await apiFetch('/api/admin/users', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: permUser.id,
+          role: editRoleDraft,
+          phone: editPhoneDraft.trim() || null,
+          zone_id: editZoneDraft || null,
+          region_id: editRegionDraft || null,
+          branch_id: editBranchDraft || null,
+          reports_to_id: editReportsToDraft || null,
+          monthly_target: editTargetDraft,
+          custom_permissions: effectivePayloadPerms,
+          commission_rate_override: rateVal,
+        }),
+      });
+      const rawText = await res.text();
+      let json: { error?: string; ok?: boolean } = {};
+      try {
+        json = JSON.parse(rawText);
+      } catch {
+        json = { error: rawText || `HTTP ${res.status}` };
+      }
+      if (!res.ok) {
+        setPermModalError(json.error || 'Update failed');
+        return;
+      }
+      const targetName = permUser.full_name;
+      await refreshUsers();
+      setPermUser(null);
+      setFeedback(`Updated granular permissions & assignment for ${targetName}`);
+      void refreshAll();
+    } catch (err) {
+      setPermModalError(err instanceof Error ? err.message : 'Network error updating permissions');
+    } finally {
+      setSavingPerms(false);
+    }
   };
 
   return (
@@ -430,7 +508,10 @@ export function AdminHierarchyView() {
         <div className="space-y-4">
           <div className="flex justify-end">
             <button
-              onClick={() => setShowCreateUser(true)}
+              onClick={() => {
+                setCreateUserError(null);
+                setShowCreateUser(true);
+              }}
               className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold cursor-pointer"
             >
               <UserPlus className="w-4 h-4" /> Add Staff Account
@@ -615,9 +696,14 @@ export function AdminHierarchyView() {
           <div className="bg-white rounded-2xl max-w-lg w-full shadow-2xl overflow-hidden">
             <div className="px-5 py-4 bg-[#0D4A1F] text-white flex justify-between items-center">
               <h3 className="font-bold">Create Staff User Account</h3>
-              <button onClick={() => setShowCreateUser(false)}><X className="w-5 h-5" /></button>
+              <button type="button" disabled={creatingUser} onClick={() => setShowCreateUser(false)}><X className="w-5 h-5" /></button>
             </div>
             <form onSubmit={handleCreateUser} className="p-5 space-y-3 text-sm">
+              {createUserError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold">
+                  {createUserError}
+                </div>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <input required placeholder="Full Name *" value={userForm.full_name} onChange={(e) => setUserForm({ ...userForm, full_name: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2" />
                 <input placeholder="Mobile Number (for NAC / SMS)" value={userForm.phone} onChange={(e) => setUserForm({ ...userForm, phone: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2" />
@@ -661,8 +747,14 @@ export function AdminHierarchyView() {
                   ))}
               </select>
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setShowCreateUser(false)} className="px-4 py-2 rounded-xl border border-slate-200 font-semibold">Cancel</button>
-                <button type="submit" className="px-4 py-2 rounded-xl bg-[#16A34A] hover:bg-[#15803D] font-bold text-white cursor-pointer">Create User</button>
+                <button type="button" disabled={creatingUser} onClick={() => setShowCreateUser(false)} className="px-4 py-2 rounded-xl border border-slate-200 font-semibold disabled:opacity-50">Cancel</button>
+                <button
+                  type="submit"
+                  disabled={creatingUser}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#16A34A] hover:bg-[#15803D] disabled:opacity-60 font-bold text-white cursor-pointer"
+                >
+                  {creatingUser ? 'Creating User...' : 'Create User'}
+                </button>
               </div>
             </form>
           </div>
@@ -673,18 +765,34 @@ export function AdminHierarchyView() {
       {permUser && (
         <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[90vh] overflow-y-auto shadow-2xl">
-            <div className="px-6 py-4 bg-[#0D4A1F] text-white flex justify-between items-center sticky top-0">
+            <div className="px-6 py-4 bg-[#0D4A1F] text-white flex justify-between items-center sticky top-0 z-10">
               <div>
                 <h3 className="font-bold">User-Wise Permissions &amp; Commission Override</h3>
                 <p className="text-xs text-[#C4E344]">{permUser.full_name} ({ROLE_LABELS[permUser.role]})</p>
               </div>
-              <button onClick={() => setPermUser(null)}><X className="w-5 h-5" /></button>
+              <button type="button" disabled={savingPerms} onClick={() => setPermUser(null)}><X className="w-5 h-5" /></button>
             </div>
             <div className="p-6 space-y-5">
+              {permModalError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold">
+                  {permModalError}
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs bg-slate-50 p-4 rounded-xl border border-slate-200">
                 <label>
                   <span className="text-slate-500 font-semibold block mb-1">Role</span>
-                  <select value={editRoleDraft} onChange={(e) => setEditRoleDraft(e.target.value as RoleType)} className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2">
+                  <select
+                    value={editRoleDraft}
+                    onChange={(e) => {
+                      const nextRole = e.target.value as RoleType;
+                      setEditRoleDraft(nextRole);
+                      setPermDraft((prev) =>
+                        resolveEffectivePermissions({ ...permUser, role: nextRole, custom_permissions: prev }, roleTemplates)
+                      );
+                    }}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2"
+                  >
                     <option value="bdo">BDO</option>
                     <option value="branch_manager">Branch Manager (BDM)</option>
                     <option value="regional_manager">Regional Manager (RM)</option>
@@ -758,43 +866,79 @@ export function AdminHierarchyView() {
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {(Object.keys(permDraft) as Array<keyof PermissionMatrix>).map((mod) => (
-                  <div key={mod} className="p-3.5 rounded-xl border border-slate-200 space-y-2">
-                    <div className="text-xs font-bold uppercase tracking-wider text-slate-900">{mod}</div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {Object.keys(permDraft[mod]).map((act) => {
-                        const modObj = permDraft[mod] as Record<string, boolean>;
-                        const enabled = modObj[act];
-                        return (
-                          <button
-                            key={act}
-                            type="button"
-                            onClick={() =>
-                              setPermDraft((prev) => ({
-                                ...prev,
-                                [mod]: {
-                                  ...(prev[mod] as Record<string, boolean>),
-                                  [act]: !enabled,
-                                },
-                              }))
-                            }
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition ${
-                              enabled ? 'bg-[#16A34A] hover:bg-[#15803D] text-white' : 'bg-slate-100 text-slate-500'
-                            }`}
-                          >
-                            {enabled && <Check className="w-3 h-3" />} {act.replace(/_/g, ' ')}
-                          </button>
-                        );
-                      })}
+                {(Object.keys(permDraft) as Array<keyof PermissionMatrix>).map((mod) => {
+                  const isTargetAdmin = editRoleDraft === 'super_admin';
+                  const isModuleAdminOnly = !isTargetAdmin && (mod === 'admin' || mod === 'accounting' || mod === 'projects');
+                  return (
+                    <div
+                      key={mod}
+                      className={`p-3.5 rounded-xl border space-y-2 ${
+                        isModuleAdminOnly ? 'border-slate-200 bg-slate-50/70 opacity-75' : 'border-slate-200'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="text-xs font-bold uppercase tracking-wider text-slate-900">{mod}</div>
+                        {isModuleAdminOnly && (
+                          <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
+                            Super Admin Only
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {Object.keys(permDraft[mod]).map((act) => {
+                          const modObj = permDraft[mod] as Record<string, boolean>;
+                          const isActionAdminOnly =
+                            !isTargetAdmin &&
+                            (isModuleAdminOnly ||
+                              (mod === 'dashboard' && act === 'view_national') ||
+                              (mod === 'dashboard' && act === 'view_zone' && editRoleDraft !== 'zonal_manager') ||
+                              (mod === 'dashboard' && act === 'view_region' && editRoleDraft !== 'zonal_manager' && editRoleDraft !== 'regional_manager') ||
+                              (mod === 'dashboard' && act === 'view_branch' && editRoleDraft === 'bdo') ||
+                              (mod === 'commissions' && (act === 'view_all' || act === 'configure_rates')) ||
+                              (mod === 'proposals' && act === 'approve_admin') ||
+                              (mod === 'expenses' && (act === 'create_general' || act === 'create_project' || act === 'approve')));
+                          const enabled = !isActionAdminOnly && modObj[act];
+                          return (
+                            <button
+                              key={act}
+                              type="button"
+                              disabled={isActionAdminOnly}
+                              onClick={() =>
+                                setPermDraft((prev) => ({
+                                  ...prev,
+                                  [mod]: {
+                                    ...(prev[mod] as Record<string, boolean>),
+                                    [act]: !enabled,
+                                  },
+                                }))
+                              }
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
+                                isActionAdminOnly
+                                  ? 'bg-slate-100 text-slate-400 cursor-not-allowed line-through'
+                                  : enabled
+                                  ? 'bg-[#16A34A] hover:bg-[#15803D] text-white cursor-pointer'
+                                  : 'bg-slate-100 text-slate-500 cursor-pointer'
+                              }`}
+                            >
+                              {enabled && <Check className="w-3 h-3" />} {act.replace(/_/g, ' ')}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
-                <button onClick={() => setPermUser(null)} className="px-4 py-2 rounded-xl border border-slate-200 text-sm font-semibold">Cancel</button>
-                <button onClick={saveUserPermissions} className="px-5 py-2 rounded-xl bg-[#0D4A1F] text-[#C4E344] text-sm font-bold cursor-pointer">
-                  Save User Permissions
+                <button type="button" disabled={savingPerms} onClick={() => setPermUser(null)} className="px-4 py-2 rounded-xl border border-slate-200 text-sm font-semibold disabled:opacity-50">Cancel</button>
+                <button
+                  type="button"
+                  disabled={savingPerms}
+                  onClick={saveUserPermissions}
+                  className="px-5 py-2 rounded-xl bg-[#0D4A1F] text-[#C4E344] text-sm font-bold cursor-pointer disabled:opacity-60"
+                >
+                  {savingPerms ? 'Saving...' : 'Save User Permissions'}
                 </button>
               </div>
             </div>

@@ -60,6 +60,7 @@ export function NovaGreenShell() {
     loading,
     currentUser,
     permissions,
+    hierarchyScope,
     proposals,
     payouts,
     expenses,
@@ -80,6 +81,23 @@ export function NovaGreenShell() {
   const [isDesktopShell, setIsDesktopShell] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
 
+  // Reset navigation & transient UI cleanly whenever the authenticated user changes (prevents stale admin tab across signOut -> signIn)
+  useEffect(() => {
+    setActiveTab('dashboard');
+    setSearchQuery('');
+    setLookupDropdownOpen(false);
+    setQuickInspectInvestor(null);
+    setNotifOpen(false);
+    setMobileMenuOpen(false);
+  }, [currentUser?.id]);
+
+  useEffect(() => {
+    const adminOnlyTabs = new Set(['admin', 'sms', 'projects', 'salary', 'accounting']);
+    if (!hierarchyScope.isAdmin && adminOnlyTabs.has(activeTab)) {
+      setActiveTab('dashboard');
+    }
+  }, [hierarchyScope.isAdmin, activeTab]);
+
   useEffect(() => {
     try {
       const saved = localStorage.getItem('ng_sidebar_collapsed');
@@ -96,29 +114,45 @@ export function NovaGreenShell() {
       .catch(() => {});
   }, [currentUser, proposals.length]);
 
+  const scopedProposals = useMemo(
+    () => proposals.filter((p) => hierarchyScope.canSeeProposal(p)),
+    [proposals, hierarchyScope]
+  );
+
+  const scopedInvestors = useMemo(
+    () => investors.filter((inv) => hierarchyScope.canSeeInvestor(inv, scopedProposals)),
+    [investors, hierarchyScope, scopedProposals]
+  );
+
   const globalLookup = useMemo(() => {
     const q = searchQuery.trim();
     if (!q) {
       return { investors: [] as Investor[], proposals: [] as Proposal[], payouts: [] as InvestorPayout[] };
     }
-    const matchedInvestors = investors
-      .filter((i) => matchesInvestorQuery(i, q, { proposals, agreementMap }))
+    const matchedInvestors = scopedInvestors
+      .filter((i) => matchesInvestorQuery(i, q, { proposals: scopedProposals, agreementMap }))
       .slice(0, 6);
-    const matchedProposals = proposals
+    const matchedProposals = scopedProposals
       .filter((p) => {
-        const inv = investors.find((i) => i.id === p.investor_id);
+        const inv = scopedInvestors.find((i) => i.id === p.investor_id);
         const pl = plans.find((x) => x.id === p.plan_id);
         return matchesProposalQuery(p, q, { investor: inv, agreementMap, planName: pl?.name });
       })
       .slice(0, 6);
+    const visiblePropIds = new Set(scopedProposals.map((p) => p.id));
+    const visibleInvIds = new Set(scopedInvestors.map((i) => i.id));
     const matchedInvIds = new Set(matchedInvestors.map((i) => i.id));
     const matchedPropIds = new Set(matchedProposals.map((p) => p.id));
     const matchedPayouts = payouts
-      .filter((pay) => matchedInvIds.has(pay.investor_id) || matchedPropIds.has(pay.proposal_id) || pay.due_date.includes(q))
+      .filter(
+        (pay) =>
+          hierarchyScope.canSeePayout(pay, visiblePropIds, visibleInvIds) &&
+          (matchedInvIds.has(pay.investor_id) || matchedPropIds.has(pay.proposal_id) || pay.due_date.includes(q))
+      )
       .sort((a, b) => (a.status === b.status ? a.due_date.localeCompare(b.due_date) : a.status === 'paid' ? 1 : -1))
       .slice(0, 5);
     return { investors: matchedInvestors, proposals: matchedProposals, payouts: matchedPayouts };
-  }, [searchQuery, investors, proposals, plans, payouts, agreementMap]);
+  }, [searchQuery, scopedInvestors, scopedProposals, plans, payouts, agreementMap, hierarchyScope]);
 
   const callWindowControl = (action: 'minimize' | 'toggleMaximize' | 'close') => {
     const bridge = (
@@ -408,6 +442,7 @@ export function NovaGreenShell() {
   }
 
   // ORGANIZED NAVIGATION GROUPS (Filtered cleanly by user permissions)
+  const isAdmin = hierarchyScope.isAdmin;
   const navGroups = [
     {
       section: 'Core',
@@ -415,39 +450,23 @@ export function NovaGreenShell() {
         { id: 'dashboard', label: 'Overview', icon: LayoutDashboard, show: true },
         { id: 'proposals', label: 'Proposals', icon: FileCheck2, show: canPerform(permissions, 'proposals', 'view') },
         { id: 'investors', label: 'Investors & KYC', icon: Users, show: canPerform(permissions, 'investors', 'view') },
-        {
-          id: 'sms',
-          label: 'SMS & Alerts',
-          icon: MessageSquare,
-          show:
-            currentUser.role === 'super_admin' ||
-            canPerform(permissions, 'admin', 'manage_users') ||
-            canPerform(permissions, 'admin', 'manage_hierarchy'),
-        },
+        { id: 'sms', label: 'SMS & Alerts', icon: MessageSquare, show: isAdmin },
       ],
     },
     {
       section: 'Finance & Harvest',
       items: [
         { id: 'payouts', label: 'Payouts & Comm.', icon: Percent, show: canPerform(permissions, 'payouts', 'view') || canPerform(permissions, 'commissions', 'view_own') },
-        { id: 'projects', label: 'Projects & Farms', icon: Sprout, show: canPerform(permissions, 'projects', 'view') },
-        { id: 'expenses', label: 'Expenses', icon: Receipt, show: canPerform(permissions, 'expenses', 'view') },
-        {
-          id: 'salary',
-          label: 'Salary Sheets',
-          icon: Calculator,
-          show:
-            currentUser.role === 'super_admin' ||
-            canPerform(permissions, 'expenses', 'approve') ||
-            canPerform(permissions, 'accounting', 'export_excel'),
-        },
-        { id: 'accounting', label: 'Accounting & Tax', icon: BookOpen, show: canPerform(permissions, 'accounting', 'view_pnl') || canPerform(permissions, 'accounting', 'export_pdf') },
+        { id: 'projects', label: 'Projects & Farms', icon: Sprout, show: isAdmin },
+        { id: 'expenses', label: 'Expenses', icon: Receipt, show: isAdmin || canPerform(permissions, 'expenses', 'view') },
+        { id: 'salary', label: 'Salary Sheets', icon: Calculator, show: isAdmin },
+        { id: 'accounting', label: 'Accounting & Tax', icon: BookOpen, show: isAdmin },
       ],
     },
     {
       section: 'Administration',
       items: [
-        { id: 'admin', label: 'Territories & Staff', icon: Settings2, show: canPerform(permissions, 'admin', 'manage_users') || canPerform(permissions, 'admin', 'manage_hierarchy') },
+        { id: 'admin', label: 'Territories & Staff', icon: Settings2, show: isAdmin },
         { id: 'settings', label: 'Settings', icon: SlidersHorizontal, show: true },
       ],
     },
@@ -455,27 +474,32 @@ export function NovaGreenShell() {
     .map((g) => ({ ...g, items: g.items.filter((i) => i.show) }))
     .filter((g) => g.items.length > 0);
 
-  const pendingBadgeCount = proposals.filter((p) => p.status.startsWith('pending')).length;
-  const isAdminApprover =
-    currentUser.role === 'super_admin' ||
-    canPerform(permissions, 'proposals', 'approve_admin') ||
-    canPerform(permissions, 'expenses', 'approve');
+  const visiblePropIds = new Set(scopedProposals.map((p) => p.id));
+  const visibleInvIds = new Set(scopedInvestors.map((i) => i.id));
+
+  const pendingBadgeCount = scopedProposals.filter((p) => p.status.startsWith('pending')).length;
+  const isAdminApprover = isAdmin;
   const todayStr = new Date().toISOString().slice(0, 10);
   const plus7Str = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
   const recentOutcomeCutoff = new Date(Date.now() - 14 * 86400000).toISOString();
-  const myReturnedProposals = proposals.filter(
+  const myReturnedProposals = scopedProposals.filter(
     (p) =>
       p.status === 'returned' &&
       (p.bdo_id === currentUser.id ||
         (currentUser.role === 'branch_manager' && p.branch_id === currentUser.branch_id))
   );
-  const myRecentRejectedOrRefunded = proposals.filter(
+  const myRecentRejectedOrRefunded = scopedProposals.filter(
     (p) =>
       p.status === 'rejected' &&
       p.bdo_id === currentUser.id &&
       (p.updated_at || p.created_at || '') >= recentOutcomeCutoff
   );
-  const duePayoutAlerts = payouts.filter((p) => p.status !== 'paid' && p.due_date <= plus7Str);
+  const duePayoutAlerts = payouts.filter(
+    (p) =>
+      p.status !== 'paid' &&
+      p.due_date <= plus7Str &&
+      hierarchyScope.canSeePayout(p, visiblePropIds, visibleInvIds)
+  );
   const pendingExpenseAlerts = isAdminApprover ? expenses.filter((e) => e.status === 'pending') : [];
   const totalReminderBadge =
     (isAdminApprover ? pendingBadgeCount : 0) +
@@ -941,13 +965,13 @@ export function NovaGreenShell() {
             )}
             {activeTab === 'proposals' && <ProposalsView searchQuery={searchQuery} />}
             {activeTab === 'investors' && <InvestorsKycView searchQuery={searchQuery} />}
-            {activeTab === 'sms' && <SmsCenterView searchQuery={searchQuery} />}
+            {activeTab === 'sms' && isAdmin && <SmsCenterView searchQuery={searchQuery} />}
             {activeTab === 'payouts' && <PayoutsCommissionsView searchQuery={searchQuery} />}
-            {activeTab === 'projects' && <ProjectsCapitalView />}
+            {activeTab === 'projects' && isAdmin && <ProjectsCapitalView />}
             {activeTab === 'expenses' && <ExpensesAccountingView key="expenses" defaultTab="expenses" />}
-            {activeTab === 'salary' && <ExpensesAccountingView key="salary" defaultTab="salary" />}
-            {activeTab === 'accounting' && <ExpensesAccountingView key="accounting" defaultTab="accounting" />}
-            {activeTab === 'admin' && <AdminHierarchyView />}
+            {activeTab === 'salary' && isAdmin && <ExpensesAccountingView key="salary" defaultTab="salary" />}
+            {activeTab === 'accounting' && isAdmin && <ExpensesAccountingView key="accounting" defaultTab="accounting" />}
+            {activeTab === 'admin' && isAdmin && <AdminHierarchyView />}
             {activeTab === 'settings' && <SettingsView />}
           </div>
         </main>
@@ -955,9 +979,13 @@ export function NovaGreenShell() {
 
       {/* QUICK CLIENT, MULTI-PLAN & PAYMENT INSPECTOR MODAL */}
       {quickInspectInvestor && (() => {
-        const invProps = proposals.filter((p) => p.investor_id === quickInspectInvestor.id);
+        const invProps = scopedProposals.filter((p) => p.investor_id === quickInspectInvestor.id);
         const invPays = payouts
-          .filter((pay) => pay.investor_id === quickInspectInvestor.id)
+          .filter(
+            (pay) =>
+              pay.investor_id === quickInspectInvestor.id &&
+              hierarchyScope.canSeePayout(pay, visiblePropIds, visibleInvIds)
+          )
           .sort((a, b) => a.due_date.localeCompare(b.due_date) || a.installment_no - b.installment_no);
         const activePrincipal = invProps
           .filter((p) => p.status === 'approved')

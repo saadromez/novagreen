@@ -49,6 +49,7 @@ import {
 } from 'lucide-react-native';
 import {
   buildNacMonthlyReport,
+  buildUserHierarchyScope,
   calculateCapitalPoolAndPnL,
   canPerform,
   formatLKR,
@@ -601,53 +602,89 @@ export default function App() {
     });
   };
 
-  const summary = useMemo(
+  const hierarchyScope = useMemo(
     () =>
-      calculateCapitalPoolAndPnL({
-        proposals,
-        commissions,
-        projects,
-        allocations,
-        revenues,
-        expenses,
-        payouts,
-      }),
-    [proposals, commissions, projects, allocations, revenues, expenses, payouts]
-  );
-
-  const nacSummary = useMemo(
-    () =>
-      buildNacMonthlyReport({
-        selectedMonth: 'ALL',
+      buildUserHierarchyScope({
+        currentUser,
         zones,
         regions,
         branches,
         users: staffUsers.length > 0 ? staffUsers : currentUser ? [currentUser] : [],
-        plans,
-        proposals,
-        commissions,
-        expenses,
       }),
-    [zones, regions, branches, staffUsers, currentUser, plans, proposals, commissions, expenses]
+    [currentUser, zones, regions, branches, staffUsers]
+  );
+
+  const isMobileAdmin = hierarchyScope.isAdmin;
+
+  const scopedProposals = useMemo(
+    () => proposals.filter((p) => hierarchyScope.canSeeProposal(p)),
+    [proposals, hierarchyScope]
+  );
+  const scopedPropIds = useMemo(() => new Set(scopedProposals.map((p) => p.id)), [scopedProposals]);
+  const scopedInvestors = useMemo(
+    () => investors.filter((inv) => hierarchyScope.canSeeInvestor(inv, scopedProposals)),
+    [investors, hierarchyScope, scopedProposals]
+  );
+  const scopedInvIds = useMemo(() => new Set(scopedInvestors.map((i) => i.id)), [scopedInvestors]);
+  const scopedCommissions = useMemo(
+    () => commissions.filter((c) => hierarchyScope.canSeeCommission(c)),
+    [commissions, hierarchyScope]
+  );
+  const scopedExpenses = useMemo(
+    () => expenses.filter((e) => hierarchyScope.canSeeExpense(e)),
+    [expenses, hierarchyScope]
+  );
+  const scopedPayouts = useMemo(
+    () => payouts.filter((pay) => hierarchyScope.canSeePayout(pay, scopedPropIds, scopedInvIds)),
+    [payouts, hierarchyScope, scopedPropIds, scopedInvIds]
+  );
+
+  const summary = useMemo(
+    () =>
+      calculateCapitalPoolAndPnL({
+        proposals: scopedProposals,
+        commissions: scopedCommissions,
+        projects: isMobileAdmin ? projects : [],
+        allocations: isMobileAdmin ? allocations : [],
+        revenues: isMobileAdmin ? revenues : [],
+        expenses: scopedExpenses,
+        payouts: scopedPayouts,
+      }),
+    [scopedProposals, scopedCommissions, isMobileAdmin, projects, allocations, revenues, scopedExpenses, scopedPayouts]
+  );
+
+  const nacSummary = useMemo(
+    () =>
+      isMobileAdmin
+        ? buildNacMonthlyReport({
+            selectedMonth: 'ALL',
+            zones,
+            regions,
+            branches,
+            users: staffUsers.length > 0 ? staffUsers : currentUser ? [currentUser] : [],
+            plans,
+            proposals,
+            commissions,
+            expenses,
+          })
+        : null,
+    [isMobileAdmin, zones, regions, branches, staffUsers, currentUser, plans, proposals, commissions, expenses]
   );
 
   const reminders = useMemo(() => {
     const today = new Date().toISOString().slice(0, 10);
     const plus7 = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
     const recentCutoff = new Date(Date.now() - 14 * 86400000).toISOString();
-    const unpaid = payouts.filter((p) => p.status !== 'paid');
+    const unpaid = scopedPayouts.filter((p) => p.status !== 'paid');
     const overdue = unpaid.filter((p) => p.due_date < today);
     const dueSoon = unpaid.filter((p) => p.due_date >= today && p.due_date <= plus7);
-    const isAdminApprover =
-      currentUser?.role === 'super_admin' ||
-      canPerform(permissions, 'proposals', 'approve_admin') ||
-      canPerform(permissions, 'expenses', 'approve');
-    const pendingProposals = proposals.filter((p) => p.status.startsWith('pending'));
-    const pendingExpenses = isAdminApprover ? expenses.filter((e) => e.status === 'pending') : [];
-    const returnedForMe = proposals.filter(
+    const isAdminApprover = isMobileAdmin;
+    const pendingProposals = isAdminApprover ? scopedProposals.filter((p) => p.status.startsWith('pending')) : [];
+    const pendingExpenses = isAdminApprover ? scopedExpenses.filter((e) => e.status === 'pending') : [];
+    const returnedForMe = scopedProposals.filter(
       (p) => p.status === 'returned' && (!currentUser || p.bdo_id === currentUser.id || isAdminApprover)
     );
-    const recentRejectedForMe = proposals.filter(
+    const recentRejectedForMe = scopedProposals.filter(
       (p) =>
         p.status === 'rejected' &&
         Boolean(currentUser && p.bdo_id === currentUser.id) &&
@@ -976,43 +1013,43 @@ export default function App() {
 
   const qLower = searchText.trim().toLowerCase();
   const filteredProposals = useMemo(() => {
-    return proposals.filter((p) => {
+    return scopedProposals.filter((p) => {
       if (proposalFilter === 'pending' && !p.status.startsWith('pending')) return false;
       if (proposalFilter === 'approved' && p.status !== 'approved') return false;
       if (proposalFilter === 'returned' && p.status !== 'returned' && p.status !== 'rejected') return false;
       if (!qLower) return true;
-      const inv = investors.find((i) => i.id === p.investor_id);
+      const inv = scopedInvestors.find((i) => i.id === p.investor_id);
       const pl = plans.find((x) => x.id === p.plan_id);
       return matchesProposalQuery(p, qLower, { investor: inv, agreementMap, planName: pl?.name });
     });
-  }, [proposals, proposalFilter, qLower, investors, plans, agreementMap]);
+  }, [scopedProposals, proposalFilter, qLower, scopedInvestors, plans, agreementMap]);
 
   const filteredInvestors = useMemo(() => {
-    if (!qLower) return investors;
-    return investors.filter((i) => matchesInvestorQuery(i, qLower, { proposals, agreementMap }));
-  }, [investors, qLower, proposals, agreementMap]);
+    if (!qLower) return scopedInvestors;
+    return scopedInvestors.filter((i) => matchesInvestorQuery(i, qLower, { proposals: scopedProposals, agreementMap }));
+  }, [scopedInvestors, qLower, scopedProposals, agreementMap]);
 
   const homeLookupResults = useMemo(() => {
     const q = homeLookupText.trim();
     if (!q) return { investors: [] as Investor[], proposals: [] as Proposal[], payouts: [] as InvestorPayout[] };
-    const matchedInvestors = investors
-      .filter((i) => matchesInvestorQuery(i, q, { proposals, agreementMap }))
+    const matchedInvestors = scopedInvestors
+      .filter((i) => matchesInvestorQuery(i, q, { proposals: scopedProposals, agreementMap }))
       .slice(0, 6);
-    const matchedProposals = proposals
+    const matchedProposals = scopedProposals
       .filter((p) => {
-        const inv = investors.find((i) => i.id === p.investor_id);
+        const inv = scopedInvestors.find((i) => i.id === p.investor_id);
         const pl = plans.find((x) => x.id === p.plan_id);
         return matchesProposalQuery(p, q, { investor: inv, agreementMap, planName: pl?.name });
       })
       .slice(0, 6);
     const matchedInvIds = new Set(matchedInvestors.map((i) => i.id));
     const matchedPropIds = new Set(matchedProposals.map((p) => p.id));
-    const matchedPayouts = payouts
+    const matchedPayouts = scopedPayouts
       .filter((pay) => matchedInvIds.has(pay.investor_id) || matchedPropIds.has(pay.proposal_id) || pay.due_date.includes(q))
       .sort((a, b) => (a.status === b.status ? a.due_date.localeCompare(b.due_date) : a.status === 'paid' ? 1 : -1))
       .slice(0, 6);
     return { investors: matchedInvestors, proposals: matchedProposals, payouts: matchedPayouts };
-  }, [homeLookupText, investors, proposals, plans, payouts, agreementMap]);
+  }, [homeLookupText, scopedInvestors, scopedProposals, plans, scopedPayouts, agreementMap]);
 
   // STAGE 1: LunaPOS Intro
   if (splashStage === 'luna') {
@@ -1144,10 +1181,11 @@ export default function App() {
 
   const kpiWidthStyle = layout.kpiColumns === 4 ? { width: '23.8%' as const } : { width: '48.5%' as const };
 
+  const showMobileMap = isMobileAdmin || currentUser.role !== 'bdo';
   const navItems: Array<{ id: MobileTabId; label: string; Icon: typeof Home; badge?: number }> = [
     { id: 'home', label: 'Home', Icon: Home },
-    { id: 'map', label: 'Map', Icon: MapPin },
-    { id: 'deals', label: 'Deals', Icon: FileCheck2, badge: proposals.filter((p) => p.status.startsWith('pending')).length },
+    ...(showMobileMap ? [{ id: 'map' as const, label: 'Map', Icon: MapPin }] : []),
+    { id: 'deals', label: 'Deals', Icon: FileCheck2, badge: scopedProposals.filter((p) => p.status.startsWith('pending')).length },
     { id: 'investors', label: 'Clients', Icon: Users },
     { id: 'payments', label: 'Pay', Icon: Wallet, badge: reminders.overdue.length + reminders.dueSoon.length },
     { id: 'admin', label: 'More', Icon: Grid, badge: reminders.pendingExpenses.length },
@@ -1198,6 +1236,8 @@ export default function App() {
           </TouchableOpacity>
           <TouchableOpacity
             onPress={() => {
+              setActiveTab('home');
+              setAdminSub('menu');
               setCurrentUser(null);
               void supabaseMobile.auth.signOut();
             }}
@@ -1209,15 +1249,15 @@ export default function App() {
       </View>
 
       {/* Main Content Canvas — Full-screen edge-to-edge for Map tab, padded ScrollView for other tabs */}
-      {activeTab === 'map' ? (
+      {activeTab === 'map' && showMobileMap ? (
         <View style={{ flex: 1 }}>
           <SriLankaNativeMap
-            zones={zones}
-            regions={regions}
-            branches={branches}
-            proposals={proposals}
-            expenses={expenses}
-            investors={investors}
+            zones={hierarchyScope.scopedZones}
+            regions={hierarchyScope.scopedRegions}
+            branches={hierarchyScope.scopedBranches}
+            proposals={scopedProposals}
+            expenses={scopedExpenses}
+            investors={scopedInvestors}
             compact={!layout.isTablet}
             fullScreen
           />
@@ -1585,12 +1625,20 @@ export default function App() {
 
               {/* 4 Minimalist Frosted Glass Financial KPIs */}
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: layout.gridGap }}>
-                {[
-                  { label: 'Cash Liquidity', val: formatLKR(summary.cashBalanceEstimate, true), Icon: Wallet, color: NGZ_THEME.forest, tab: 'payments' as MobileTabId },
-                  { label: 'Net P&L', val: formatLKR(summary.netCompanyProfit, true), Icon: TrendingUp, color: '#15803D', tab: 'deals' as MobileTabId },
-                  { label: 'Payouts Due', val: formatLKR(summary.upcomingPayoutLiability, true), Icon: Percent, color: '#B45309', tab: 'payments' as MobileTabId },
-                  { label: 'Territory Map', val: `${branches.length} Branches`, Icon: MapPin, color: NGZ_THEME.forestMid, tab: 'map' as MobileTabId },
-                ].map((k) => {
+                {(isMobileAdmin
+                  ? [
+                      { label: 'Cash Liquidity', val: formatLKR(summary.cashBalanceEstimate, true), Icon: Wallet, color: NGZ_THEME.forest, tab: 'payments' as MobileTabId },
+                      { label: 'Net P&L', val: formatLKR(summary.netCompanyProfit, true), Icon: TrendingUp, color: '#15803D', tab: 'deals' as MobileTabId },
+                      { label: 'Payouts Due', val: formatLKR(summary.upcomingPayoutLiability, true), Icon: Percent, color: '#B45309', tab: 'payments' as MobileTabId },
+                      { label: 'Territory Map', val: `${branches.length} Branches`, Icon: MapPin, color: NGZ_THEME.forestMid, tab: 'map' as MobileTabId },
+                    ]
+                  : [
+                      { label: 'Scoped Capital', val: formatLKR(summary.grossCapitalCollected, true), Icon: Wallet, color: NGZ_THEME.forest, tab: 'deals' as MobileTabId },
+                      { label: 'My Commissions', val: formatLKR(scopedCommissions.filter((c) => c.staff_id === currentUser.id).reduce((s, c) => s + Number(c.commission_amount || 0), 0), true), Icon: TrendingUp, color: '#15803D', tab: 'payments' as MobileTabId },
+                      { label: 'Payouts Due', val: formatLKR(summary.upcomingPayoutLiability, true), Icon: Percent, color: '#B45309', tab: 'payments' as MobileTabId },
+                      { label: showMobileMap ? 'My Territory' : 'My Clients', val: showMobileMap ? `${hierarchyScope.scopedBranches.length} Branches` : `${scopedInvestors.length} Clients`, Icon: showMobileMap ? MapPin : Users, color: NGZ_THEME.forestMid, tab: (showMobileMap ? 'map' : 'investors') as MobileTabId },
+                    ]
+                ).map((k) => {
                   const KIcon = k.Icon;
                   return (
                     <TouchableOpacity
@@ -1609,47 +1657,49 @@ export default function App() {
                 })}
               </View>
 
-              {/* NAC Territory Leaders Frosted Dark Glass Card */}
-              <View style={[styles.gridCard, { padding: layout.cardPad + 2, backgroundColor: NGZ_THEME.glassDark, borderColor: NGZ_THEME.glassDarkBorder }]}>
-                <View style={styles.rowBetween}>
-                  <Text style={{ color: NGZ_THEME.lime, fontSize: 10.5, fontWeight: '800', letterSpacing: 0.6 }}>
-                    NAC TERRITORY LEADERS
-                  </Text>
-                  <TouchableOpacity
-                    onPress={() => switchTab('map')}
-                    style={{
-                      backgroundColor: 'rgba(255,255,255,0.12)',
-                      paddingHorizontal: 10,
-                      paddingVertical: 4,
-                      borderRadius: 99,
-                      borderWidth: 1,
-                      borderColor: 'rgba(255,255,255,0.2)',
-                    }}
-                  >
-                    <Text style={{ color: NGZ_THEME.lime, fontSize: 10.5, fontWeight: '800' }}>Open Live Map →</Text>
-                  </TouchableOpacity>
-                </View>
-                <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
-                  <View style={{ flex: 1, backgroundColor: 'rgba(255,255,255,0.1)', borderRadius: 14, padding: 10, borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)' }}>
-                    <Text style={{ color: '#B7D9BE', fontSize: 9.5, fontWeight: '700' }}>LEADING ZONE</Text>
-                    <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '800', marginTop: 2 }} numberOfLines={1}>
-                      {nacSummary.leadingZone?.name || 'N/A'}
+              {/* NAC Territory Leaders Frosted Dark Glass Card (Admin Only) */}
+              {isMobileAdmin && nacSummary && (
+                <View style={[styles.gridCard, { padding: layout.cardPad + 2, backgroundColor: NGZ_THEME.glassDark, borderColor: NGZ_THEME.glassDarkBorder }]}>
+                  <View style={styles.rowBetween}>
+                    <Text style={{ color: NGZ_THEME.lime, fontSize: 10.5, fontWeight: '800', letterSpacing: 0.6 }}>
+                      NAC TERRITORY LEADERS
                     </Text>
-                    <Text style={{ color: NGZ_THEME.lime, fontSize: 12, fontWeight: '800' }}>
-                      {formatLKR(nacSummary.leadingZone?.investmentBrought || 0, true)}
-                    </Text>
+                    <TouchableOpacity
+                      onPress={() => switchTab('map')}
+                      style={{
+                        backgroundColor: 'rgba(255,255,255,0.12)',
+                        paddingHorizontal: 10,
+                        paddingVertical: 4,
+                        borderRadius: 99,
+                        borderWidth: 1,
+                        borderColor: 'rgba(255,255,255,0.2)',
+                      }}
+                    >
+                      <Text style={{ color: NGZ_THEME.lime, fontSize: 10.5, fontWeight: '800' }}>Open Live Map →</Text>
+                    </TouchableOpacity>
                   </View>
-                  <View style={{ flex: 1, backgroundColor: 'rgba(255,255,255,0.1)', borderRadius: 14, padding: 10, borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)' }}>
-                    <Text style={{ color: '#B7D9BE', fontSize: 9.5, fontWeight: '700' }}>TOP PROFIT BRANCH</Text>
-                    <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '800', marginTop: 2 }} numberOfLines={1}>
-                      {nacSummary.mostProfitableBranch?.name || 'N/A'}
-                    </Text>
-                    <Text style={{ color: NGZ_THEME.lime, fontSize: 12, fontWeight: '800' }}>
-                      {formatLKR(nacSummary.mostProfitableBranch?.netProfitability || 0, true)}
-                    </Text>
+                  <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+                    <View style={{ flex: 1, backgroundColor: 'rgba(255,255,255,0.1)', borderRadius: 14, padding: 10, borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)' }}>
+                      <Text style={{ color: '#B7D9BE', fontSize: 9.5, fontWeight: '700' }}>LEADING ZONE</Text>
+                      <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '800', marginTop: 2 }} numberOfLines={1}>
+                        {nacSummary.leadingZone?.name || 'N/A'}
+                      </Text>
+                      <Text style={{ color: NGZ_THEME.lime, fontSize: 12, fontWeight: '800' }}>
+                        {formatLKR(nacSummary.leadingZone?.investmentBrought || 0, true)}
+                      </Text>
+                    </View>
+                    <View style={{ flex: 1, backgroundColor: 'rgba(255,255,255,0.1)', borderRadius: 14, padding: 10, borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)' }}>
+                      <Text style={{ color: '#B7D9BE', fontSize: 9.5, fontWeight: '700' }}>TOP PROFIT BRANCH</Text>
+                      <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '800', marginTop: 2 }} numberOfLines={1}>
+                        {nacSummary.mostProfitableBranch?.name || 'N/A'}
+                      </Text>
+                      <Text style={{ color: NGZ_THEME.lime, fontSize: 12, fontWeight: '800' }}>
+                        {formatLKR(nacSummary.mostProfitableBranch?.netProfitability || 0, true)}
+                      </Text>
+                    </View>
                   </View>
                 </View>
-              </View>
+              )}
             </View>
           )}
 
@@ -1807,11 +1857,11 @@ export default function App() {
           {activeTab === 'payments' && (() => {
             const todayIso = new Date().toISOString().slice(0, 10);
             const q = searchText.trim().toLowerCase();
-            const matchingPayouts = payouts
+            const matchingPayouts = scopedPayouts
               .filter((p) => {
                 if (!q) return true;
-                const inv = investors.find((i) => i.id === p.investor_id);
-                const prop = proposals.find((pr) => pr.id === p.proposal_id);
+                const inv = scopedInvestors.find((i) => i.id === p.investor_id);
+                const prop = scopedProposals.find((pr) => pr.id === p.proposal_id);
                 if (p.due_date.includes(q)) return true;
                 if (prop && matchesProposalQuery(prop, q, { investor: inv, agreementMap })) return true;
                 if (inv && matchesInvestorQuery(inv, q)) return true;
@@ -2071,8 +2121,8 @@ export default function App() {
                   </View>
                 ) : (
                   <View style={styles.gridWrap}>
-                    {commissions
-                      .filter((c) => canPerform(permissions, 'commissions', 'view_all') || c.staff_id === currentUser.id)
+                    {scopedCommissions
+                      .filter((c) => isMobileAdmin || canPerform(permissions, 'commissions', 'view_team') || c.staff_id === currentUser.id)
                       .map((c) => {
                         const staff = staffUsers.find((u) => u.id === c.staff_id);
                         return (
@@ -2110,16 +2160,22 @@ export default function App() {
             <View style={{ gap: layout.gridGap }}>
               {adminSub !== 'menu' && (
                 <TouchableOpacity onPress={() => setAdminSub('menu')} style={[styles.filterChip, { alignSelf: 'flex-start' }]}>
-                  <Text style={styles.filterChipText}>← Back to Admin Hub</Text>
+                  <Text style={styles.filterChipText}>← Back to {isMobileAdmin ? 'Admin Hub' : 'Menu'}</Text>
                 </TouchableOpacity>
               )}
 
               {adminSub === 'menu' && (
                 <View style={styles.gridWrap}>
                   {[
-                    { id: 'projects' as const, title: 'Projects & Plantations', sub: `${projects.length} Ventures • Allocate & Harvest`, Icon: Sprout },
-                    { id: 'expenses' as const, title: 'Expenses & Vouchers', sub: `${expenses.length} Vouchers • Record & Approve`, Icon: Receipt },
-                    { id: 'territories' as const, title: 'Branches, Team & Plans', sub: `${branches.length} Branches • ${staffUsers.length} Staff • ${plans.length} Plans`, Icon: MapPin },
+                    ...(isMobileAdmin
+                      ? [{ id: 'projects' as const, title: 'Projects & Plantations', sub: `${projects.length} Ventures • Allocate & Harvest`, Icon: Sprout }]
+                      : []),
+                    ...(isMobileAdmin || canPerform(permissions, 'expenses', 'view')
+                      ? [{ id: 'expenses' as const, title: 'Expenses & Vouchers', sub: `${scopedExpenses.length} Vouchers • ${isMobileAdmin ? 'Record & Approve' : 'Scoped Branch'}`, Icon: Receipt }]
+                      : []),
+                    ...(isMobileAdmin
+                      ? [{ id: 'territories' as const, title: 'Branches, Team & Plans', sub: `${branches.length} Branches • ${staffUsers.length} Staff • ${plans.length} Plans`, Icon: MapPin }]
+                      : []),
                   ].map((item) => {
                     const MIcon = item.Icon;
                     return (
@@ -2155,7 +2211,7 @@ export default function App() {
                 </View>
               )}
 
-              {adminSub === 'projects' && (
+              {adminSub === 'projects' && isMobileAdmin && (
                 <View style={styles.gridWrap}>
                   {projects.map((prj) => {
                     const funded = allocations.filter((a) => a.project_id === prj.id).reduce((s, a) => s + Number(a.amount || 0), 0);
@@ -2231,14 +2287,14 @@ export default function App() {
               {adminSub === 'expenses' && (
                 <View style={{ gap: layout.gridGap }}>
                   <View style={styles.rowBetween}>
-                    <Text style={[styles.sectionTitle, { fontSize: layout.titleFont }]}>Expenses ({expenses.length})</Text>
+                    <Text style={[styles.sectionTitle, { fontSize: layout.titleFont }]}>Expenses ({scopedExpenses.length})</Text>
                     <TouchableOpacity onPress={() => setShowAddExpense(true)} style={styles.limePillBtn}>
                       <Plus size={14} color={NGZ_THEME.forest} />
                       <Text style={styles.limePillText}>Add Expense</Text>
                     </TouchableOpacity>
                   </View>
                   <View style={styles.gridWrap}>
-                    {expenses.slice(0, 50).map((e) => (
+                    {scopedExpenses.slice(0, 50).map((e) => (
                       <View key={e.id} style={[styles.gridCard, cardWidthStyle, { padding: layout.cardPad }]}>
                         <View style={styles.rowBetween}>
                           <Text style={styles.cardTitle}>{e.title}</Text>
@@ -2275,7 +2331,7 @@ export default function App() {
                 </View>
               )}
 
-              {adminSub === 'territories' && (
+              {adminSub === 'territories' && isMobileAdmin && (
                 <View style={{ gap: 14 }}>
                   <Text style={[styles.sectionTitle, { fontSize: layout.titleFont }]}>Branches ({branches.length})</Text>
                   <View style={styles.gridWrap}>

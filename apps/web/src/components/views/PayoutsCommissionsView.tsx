@@ -42,6 +42,7 @@ export function PayoutsCommissionsView({ searchQuery }: { searchQuery: string })
   const {
     currentUser,
     permissions,
+    hierarchyScope,
     payouts,
     commissions,
     investors,
@@ -120,12 +121,28 @@ export function PayoutsCommissionsView({ searchQuery }: { searchQuery: string })
     });
   };
 
+  const scopedProposals = useMemo(
+    () => proposals.filter((p) => hierarchyScope.canSeeProposal(p)),
+    [proposals, hierarchyScope]
+  );
+
+  const scopedPropIds = useMemo(
+    () => new Set(scopedProposals.map((p) => p.id)),
+    [scopedProposals]
+  );
+
+  const scopedInvIds = useMemo(
+    () => new Set(investors.filter((inv) => hierarchyScope.canSeeInvestor(inv, scopedProposals)).map((i) => i.id)),
+    [investors, hierarchyScope, scopedProposals]
+  );
+
   const visiblePayouts = useMemo(() => {
     return payouts
       .filter((pay) => {
+        if (!hierarchyScope.canSeePayout(pay, scopedPropIds, scopedInvIds)) return false;
         if (!searchQuery) return true;
         const inv = investors.find((i) => i.id === pay.investor_id);
-        const prop = proposals.find((p) => p.id === pay.proposal_id);
+        const prop = scopedProposals.find((p) => p.id === pay.proposal_id);
         const q = searchQuery.toLowerCase();
         if (pay.due_date.includes(q) || (pay.bank_reference || '').toLowerCase().includes(q)) return true;
         if (prop && matchesProposalQuery(prop, searchQuery, { investor: inv, agreementMap })) return true;
@@ -133,7 +150,7 @@ export function PayoutsCommissionsView({ searchQuery }: { searchQuery: string })
         return false;
       })
       .sort((a, b) => a.due_date.localeCompare(b.due_date) || a.installment_no - b.installment_no);
-  }, [payouts, investors, proposals, searchQuery, agreementMap]);
+  }, [payouts, hierarchyScope, scopedPropIds, scopedInvIds, investors, scopedProposals, searchQuery, agreementMap]);
 
   const payoutKpis = useMemo(() => {
     const curYm = todayStr.slice(0, 7);
@@ -246,15 +263,15 @@ export function PayoutsCommissionsView({ searchQuery }: { searchQuery: string })
   }, [visiblePayouts, queueScope, todayStr]);
 
   const visibleCommissions = useMemo(() => {
-    const canAll = canPerform(permissions, 'commissions', 'view_all');
     const canTeam = canPerform(permissions, 'commissions', 'view_team');
     return commissions.filter((c) => {
-      if (!canAll && !canTeam && currentUser && c.staff_id !== currentUser.id) return false;
+      if (!hierarchyScope.canSeeCommission(c)) return false;
+      if (!hierarchyScope.isAdmin && !canTeam && currentUser && c.staff_id !== currentUser.id) return false;
       if (!searchQuery) return true;
       const staff = users.find((u) => u.id === c.staff_id);
       return staff?.full_name.toLowerCase().includes(searchQuery.toLowerCase());
     });
-  }, [commissions, permissions, currentUser, users, searchQuery]);
+  }, [commissions, hierarchyScope, permissions, currentUser, users, searchQuery]);
 
   const handleMarkPayoutPaid = async (payoutId: string) => {
     const payout = payouts.find((p) => p.id === payoutId);
@@ -620,20 +637,22 @@ export function PayoutsCommissionsView({ searchQuery }: { searchQuery: string })
           <h1 className="text-2xl font-bold text-slate-900">Payouts &amp; Commissions</h1>
           <InfoTip text="Investor benefit schedules, staff commission payroll, and plan commission rates." />
         </div>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => handleExport('excel')}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5" /> Excel
-          </button>
-          <button
-            onClick={() => handleExport('pdf')}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 cursor-pointer"
-          >
-            <FileText className="w-3.5 h-3.5" /> PDF
-          </button>
-        </div>
+        {hierarchyScope.isAdmin && (
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => handleExport('excel')}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" /> Excel
+            </button>
+            <button
+              onClick={() => handleExport('pdf')}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 cursor-pointer"
+            >
+              <FileText className="w-3.5 h-3.5" /> PDF
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Sub-Tabs */}

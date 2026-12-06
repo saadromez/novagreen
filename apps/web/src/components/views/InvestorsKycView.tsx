@@ -86,6 +86,7 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
   const {
     currentUser,
     permissions,
+    hierarchyScope,
     investors,
     investorDocuments,
     proposals,
@@ -194,10 +195,22 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
     [investors, form.full_name, form.nic_or_passport]
   );
 
+  const scopedProposals = useMemo(
+    () => proposals.filter((p) => hierarchyScope.canSeeProposal(p)),
+    [proposals, hierarchyScope]
+  );
+
+  const scopedInvestors = useMemo(
+    () => investors.filter((inv) => hierarchyScope.canSeeInvestor(inv, scopedProposals)),
+    [investors, hierarchyScope, scopedProposals]
+  );
+
   const filtered = useMemo(() => {
-    if (!searchQuery) return investors;
-    return investors.filter((i) => matchesInvestorQuery(i, searchQuery, { proposals, agreementMap }));
-  }, [investors, searchQuery, proposals, agreementMap]);
+    if (!searchQuery) return scopedInvestors;
+    return scopedInvestors.filter((i) =>
+      matchesInvestorQuery(i, searchQuery, { proposals: scopedProposals, agreementMap })
+    );
+  }, [scopedInvestors, searchQuery, scopedProposals, agreementMap]);
 
   // Precompute financial metrics per investor for fast datasheet & cards rendering
   const investorStatsMap = useMemo(() => {
@@ -214,11 +227,12 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
       }
     >();
 
-    for (const inv of investors) {
-      const invProps = proposals.filter((p) => p.investor_id === inv.id);
+    for (const inv of scopedInvestors) {
+      const invProps = scopedProposals.filter((p) => p.investor_id === inv.id);
       const activeProps = invProps.filter((p) => p.status === 'approved');
       const totalInvested = activeProps.reduce((s, p) => s + Number(p.principal_amount || 0), 0);
-      const invPays = payouts.filter((pay) => pay.investor_id === inv.id);
+      const invPropIds = new Set(invProps.map((p) => p.id));
+      const invPays = payouts.filter((pay) => pay.investor_id === inv.id && (hierarchyScope.isAdmin || invPropIds.has(pay.proposal_id)));
       const benefitsPaid = invPays
         .filter((pay) => pay.status === 'paid')
         .reduce((s, pay) => s + Number(pay.amount || 0), 0);
@@ -243,7 +257,7 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
       });
     }
     return map;
-  }, [investors, proposals, payouts, investorDocuments]);
+  }, [scopedInvestors, scopedProposals, payouts, investorDocuments, hierarchyScope.isAdmin]);
 
   const openInvestorProfile = (inv: Investor, initialTab: ProfileTab = 'bio') => {
     setSelectedInvestor(inv);
@@ -650,7 +664,7 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
             </button>
           </div>
 
-          {canPerform(permissions, 'investors', 'export') && (
+          {hierarchyScope.isAdmin && canPerform(permissions, 'investors', 'export') && (
             <>
               <button
                 onClick={() => handleExport('excel')}
@@ -919,11 +933,12 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
 
       {/* INVESTOR FULL 360 PROFILE MODAL */}
       {selectedInvestor && (() => {
-        const invProposals = proposals.filter((p) => p.investor_id === selectedInvestor.id);
+        const invProposals = scopedProposals.filter((p) => p.investor_id === selectedInvestor.id);
+        const invPropIds = new Set(invProposals.map((p) => p.id));
         const activeProposals = invProposals.filter((p) => p.status === 'approved');
         const totalInvested = activeProposals.reduce((s, p) => s + Number(p.principal_amount || 0), 0);
         const invPayouts = payouts
-          .filter((pay) => pay.investor_id === selectedInvestor.id)
+          .filter((pay) => pay.investor_id === selectedInvestor.id && (hierarchyScope.isAdmin || invPropIds.has(pay.proposal_id)))
           .sort((a, b) => a.due_date.localeCompare(b.due_date) || a.installment_no - b.installment_no);
         const benefitsPaid = invPayouts
           .filter((pay) => pay.status === 'paid')
