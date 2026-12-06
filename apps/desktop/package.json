@@ -2,13 +2,15 @@
   "name": "@novagreen/desktop",
   "version": "1.0.0",
   "private": true,
+  "author": "Nova Green Zest (Pvt) Ltd.",
   "description": "Nova Green Zest (Pvt) Ltd. Installable Windows Desktop Application",
   "main": "main.js",
   "scripts": {
     "dev": "electron .",
     "prepare-standalone": "node scripts/prepare-standalone.js",
     "build": "npm run prepare-standalone && electron-builder --win",
-    "build:dir": "npm run prepare-standalone && electron-builder --win --dir"
+    "build:dir": "npm run prepare-standalone && electron-builder --win --dir",
+    "publish": "npm run prepare-standalone && electron-builder --win --publish always"
   },
   "build": {
     "appId": "com.novagreenzest.desktop",
@@ -21,6 +23,7 @@
         "provider": "github",
         "owner": "saadromez",
         "repo": "novagreen",
+        "private": false,
         "releaseType": "release"
       }
     ],

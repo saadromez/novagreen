@@ -63,11 +63,14 @@ interface GitHubReleaseSummary {
 interface DesktopBridge {
   platform?: string;
   appVersion?: string;
+  getAppVersion?: () => Promise<string>;
   getPrinters?: () => Promise<Array<{ name: string; displayName: string; isDefault: boolean }>>;
   openExternal?: (url: string) => Promise<{ ok: boolean }>;
   checkDeltaUpdates?: (p: { apiOrigin: string }) => Promise<{
     updateAvailable?: boolean;
+    currentVersion?: string;
     latestVersion?: string;
+    feedStatus?: 'connected' | 'no_releases' | 'offline';
     releaseNotes?: string;
     fullPackageBytes?: number;
     deltaBytes?: number;
@@ -84,6 +87,7 @@ interface DesktopBridge {
     latestVersion: string;
     releaseNotes?: string;
     blockmapAvailable?: boolean;
+    installerUrl?: string;
   }) => Promise<{ ok: boolean; error?: string }>;
   applyAndRestart?: () => Promise<{ ok: boolean }>;
   onUpdateStatus?: (cb: (status: { stage: string; percent?: number; message?: string }) => void) => () => void;
@@ -119,13 +123,17 @@ export function SettingsView() {
     Array<{ name: string; displayName: string; isDefault: boolean }>
   >([]);
   const [isDesktopApp, setIsDesktopApp] = useState(false);
+  const [desktopVersion, setDesktopVersion] = useState('1.0.0');
   const [scannerTestValue, setScannerTestValue] = useState('');
 
   // 3. GITHUB & DIFFERENTIAL OTA UPDATES STATE
+  const [checkingUpdates, setCheckingUpdates] = useState(false);
   const [updateCheckInfo, setUpdateCheckInfo] = useState<{
     checked?: boolean;
     updateAvailable?: boolean;
+    currentVersion?: string;
     latestVersion?: string;
+    feedStatus?: 'connected' | 'no_releases' | 'offline';
     releaseNotes?: string;
     fullPackageBytes?: number;
     deltaBytes?: number;
@@ -205,6 +213,13 @@ export function SettingsView() {
     void loadPrinters();
 
     const bridge = getDesktopBridge();
+    if (bridge?.getAppVersion) {
+      void bridge.getAppVersion().then((v) => {
+        if (v) setDesktopVersion(v);
+      }).catch(() => {});
+    } else if (bridge?.appVersion) {
+      setDesktopVersion(bridge.appVersion);
+    }
     const unsub = bridge?.onUpdateStatus?.((st) => {
       setUpdateProgress(st);
     });
@@ -393,12 +408,20 @@ export function SettingsView() {
   };
 
   // HANDLERS: GITHUB RELEASES & DIFFERENTIAL OTA UPDATES
-  const fetchGithubLatestRelease = async (): Promise<GitHubReleaseSummary | null> => {
+  const fetchGithubLatestRelease = async (): Promise<{
+    feedStatus: 'connected' | 'no_releases' | 'offline';
+    release: GitHubReleaseSummary | null;
+  }> => {
     try {
       const ghRes = await fetch('https://api.github.com/repos/saadromez/novagreen/releases/latest', {
         headers: { Accept: 'application/vnd.github+json' },
       });
-      if (!ghRes.ok) return null;
+      if (!ghRes.ok) {
+        return {
+          feedStatus: ghRes.status === 404 ? 'no_releases' : 'offline',
+          release: null,
+        };
+      }
       const rel = (await ghRes.json()) as {
         tag_name?: string;
         name?: string;
@@ -426,40 +449,58 @@ export function SettingsView() {
           : null,
       };
       setGithubLatest(summary);
-      return summary;
+      return { feedStatus: 'connected', release: summary };
     } catch {
-      return null;
+      return { feedStatus: 'offline', release: null };
     }
   };
 
   const handleCheckUpdates = async () => {
     setNotice(null);
-    const bridge = getDesktopBridge();
-    const origin = window.location.origin;
+    setCheckingUpdates(true);
+    try {
+      const bridge = getDesktopBridge();
+      const origin = window.location.origin;
 
-    const ghRelease = await fetchGithubLatestRelease();
-
-    if (bridge?.checkDeltaUpdates) {
-      const info = await bridge.checkDeltaUpdates({ apiOrigin: origin });
-      setUpdateCheckInfo({ checked: true, ...info, githubRelease: info.githubRelease || ghRelease });
-      if (info.githubRelease) setGithubLatest(info.githubRelease);
-      if (info.error) setNotice({ kind: 'err', text: info.error });
-    } else {
-      const res = await fetch(`${origin}/api/updates/check`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ platform: 'desktop', currentVersion: '1.0.0', knownHashes: {} }),
-      });
-      const data = await res.json();
-      setUpdateCheckInfo({
-        checked: true,
-        ...data,
-        updateAvailable: Boolean(data.updateAvailable || (ghRelease && ghRelease.version !== '1.0.0')),
-        latestVersion: ghRelease?.version || data.latestVersion || '1.0.0',
-        releaseNotes: ghRelease?.notes || data.releaseNotes,
-        source: ghRelease ? 'github' : 'delta',
-        githubRelease: ghRelease,
-      });
+      if (bridge?.checkDeltaUpdates) {
+        const info = await bridge.checkDeltaUpdates({ apiOrigin: origin });
+        const fallbackGh = !info.githubRelease ? await fetchGithubLatestRelease() : null;
+        const resolvedRelease = info.githubRelease || fallbackGh?.release || null;
+        const resolvedStatus =
+          info.feedStatus || fallbackGh?.feedStatus || (resolvedRelease ? 'connected' : 'offline');
+        if (info.currentVersion) setDesktopVersion(info.currentVersion);
+        if (resolvedRelease) setGithubLatest(resolvedRelease);
+        setUpdateCheckInfo({
+          checked: true,
+          ...info,
+          feedStatus: resolvedStatus,
+          githubRelease: resolvedRelease,
+        });
+        if (info.error) setNotice({ kind: 'err', text: info.error });
+      } else {
+        const ghCheck = await fetchGithubLatestRelease();
+        const res = await fetch(`${origin}/api/updates/check`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ platform: 'desktop', currentVersion: desktopVersion, knownHashes: {} }),
+        });
+        const data = await res.json().catch(() => ({}));
+        setUpdateCheckInfo({
+          checked: true,
+          ...data,
+          currentVersion: desktopVersion,
+          feedStatus: ghCheck.feedStatus,
+          updateAvailable: Boolean(
+            data.updateAvailable || (ghCheck.release && ghCheck.release.version !== desktopVersion)
+          ),
+          latestVersion: ghCheck.release?.version || data.latestVersion || desktopVersion,
+          releaseNotes: ghCheck.release?.notes || data.releaseNotes,
+          source: ghCheck.release ? 'github' : 'delta',
+          githubRelease: ghCheck.release,
+        });
+      }
+    } finally {
+      setCheckingUpdates(false);
     }
   };
 
@@ -469,9 +510,12 @@ export function SettingsView() {
     const res = await bridge.downloadDeltaUpdate({
       apiOrigin: window.location.origin,
       deltaFiles: updateCheckInfo.deltaFiles || [],
-      latestVersion: updateCheckInfo.latestVersion || '1.0.0',
+      latestVersion: updateCheckInfo.latestVersion || desktopVersion,
       releaseNotes: updateCheckInfo.releaseNotes,
       blockmapAvailable: updateCheckInfo.blockmapAvailable,
+      installerUrl:
+        updateCheckInfo.githubRelease?.desktopInstaller?.downloadUrl ||
+        githubLatest?.desktopInstaller?.downloadUrl,
     });
     if (!res.ok) {
       setNotice({ kind: 'err', text: res.error || 'Update download failed.' });
@@ -983,39 +1027,47 @@ export function SettingsView() {
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Monitor className="w-5 h-5 text-emerald-600" />
-                <h3 className="font-bold text-slate-900">Application Auto-Updater (Desktop &amp; Android)</h3>
+                <h3 className="font-bold text-slate-900">Software Updates</h3>
+                <InfoTip text="Checks GitHub Releases (saadromez/novagreen) and differential blockmap packages for Windows Desktop and Android." />
               </div>
-              <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-xs font-bold">v1.0.0</span>
+              <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-xs font-bold">v{desktopVersion}</span>
             </div>
-            <p className="text-xs text-slate-500">
-              Securely checks Nova Green Zest official cloud release channels and downloads only changed application modules for fast updates.
-            </p>
 
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
+                disabled={checkingUpdates}
                 onClick={handleCheckUpdates}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0D4A1F] text-[#C4E344] text-xs font-bold cursor-pointer"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0D4A1F] text-[#C4E344] text-xs font-bold cursor-pointer disabled:opacity-60"
               >
-                <RefreshCw className="w-4 h-4" /> Check for Software Updates
+                <RefreshCw className={`w-4 h-4 ${checkingUpdates ? 'animate-spin' : ''}`} />{' '}
+                {checkingUpdates ? 'Checking...' : 'Check for Updates'}
               </button>
             </div>
 
             {updateCheckInfo?.checked && (
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5 text-xs">
+              <div
+                className={`p-4 rounded-xl border space-y-2.5 text-xs ${
+                  updateCheckInfo.feedStatus === 'offline' && !updateCheckInfo.updateAvailable
+                    ? 'bg-amber-50 border-amber-200'
+                    : 'bg-slate-50 border-slate-200'
+                }`}
+              >
                 <div className="font-bold text-slate-900">
                   {updateCheckInfo.updateAvailable
                     ? `Update v${updateCheckInfo.latestVersion} Available`
-                    : 'This workstation is up to date'}
+                    : updateCheckInfo.feedStatus === 'offline'
+                    ? 'Unable to reach GitHub release feed'
+                    : updateCheckInfo.feedStatus === 'no_releases'
+                    ? `Running v${desktopVersion} — no newer release published yet`
+                    : `Up to date (v${desktopVersion})`}
                 </div>
                 {updateCheckInfo.releaseNotes && (
                   <div className="text-slate-600 whitespace-pre-line">{updateCheckInfo.releaseNotes}</div>
                 )}
                 <div className="text-slate-500">
-                  Release Channel:{' '}
-                  <strong className="text-[#0D4A1F]">
-                    Official Nova Green Zest Release Feed
-                  </strong>
+                  Release Feed:{' '}
+                  <strong className="text-[#0D4A1F]">github.com/saadromez/novagreen</strong>
                   {(updateCheckInfo.deltaBytes || 0) > 0 && (
                     <span>
                       {' '}
@@ -1031,7 +1083,7 @@ export function SettingsView() {
                       onClick={handleInstallDeltaUpdate}
                       className="px-4 py-2 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold cursor-pointer"
                     >
-                      Download &amp; Apply Desktop Update
+                      Download &amp; Apply Update
                     </button>
                   )}
                   {(githubLatest?.desktopInstaller?.downloadUrl || updateCheckInfo.githubRelease?.desktopInstaller?.downloadUrl) && (
@@ -1041,7 +1093,7 @@ export function SettingsView() {
                       rel="noreferrer"
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:border-[#0D4A1F] text-[#0D4A1F] font-bold"
                     >
-                      <Download className="w-3.5 h-3.5" /> Download Windows Installer (.exe)
+                      <Download className="w-3.5 h-3.5" /> Download Installer (.exe)
                     </a>
                   )}
                 </div>
@@ -1049,15 +1101,34 @@ export function SettingsView() {
             )}
 
             {updateProgress && (
-              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs space-y-2">
-                <div className="font-bold text-emerald-900">{updateProgress.message}</div>
+              <div
+                className={`p-3 rounded-xl border text-xs space-y-2 ${
+                  updateProgress.stage === 'error'
+                    ? 'bg-amber-50 border-amber-200'
+                    : 'bg-emerald-50 border-emerald-200'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 font-bold text-slate-900">
+                  <span>{updateProgress.message}</span>
+                  {typeof updateProgress.percent === 'number' && updateProgress.stage === 'downloading' && (
+                    <span>{updateProgress.percent}%</span>
+                  )}
+                </div>
+                {typeof updateProgress.percent === 'number' && updateProgress.stage === 'downloading' && (
+                  <div className="w-full h-2 rounded-full bg-emerald-200 overflow-hidden">
+                    <div
+                      className="h-full bg-[#16A34A] transition-all"
+                      style={{ width: `${Math.min(100, Math.max(0, updateProgress.percent))}%` }}
+                    />
+                  </div>
+                )}
                 {updateProgress.stage === 'ready' && isDesktopApp && (
                   <button
                     type="button"
                     onClick={() => void getDesktopBridge()?.applyAndRestart?.()}
                     className="px-3.5 py-1.5 rounded-lg bg-[#0D4A1F] text-[#C4E344] font-bold cursor-pointer"
                   >
-                    Restart &amp; Activate Update
+                    Restart &amp; Install Update
                   </button>
                 )}
               </div>

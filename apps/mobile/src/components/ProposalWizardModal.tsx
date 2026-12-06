@@ -87,7 +87,7 @@ export function ProposalWizardModal({
   const [selectedDocKind, setSelectedDocKind] = useState(MOBILE_PROP_KYC_KINDS[0]);
   const [showRedoExistingKyc, setShowRedoExistingKyc] = useState(false);
   const [kycUploads, setKycUploads] = useState<
-    Array<{ uri: string; docType: DocType; label: string; prefix?: string; name: string; replaceDocId?: string }>
+    Array<{ uri: string; docType: DocType; label: string; prefix?: string; name: string; customName?: string; replaceDocId?: string }>
   >([]);
 
   useEffect(() => {
@@ -343,16 +343,23 @@ export function ProposalWizardModal({
 
       if (kycUploads.length > 0 && sessionToken) {
         for (const item of kycUploads) {
+          const customBase = item.customName?.trim();
+          const uploadName = customBase
+            ? /\.[a-z0-9]{2,5}$/i.test(customBase)
+              ? customBase
+              : `${customBase}.jpg`
+            : item.name;
           const upJson = await uploadMobileVaultFile({
             uri: item.uri,
-            name: item.name,
+            name: uploadName,
             mimeType: 'image/jpeg',
             category: 'kyc',
             entityId: targetInvId,
             docType: item.docType,
             sessionToken,
           });
-          const storedName = `${item.prefix || ''}${upJson.originalName}`;
+          const displayBase = customBase ? uploadName.replace(/\.[^/.]+$/, '') : upJson.originalName;
+          const storedName = `${item.prefix || ''}${customBase ? `${displayBase}.webp` : upJson.originalName}`;
           await supabaseMobile.from('investor_documents').insert({
             investor_id: targetInvId,
             proposal_id: propRow.id,
@@ -798,13 +805,30 @@ export function ProposalWizardModal({
                               style={{ width: 38, height: 38, borderRadius: 8, backgroundColor: '#FFFFFF' }}
                               resizeMode="cover"
                             />
-                            <View style={{ flex: 1 }}>
+                            <View style={{ flex: 1, gap: 3 }}>
                               <Text numberOfLines={1} style={{ fontSize: 12, fontWeight: '800', color: NGZ_THEME.forest }}>
                                 {item.label}{item.replaceDocId ? ' (Replacing)' : ''}
                               </Text>
-                              <Text numberOfLines={1} style={{ fontSize: 10.5, color: NGZ_THEME.muted }}>
-                                {item.name}
-                              </Text>
+                              <TextInput
+                                value={item.customName ?? ''}
+                                onChangeText={(txt) =>
+                                  setKycUploads((prev) =>
+                                    prev.map((row, i) => (i === idx ? { ...row, customName: txt } : row))
+                                  )
+                                }
+                                placeholder={`Custom name (${item.name})`}
+                                placeholderTextColor={NGZ_THEME.subtle}
+                                style={{
+                                  fontSize: 11.5,
+                                  color: NGZ_THEME.ink,
+                                  backgroundColor: '#FFFFFF',
+                                  borderWidth: 1,
+                                  borderColor: NGZ_THEME.border,
+                                  borderRadius: 7,
+                                  paddingHorizontal: 7,
+                                  paddingVertical: 3,
+                                }}
+                              />
                             </View>
                             <TouchableOpacity
                               onPress={() => promptPickOrRedo(`Re-do ${item.label}`, { replaceIndex: idx })}

@@ -71,6 +71,16 @@ const STATUS_BADGE: Record<ProposalStatus, string> = {
   rejected: 'bg-red-100 text-red-800',
 };
 
+function applyCustomDocumentName(file: File, customName?: string): File {
+  const trimmed = customName?.trim();
+  if (!trimmed) return file;
+  const dotIdx = file.name.lastIndexOf('.');
+  const ext = dotIdx > 0 ? file.name.slice(dotIdx) : '';
+  const hasExt = /\.[a-z0-9]{2,5}$/i.test(trimmed);
+  const finalName = hasExt ? trimmed : `${trimmed}${ext}`;
+  return new File([file], finalName, { type: file.type, lastModified: file.lastModified });
+}
+
 export function ProposalsView({ searchQuery }: { searchQuery: string }) {
   const {
     currentUser,
@@ -95,7 +105,10 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
   const [createStep, setCreateStep] = useState<1 | 2 | 3>(1);
   const [selectedProposal, setSelectedProposal] = useState<Proposal | null>(null);
   const [remarks, setRemarks] = useState('');
-  const [approvalDocs, setApprovalDocs] = useState<Array<{ docType: DocType; label: string; file: File }>>([]);
+  const [approvalDocs, setApprovalDocs] = useState<
+    Array<{ docType: DocType; label: string; file: File; customName?: string }>
+  >([]);
+  const [detailDocCustomName, setDetailDocCustomName] = useState('');
   const [attachingScanned, setAttachingScanned] = useState(false);
   const { previewTarget, openPreview, closePreview } = useReceiptPreview();
   const [docUrlMap, setDocUrlMap] = useState<Record<string, string>>({});
@@ -254,6 +267,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
       label?: string;
       tag?: 'DRIVING_LICENSE' | 'SIGNATURE';
       file: File;
+      customName?: string;
       replaceDocId?: string;
     }>
   >([]);
@@ -527,7 +541,8 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
 
       // Save attached KYC documents (auto-converted to WebP for images)
       for (const item of kycFiles) {
-        const preparedFile = await optimizeUploadFileToWebp(item.file);
+        const renamedFile = applyCustomDocumentName(item.file, item.customName);
+        const preparedFile = await optimizeUploadFileToWebp(renamedFile);
         const fd = new FormData();
         fd.append('file', preparedFile);
         fd.append('category', 'kyc');
@@ -538,7 +553,15 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
         if (!upRes.ok) {
           throw new Error(upJson.error || `Could not save ${item.label || item.docType} attachment`);
         }
-        const storedName = item.tag ? `[${item.tag}] ${upJson.originalName}` : upJson.originalName;
+        const rawDisplayName = item.customName?.trim()
+          ? renamedFile.name.replace(/\.[^/.]+$/, '') +
+            (upJson.mimeType === 'image/webp'
+              ? '.webp'
+              : renamedFile.name.includes('.')
+              ? renamedFile.name.slice(renamedFile.name.lastIndexOf('.'))
+              : '')
+          : upJson.originalName;
+        const storedName = item.tag ? `[${item.tag}] ${rawDisplayName}` : rawDisplayName;
         const { error: docErr } = await sb.from('investor_documents').insert({
           investor_id: targetInvestorId,
           proposal_id: propData.id,
@@ -597,9 +620,11 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
   const saveProposalAttachment = async (
     proposal: Proposal,
     docType: DocType,
-    file: File
+    file: File,
+    customName?: string
   ): Promise<string> => {
-    const preparedFile = await optimizeUploadFileToWebp(file);
+    const renamedFile = applyCustomDocumentName(file, customName);
+    const preparedFile = await optimizeUploadFileToWebp(renamedFile);
     const fd = new FormData();
     fd.append('file', preparedFile);
     fd.append('category', 'kyc');
@@ -609,15 +634,24 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
     const upRes = await apiFetch('/api/storage/upload', { method: 'POST', body: fd });
     const upJson = await upRes.json();
     if (!upRes.ok) {
-      throw new Error(upJson.error || `Could not save ${file.name}`);
+      throw new Error(upJson.error || `Could not save ${renamedFile.name}`);
     }
+
+    const displayName = customName?.trim()
+      ? renamedFile.name.replace(/\.[^/.]+$/, '') +
+        (upJson.mimeType === 'image/webp'
+          ? '.webp'
+          : renamedFile.name.includes('.')
+          ? renamedFile.name.slice(renamedFile.name.lastIndexOf('.'))
+          : '')
+      : upJson.originalName;
 
     const sb = getSupabaseBrowser();
     const { error } = await sb.from('investor_documents').insert({
       investor_id: proposal.investor_id,
       proposal_id: proposal.id,
       doc_type: docType,
-      file_name: upJson.originalName,
+      file_name: displayName,
       b2_file_id: upJson.fileId,
       b2_file_name: upJson.fileName,
       b2_bucket: upJson.bucketName,
@@ -626,16 +660,22 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
       uploaded_by: currentUser?.id || null,
     });
     if (error) throw new Error(error.message);
-    return upJson.originalName;
+    return displayName;
   };
 
-  const handleAttachScannedAgreement = async (proposal: Proposal, docType: DocType, file: File) => {
+  const handleAttachScannedAgreement = async (
+    proposal: Proposal,
+    docType: DocType,
+    file: File,
+    customName?: string
+  ) => {
     setAttachingScanned(true);
     setModalError(null);
     try {
-      const savedName = await saveProposalAttachment(proposal, docType, file);
+      const savedName = await saveProposalAttachment(proposal, docType, file, customName);
+      setDetailDocCustomName('');
       await refreshAll();
-      setFeedback(`Attached scanned document (${savedName}) to ${proposal.proposal_no}.`);
+      setFeedback(`Attached document (${savedName}) to ${proposal.proposal_no}.`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to save scanned document';
       setModalError(msg);
@@ -655,7 +695,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
     try {
       if (action === 'approve' && approvalDocs.length > 0) {
         for (const item of approvalDocs) {
-          await saveProposalAttachment(proposal, item.docType, item.file);
+          await saveProposalAttachment(proposal, item.docType, item.file, item.customName);
         }
       }
 
@@ -1341,46 +1381,60 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                           {kycFiles.map((k, idx) => (
                             <div
                               key={`${k.label}-${idx}`}
-                              className="flex items-center justify-between gap-2 rounded-xl bg-white border border-emerald-200 px-3 py-2 text-xs shadow-2xs"
+                              className="flex flex-col gap-1.5 rounded-xl bg-white border border-emerald-200 px-3 py-2 text-xs shadow-2xs"
                             >
-                              <div className="min-w-0">
-                                <div className="font-bold text-[#0D4A1F] flex items-center gap-1.5">
-                                  <span>{k.label || k.docType.replace('_', ' ')}</span>
-                                  {k.replaceDocId && (
-                                    <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px]">
-                                      Replacing
-                                    </span>
-                                  )}
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="min-w-0">
+                                  <div className="font-bold text-[#0D4A1F] flex items-center gap-1.5">
+                                    <span>{k.label || k.docType.replace('_', ' ')}</span>
+                                    {k.replaceDocId && (
+                                      <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px]">
+                                        Replacing
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-[11px] text-slate-500 truncate">{k.file.name}</div>
                                 </div>
-                                <div className="text-[11px] text-slate-500 truncate">{k.file.name}</div>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <label className="cursor-pointer inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 hover:bg-emerald-50 border border-slate-200 text-[11px] font-bold text-[#0D4A1F]">
+                                    <RotateCcw className="w-3 h-3" /> Re-do
+                                    <input
+                                      type="file"
+                                      accept="image/*,.pdf"
+                                      className="hidden"
+                                      onChange={(ev) => {
+                                        const newFile = ev.target.files?.[0];
+                                        if (newFile) {
+                                          setKycFiles((prev) =>
+                                            prev.map((item, i) => (i === idx ? { ...item, file: newFile } : item))
+                                          );
+                                        }
+                                        ev.target.value = '';
+                                      }}
+                                    />
+                                  </label>
+                                  <button
+                                    type="button"
+                                    title="Remove upload"
+                                    onClick={() => setKycFiles((prev) => prev.filter((_, i) => i !== idx))}
+                                    className="p-1 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
                               </div>
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                <label className="cursor-pointer inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 hover:bg-emerald-50 border border-slate-200 text-[11px] font-bold text-[#0D4A1F]">
-                                  <RotateCcw className="w-3 h-3" /> Re-do
-                                  <input
-                                    type="file"
-                                    accept="image/*,.pdf"
-                                    className="hidden"
-                                    onChange={(ev) => {
-                                      const newFile = ev.target.files?.[0];
-                                      if (newFile) {
-                                        setKycFiles((prev) =>
-                                          prev.map((item, i) => (i === idx ? { ...item, file: newFile } : item))
-                                        );
-                                      }
-                                      ev.target.value = '';
-                                    }}
-                                  />
-                                </label>
-                                <button
-                                  type="button"
-                                  title="Remove upload"
-                                  onClick={() => setKycFiles((prev) => prev.filter((_, i) => i !== idx))}
-                                  className="p-1 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
-                                >
-                                  <X className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
+                              <input
+                                type="text"
+                                value={k.customName ?? ''}
+                                onChange={(ev) => {
+                                  const val = ev.target.value;
+                                  setKycFiles((prev) =>
+                                    prev.map((item, i) => (i === idx ? { ...item, customName: val } : item))
+                                  );
+                                }}
+                                placeholder={`Custom document name (optional)`}
+                                className="w-full rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] text-slate-800 placeholder:text-slate-400 focus:border-[#0D4A1F] outline-none"
+                              />
                             </div>
                           ))}
                         </div>
@@ -1728,21 +1782,37 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                       <div className="text-xs font-bold uppercase text-[#0D4A1F]">
                         Investor KYC &amp; Agreement Documents ({docs.length})
                       </div>
-                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0D4A1F] hover:bg-[#083615] text-[#C4E344] text-[11px] font-bold cursor-pointer">
-                        <Upload className="w-3.5 h-3.5" />
-                        {attachingScanned ? 'Saving Document...' : '+ Attach Scanned Agreement (Image / PDF)'}
+                      <div className="flex flex-wrap items-center gap-2">
                         <input
-                          type="file"
-                          accept="image/*,.pdf,application/pdf"
-                          disabled={attachingScanned}
-                          onChange={(e) => {
-                            const f = e.target.files?.[0];
-                            if (f) void handleAttachScannedAgreement(selectedProposal, 'signed_agreement', f);
-                            e.target.value = '';
-                          }}
-                          className="hidden"
+                          type="text"
+                          value={detailDocCustomName}
+                          onChange={(e) => setDetailDocCustomName(e.target.value)}
+                          placeholder="Custom doc name (optional)"
+                          className="rounded-xl border border-slate-200 px-3 py-1.5 text-[11px] text-slate-800 placeholder:text-slate-400 focus:border-[#0D4A1F] outline-none w-48"
                         />
-                      </label>
+                        <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0D4A1F] hover:bg-[#083615] text-[#C4E344] text-[11px] font-bold cursor-pointer">
+                          <Upload className="w-3.5 h-3.5" />
+                          {attachingScanned ? 'Saving Document...' : '+ Attach Scanned Agreement (Image / PDF)'}
+                          <input
+                            type="file"
+                            accept="image/*,.pdf,application/pdf"
+                            disabled={attachingScanned}
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f) {
+                                void handleAttachScannedAgreement(
+                                  selectedProposal,
+                                  'signed_agreement',
+                                  f,
+                                  detailDocCustomName
+                                );
+                              }
+                              e.target.value = '';
+                            }}
+                            className="hidden"
+                          />
+                        </label>
+                      </div>
                     </div>
 
                     {docs.length === 0 ? (
@@ -2555,24 +2625,50 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                         </div>
 
                         {approvalDocs.length > 0 && (
-                          <div className="flex flex-wrap gap-2">
+                          <div className="space-y-2">
                             {approvalDocs.map((item, idx) => (
-                              <span
+                              <div
                                 key={`${item.file.name}-${idx}`}
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-emerald-300 text-xs font-semibold text-emerald-950"
+                                className="flex flex-wrap items-center gap-2 p-2 rounded-lg bg-white border border-emerald-300 text-xs"
                               >
-                                <FileText className="w-3.5 h-3.5 text-emerald-700" />
-                                {item.file.name}
+                                <FileText className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                                <input
+                                  type="text"
+                                  value={item.customName ?? ''}
+                                  onChange={(ev) => {
+                                    const val = ev.target.value;
+                                    setApprovalDocs((prev) =>
+                                      prev.map((row, i) => (i === idx ? { ...row, customName: val } : row))
+                                    );
+                                  }}
+                                  placeholder={`Custom name (${item.file.name})`}
+                                  className="flex-1 min-w-[160px] rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-800 placeholder:text-slate-400 focus:border-[#0D4A1F] outline-none"
+                                />
+                                <select
+                                  value={item.docType}
+                                  onChange={(ev) => {
+                                    const dt = ev.target.value as DocType;
+                                    setApprovalDocs((prev) =>
+                                      prev.map((row, i) => (i === idx ? { ...row, docType: dt } : row))
+                                    );
+                                  }}
+                                  className="rounded-md border border-slate-200 px-2 py-1 text-[11px] font-semibold text-slate-700 bg-slate-50"
+                                >
+                                  <option value="signed_agreement">Signed Agreement</option>
+                                  <option value="other">Approval Document</option>
+                                  <option value="billing_proof">Bank Slip / Proof</option>
+                                </select>
                                 <button
                                   type="button"
                                   onClick={() =>
                                     setApprovalDocs((prev) => prev.filter((_, i) => i !== idx))
                                   }
-                                  className="text-rose-600 hover:text-rose-800 ml-1 cursor-pointer"
+                                  className="text-rose-600 hover:text-rose-800 p-1 cursor-pointer"
+                                  title="Remove"
                                 >
                                   <X className="w-3.5 h-3.5" />
                                 </button>
-                              </span>
+                              </div>
                             ))}
                           </div>
                         )}

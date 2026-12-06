@@ -140,7 +140,8 @@ export default function App() {
   // Modals & Wizards
   const [selectedProposal, setSelectedProposal] = useState<Proposal | null>(null);
   const [reviewRemarks, setReviewRemarks] = useState('');
-  const [approvalSignedPhoto, setApprovalSignedPhoto] = useState<{ uri: string; name: string } | null>(null);
+  const [approvalSignedPhoto, setApprovalSignedPhoto] = useState<{ uri: string; name: string; customName?: string } | null>(null);
+  const [detailDocCustomName, setDetailDocCustomName] = useState('');
   const [attachingProposalDoc, setAttachingProposalDoc] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
   const [mobileCommAllocations, setMobileCommAllocations] = useState<CommissionTierAllocation[]>([]);
@@ -666,12 +667,18 @@ export default function App() {
 
   const uploadSignedAgreementForProposal = async (
     prop: Proposal,
-    asset: { uri: string; name: string }
+    asset: { uri: string; name: string; customName?: string }
   ) => {
     if (!sessionToken || !currentUser) return;
+    const customBase = asset.customName?.trim();
+    const uploadName = customBase
+      ? /\.[a-z0-9]{2,5}$/i.test(customBase)
+        ? customBase
+        : `${customBase}.jpg`
+      : asset.name;
     const up = await uploadMobileVaultFile({
       uri: asset.uri,
-      name: asset.name,
+      name: uploadName,
       mimeType: 'image/jpeg',
       category: 'kyc',
       entityId: prop.investor_id,
@@ -679,11 +686,15 @@ export default function App() {
       sessionToken,
     });
 
+    const displayName = customBase
+      ? `${uploadName.replace(/\.[^/.]+$/, '')}.webp`
+      : up.originalName;
+
     const { error } = await supabaseMobile.from('investor_documents').insert({
       investor_id: prop.investor_id,
       proposal_id: prop.id,
       doc_type: 'signed_agreement',
-      file_name: up.originalName,
+      file_name: displayName,
       b2_file_id: up.fileId,
       b2_file_name: up.fileName,
       b2_bucket: up.bucketName,
@@ -706,13 +717,18 @@ export default function App() {
       ? await ImagePicker.launchCameraAsync({ quality: 0.8 })
       : await ImagePicker.launchImageLibraryAsync({ quality: 0.8 });
     if (res.canceled || !res.assets[0]) return;
-    const asset = { uri: res.assets[0].uri, name: `signed_agreement_${Date.now()}.jpg` };
+    const asset = {
+      uri: res.assets[0].uri,
+      name: `signed_agreement_${Date.now()}.jpg`,
+      customName: immediateFor ? detailDocCustomName.trim() : '',
+    };
     if (immediateFor && currentUser) {
       setAttachingProposalDoc(true);
       try {
         await uploadSignedAgreementForProposal(immediateFor, asset);
+        setDetailDocCustomName('');
         await loadLiveCloud(currentUser.id);
-        Alert.alert('Document Saved', 'Scanned agreement image saved safely.');
+        Alert.alert('Document Saved', 'Document saved safely.');
       } catch (err) {
         Alert.alert('Upload Failed', err instanceof Error ? err.message : 'Unable to save file');
       } finally {
@@ -2565,7 +2581,14 @@ export default function App() {
                           )}
 
                           {/* Attach scanned agreement anytime (pre or post approval) */}
-                          <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+                          <TextInput
+                            placeholder="Custom document name (optional, e.g. Signed Page 1)"
+                            placeholderTextColor={NGZ_THEME.subtle}
+                            value={detailDocCustomName}
+                            onChangeText={setDetailDocCustomName}
+                            style={[styles.input, { paddingVertical: 8, marginTop: 8, fontSize: 12 }]}
+                          />
+                          <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
                             <TouchableOpacity
                               disabled={attachingProposalDoc}
                               onPress={() => void pickProposalAgreementPhoto(true, selectedProposal)}
@@ -2969,13 +2992,26 @@ export default function App() {
                                   </TouchableOpacity>
                                 </View>
                                 {approvalSignedPhoto && (
-                                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: NGZ_THEME.forest }}>
-                                      Staged: {approvalSignedPhoto.name}
-                                    </Text>
-                                    <TouchableOpacity onPress={() => setApprovalSignedPhoto(null)}>
-                                      <Text style={{ fontSize: 11, fontWeight: '800', color: NGZ_THEME.roseInk }}>Remove</Text>
-                                    </TouchableOpacity>
+                                  <View style={{ gap: 6 }}>
+                                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                                      <Text style={{ fontSize: 11.5, fontWeight: '700', color: NGZ_THEME.forest }}>
+                                        Staged: {approvalSignedPhoto.name}
+                                      </Text>
+                                      <TouchableOpacity onPress={() => setApprovalSignedPhoto(null)}>
+                                        <Text style={{ fontSize: 11, fontWeight: '800', color: NGZ_THEME.roseInk }}>Remove</Text>
+                                      </TouchableOpacity>
+                                    </View>
+                                    <TextInput
+                                      placeholder="Custom document name (optional)"
+                                      placeholderTextColor={NGZ_THEME.subtle}
+                                      value={approvalSignedPhoto.customName ?? ''}
+                                      onChangeText={(txt) =>
+                                        setApprovalSignedPhoto((prev) =>
+                                          prev ? { ...prev, customName: txt } : prev
+                                        )
+                                      }
+                                      style={[styles.input, { paddingVertical: 8, fontSize: 12 }]}
+                                    />
                                   </View>
                                 )}
                               </View>

@@ -11,7 +11,7 @@ let mainWindow = null;
 let serverProc = null;
 let blockmapUpdateDownloaded = false;
 
-autoUpdater.autoDownload = false;
+autoUpdater.autoDownload = true;
 autoUpdater.autoInstallOnAppQuit = true;
 
 function getConfigPath() {
@@ -161,7 +161,9 @@ function getJsonUrl(urlStr, depth = 0) {
         res.on('data', (c) => chunks.push(c));
         res.on('end', () => {
           if (res.statusCode !== 200) {
-            return reject(new Error(`HTTP ${res.statusCode}`));
+            const err = new Error(`HTTP ${res.statusCode}`);
+            err.statusCode = res.statusCode;
+            return reject(err);
           }
           try {
             resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
@@ -183,21 +185,27 @@ async function fetchLatestGithubRelease() {
     const apkAsset = assets.find((a) => /\.apk$/i.test(a.name));
     const cleanVer = String(rel.tag_name || rel.name || '1.0.0').replace(/^v/i, '').trim();
     return {
-      version: cleanVer,
-      tagName: rel.tag_name || `v${cleanVer}`,
-      name: rel.name || '',
-      notes: rel.body || '',
-      publishedAt: rel.published_at || '',
-      htmlUrl: rel.html_url || `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases`,
-      desktopInstaller: exeAsset
-        ? { name: exeAsset.name, size: exeAsset.size, downloadUrl: exeAsset.browser_download_url }
-        : null,
-      androidApk: apkAsset
-        ? { name: apkAsset.name, size: apkAsset.size, downloadUrl: apkAsset.browser_download_url }
-        : null,
+      feedStatus: 'connected',
+      release: {
+        version: cleanVer,
+        tagName: rel.tag_name || `v${cleanVer}`,
+        name: rel.name || '',
+        notes: rel.body || '',
+        publishedAt: rel.published_at || '',
+        htmlUrl: rel.html_url || `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases`,
+        desktopInstaller: exeAsset
+          ? { name: exeAsset.name, size: exeAsset.size, downloadUrl: exeAsset.browser_download_url }
+          : null,
+        androidApk: apkAsset
+          ? { name: apkAsset.name, size: apkAsset.size, downloadUrl: apkAsset.browser_download_url }
+          : null,
+      },
     };
-  } catch {
-    return null;
+  } catch (err) {
+    return {
+      feedStatus: err && err.statusCode === 404 ? 'no_releases' : 'offline',
+      release: null,
+    };
   }
 }
 
@@ -300,13 +308,21 @@ async function resolveAppUrl() {
 }
 
 // Configure differential binary autoUpdater events (HTTP Range blockmap diff)
+autoUpdater.on('update-available', (info) => {
+  sendUpdateStatus({
+    stage: 'available',
+    version: info?.version,
+    message: `Update v${info?.version || ''} available — downloading...`,
+  });
+});
+
 autoUpdater.on('download-progress', (p) => {
   sendUpdateStatus({
     stage: 'downloading',
     percent: Math.round(p.percent || 0),
     transferred: p.transferred,
     total: p.total,
-    message: `Differential blockmap download: ${Math.round(p.percent || 0)}%`,
+    message: `Downloading update: ${Math.round(p.percent || 0)}%`,
   });
 });
 
@@ -315,14 +331,34 @@ autoUpdater.on('update-downloaded', (info) => {
   sendUpdateStatus({
     stage: 'ready',
     version: info?.version,
-    message: `Delta installer v${info?.version || ''} ready. Click Apply & Restart.`,
+    message: `Update v${info?.version || ''} downloaded and ready to install.`,
+  });
+});
+
+autoUpdater.on('update-not-available', () => {
+  sendUpdateStatus({
+    stage: 'none',
+    message: 'Application is on the latest version.',
   });
 });
 
 autoUpdater.on('error', (err) => {
+  const msg = String(err?.message || '');
+  const isNoRelease =
+    msg.includes('404') ||
+    msg.toLowerCase().includes('releases.atom') ||
+    msg.toLowerCase().includes('no published version') ||
+    msg.toLowerCase().includes('cannot find latest');
+  if (isNoRelease) {
+    sendUpdateStatus({
+      stage: 'none',
+      message: 'No newer release published on GitHub yet.',
+    });
+    return;
+  }
   sendUpdateStatus({
     stage: 'error',
-    message: err?.message || 'Updater check warning',
+    message: 'Unable to check for updates. Please check your internet connection.',
   });
 });
 
@@ -472,15 +508,18 @@ ipcMain.handle('desktop:open-external', async (_ev, targetUrl) => {
   return { ok: false };
 });
 
-// GitHub Releases & Differential Delta Update Checker (Asset/Chunk Hashes + Blockmap Feed)
+ipcMain.handle('desktop:get-app-version', () => app.getVersion());
+
+// GitHub Releases & Differential Blockmap Update Checker (with Optional Delta Feed)
 ipcMain.handle('desktop:check-delta-updates', async (_ev, payload) => {
   try {
     const apiOrigin = payload?.apiOrigin || '';
     const knownHashes = loadDeltaHashes();
-    const cfg = loadDesktopConfig();
-    const currentVersion = cfg.appliedDeltaVersion || app.getVersion() || '1.0.0';
+    const currentVersion = app.getVersion() || '1.0.0';
 
-    const githubRelease = await fetchLatestGithubRelease();
+    const ghResult = await fetchLatestGithubRelease();
+    const githubRelease = ghResult.release;
+    let feedStatus = ghResult.feedStatus;
 
     let checkRes = {
       updateAvailable: false,
@@ -517,17 +556,20 @@ ipcMain.handle('desktop:check-delta-updates', async (_ev, payload) => {
           });
         }
         const result = await autoUpdater.checkForUpdates();
-        if (result?.updateInfo?.version && compareSemver(result.updateInfo.version, app.getVersion()) > 0) {
+        if (result?.updateInfo?.version && compareSemver(result.updateInfo.version, currentVersion) > 0) {
           blockmapAvailable = true;
+          feedStatus = 'connected';
         }
       } catch {
-        // Non-fatal: continue with file/GitHub release info
+        // Non-fatal: continue with GitHub release summary
       }
     }
 
     const ghNewer = Boolean(githubRelease && compareSemver(githubRelease.version, currentVersion) > 0);
     return {
       ...checkRes,
+      currentVersion,
+      feedStatus,
       updateAvailable: Boolean(checkRes.updateAvailable || ghNewer || blockmapAvailable),
       latestVersion: ghNewer ? githubRelease.version : checkRes.latestVersion || currentVersion,
       releaseNotes: ghNewer && githubRelease.notes ? githubRelease.notes : checkRes.releaseNotes,
@@ -536,16 +578,35 @@ ipcMain.handle('desktop:check-delta-updates', async (_ev, payload) => {
       blockmapAvailable,
     };
   } catch (err) {
-    return { updateAvailable: false, error: err.message || 'Unable to check updates' };
+    return {
+      updateAvailable: false,
+      currentVersion: app.getVersion() || '1.0.0',
+      feedStatus: 'offline',
+      error: err.message || 'Unable to check updates',
+    };
   }
 });
 
-// Download ONLY changed delta files (skipping unchanged files) or trigger blockmap diff
+// Download blockmap diff installer via electron-updater or open fallback installer
 ipcMain.handle('desktop:download-delta-update', async (_ev, payload) => {
   try {
     const deltaFiles = payload?.deltaFiles || [];
-    const latestVersion = payload?.latestVersion || '1.0.0';
+    const latestVersion = payload?.latestVersion || app.getVersion() || '1.0.0';
     const knownHashes = loadDeltaHashes();
+
+    if (blockmapUpdateDownloaded) {
+      sendUpdateStatus({
+        stage: 'ready',
+        version: latestVersion,
+        message: `Update v${latestVersion} is already downloaded and ready to install.`,
+      });
+      return { ok: true, downloadedBytes: 0, filesApplied: 0 };
+    }
+
+    if (payload?.blockmapAvailable && app.isPackaged) {
+      await autoUpdater.downloadUpdate();
+      return { ok: true, downloadedBytes: 0, filesApplied: 1 };
+    }
 
     let downloadedBytes = 0;
     let totalBytes = deltaFiles.reduce((s, f) => s + (f.size || 0), 0);
@@ -561,48 +622,72 @@ ipcMain.handle('desktop:download-delta-update', async (_ev, payload) => {
         percent: totalBytes > 0 ? Math.round((downloadedBytes / totalBytes) * 100) : 100,
         transferred: downloadedBytes,
         total: totalBytes,
-        message: `Downloaded changed file ${i + 1}/${deltaFiles.length}: ${f.path}`,
+        message: `Downloaded file ${i + 1}/${deltaFiles.length}: ${f.path}`,
       });
     }
 
-    saveDeltaHashes(knownHashes);
-    const cfg = loadDesktopConfig();
-    cfg.appliedDeltaVersion = latestVersion;
-    saveDesktopConfig(cfg);
+    if (deltaFiles.length > 0) {
+      saveDeltaHashes(knownHashes);
+      const cfg = loadDesktopConfig();
+      cfg.appliedDeltaVersion = latestVersion;
+      saveDesktopConfig(cfg);
+    }
 
-    if (payload?.blockmapAvailable && app.isPackaged) {
-      await autoUpdater.downloadUpdate();
-    } else {
+    if (payload?.installerUrl && typeof payload.installerUrl === 'string' && deltaFiles.length === 0) {
+      await shell.openExternal(payload.installerUrl);
       sendUpdateStatus({
-        stage: 'ready',
+        stage: 'available',
         version: latestVersion,
-        message: `Incremental update v${latestVersion} applied (${deltaFiles.length} changed file(s), ${(downloadedBytes / 1024).toFixed(1)} KB).`,
+        message: `Opened Windows installer v${latestVersion} in your browser.`,
       });
+      return { ok: true, downloadedBytes: 0, filesApplied: 0 };
     }
+
+    sendUpdateStatus({
+      stage: 'ready',
+      version: latestVersion,
+      message: `Update v${latestVersion} prepared (${deltaFiles.length} file(s), ${(downloadedBytes / 1024).toFixed(1)} KB).`,
+    });
 
     return { ok: true, downloadedBytes, filesApplied: deltaFiles.length };
   } catch (err) {
-    sendUpdateStatus({ stage: 'error', message: err.message || 'Delta download failed' });
-    return { ok: false, error: err.message || 'Delta download failed' };
+    sendUpdateStatus({ stage: 'error', message: err.message || 'Update download failed' });
+    return { ok: false, error: err.message || 'Update download failed' };
   }
 });
 
 ipcMain.handle('desktop:apply-and-restart', () => {
+  if (serverProc) {
+    try {
+      serverProc.kill();
+    } catch {}
+    serverProc = null;
+  }
   if (blockmapUpdateDownloaded) {
-    autoUpdater.quitAndInstall();
+    autoUpdater.quitAndInstall(true, true);
   } else {
-    if (serverProc) {
-      try {
-        serverProc.kill();
-      } catch {}
-    }
     app.relaunch();
     app.exit();
   }
   return { ok: true };
 });
 
-app.whenReady().then(createWindow);
+app.whenReady().then(async () => {
+  await createWindow();
+  if (app.isPackaged) {
+    try {
+      autoUpdater.setFeedURL({
+        provider: 'github',
+        owner: GITHUB_OWNER,
+        repo: GITHUB_REPO,
+        releaseType: 'release',
+      });
+    } catch {}
+    // Auto-check 15s after launch, then every 4 hours (matching lunibee POS pattern)
+    setTimeout(() => autoUpdater.checkForUpdates().catch(() => {}), 15000);
+    setInterval(() => autoUpdater.checkForUpdates().catch(() => {}), 4 * 60 * 60 * 1000);
+  }
+});
 
 app.on('window-all-closed', () => {
   if (serverProc) {
