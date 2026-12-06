@@ -21,7 +21,9 @@ import {
   Copy,
   Download,
   FileText,
+  History,
   Landmark,
+  Pencil,
   Plus,
   Printer,
   RefreshCw,
@@ -96,6 +98,7 @@ export function SalarySheetsPanel() {
     proposals,
     expenses,
     refreshAll,
+    apiFetch,
   } = useApp();
 
   const canManagePayroll =
@@ -108,6 +111,7 @@ export function SalarySheetsPanel() {
   const [columns, setColumns] = useState<PayrollCustomColumn[]>(DEFAULT_PAYROLL_COLUMNS);
   const [entries, setEntries] = useState<Record<string, StaffSalaryEntry>>({});
   const [postedExpenseAt, setPostedExpenseAt] = useState<string | undefined>(undefined);
+  const [savedArchive, setSavedArchive] = useState<StoredSalarySheet[]>([]);
   const [roleFilter, setRoleFilter] = useState<string>('all');
   const [search, setSearch] = useState('');
 
@@ -115,8 +119,13 @@ export function SalarySheetsPanel() {
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
-  // Add custom allowance/bonus/deduction column modal
-  const [newColModal, setNewColModal] = useState<{ open: boolean; kind: 'earning' | 'deduction'; label: string }>({
+  // Add or rename custom allowance/bonus/deduction column modal
+  const [newColModal, setNewColModal] = useState<{
+    open: boolean;
+    editId?: string;
+    kind: 'earning' | 'deduction';
+    label: string;
+  }>({
     open: false,
     kind: 'earning',
     label: '',
@@ -197,9 +206,43 @@ export function SalarySheetsPanel() {
     }
   }, [month, activeStaff, monthCommissionByStaff]);
 
+  const loadSavedArchive = useCallback(async () => {
+    try {
+      const sb = getSupabaseBrowser();
+      const { data } = await sb
+        .from('system_settings')
+        .select('key, value, updated_at')
+        .like('key', 'salary_sheet_%')
+        .order('key', { ascending: false });
+
+      const list: StoredSalarySheet[] = [];
+      for (const row of data || []) {
+        const val = row.value as Partial<StoredSalarySheet> | null;
+        const ym = val?.month || String(row.key).replace(/^salary_sheet_/, '');
+        if (!ym) continue;
+        list.push({
+          month: ym,
+          status: val?.status || 'draft',
+          columns: Array.isArray(val?.columns) && val.columns.length > 0 ? val.columns : DEFAULT_PAYROLL_COLUMNS,
+          entries: val?.entries || {},
+          updatedAt: val?.updatedAt || row.updated_at || undefined,
+          updatedBy: val?.updatedBy || 'Admin',
+          postedExpenseAt: val?.postedExpenseAt,
+        });
+      }
+      setSavedArchive(list);
+    } catch {
+      // Non-blocking
+    }
+  }, []);
+
   useEffect(() => {
     void loadMonthSheet();
   }, [loadMonthSheet]);
+
+  useEffect(() => {
+    void loadSavedArchive();
+  }, [loadSavedArchive]);
 
   const getEntry = (staffId: string): StaffSalaryEntry =>
     entries[staffId] || {
@@ -294,8 +337,14 @@ export function SalarySheetsPanel() {
     e.preventDefault();
     const lbl = newColModal.label.trim();
     if (!lbl) return;
-    const id = `col_${Date.now().toString(36)}`;
-    setColumns((prev) => [...prev, { id, label: lbl, kind: newColModal.kind }]);
+    if (newColModal.editId) {
+      setColumns((prev) =>
+        prev.map((c) => (c.id === newColModal.editId ? { ...c, label: lbl } : c))
+      );
+    } else {
+      const id = `col_${Date.now().toString(36)}`;
+      setColumns((prev) => [...prev, { id, label: lbl, kind: newColModal.kind }]);
+    }
     setNewColModal({ open: false, kind: 'earning', label: '' });
   };
 
@@ -418,11 +467,99 @@ export function SalarySheetsPanel() {
 
       setStatus(finalStatus);
       if (extraPostedAt) setPostedExpenseAt(extraPostedAt);
+      await loadSavedArchive();
       setNotice({ kind: 'ok', text: `Salary sheet for ${formatPayrollMonth(month)} saved (${finalStatus.toUpperCase()}).` });
       return true;
     } catch (err) {
       setNotice({ kind: 'err', text: err instanceof Error ? err.message : 'Unable to save salary sheet' });
       return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const summarizeStoredSheet = (sheet: StoredSalarySheet) => {
+    let basic = 0;
+    let comm = 0;
+    let extraEarn = 0;
+    let ded = 0;
+    let staffCount = 0;
+    for (const ent of Object.values(sheet.entries || {})) {
+      const b = Number(ent.basicSalary || 0);
+      const c = Number(ent.commission25th || 0);
+      if (b > 0 || c > 0 || Object.values(ent.columnAmounts || {}).some((v) => Number(v) > 0) || (ent.extraItems || []).length > 0) {
+        staffCount += 1;
+      }
+      basic += b;
+      comm += c;
+      for (const col of sheet.columns || []) {
+        const val = Number(ent.columnAmounts?.[col.id] || 0);
+        if (col.kind === 'earning') extraEarn += val;
+        else ded += val;
+      }
+      for (const item of ent.extraItems || []) {
+        if (item.kind === 'earning') extraEarn += Number(item.amount || 0);
+        else ded += Number(item.amount || 0);
+      }
+    }
+    const gross = basic + comm + extraEarn;
+    const net = gross - ded;
+    return { staffCount, basic, comm, extraEarn, ded, gross, net };
+  };
+
+  const handleDeleteSavedSheet = async (targetMonth: string) => {
+    if (!canManagePayroll) return;
+    if (
+      typeof window !== 'undefined' &&
+      !window.confirm(
+        `Delete saved Salary Sheet for ${formatPayrollMonth(targetMonth)}?\n\nThis will also remove any auto-posted [SALARY_SHEET_${targetMonth}] entries from Expenses.`
+      )
+    ) {
+      return;
+    }
+    setSaving(true);
+    setNotice(null);
+    try {
+      const sb = getSupabaseBrowser();
+      const { error } = await sb
+        .from('system_settings')
+        .delete()
+        .eq('key', `salary_sheet_${targetMonth}`);
+      if (error) throw new Error(error.message);
+
+      // Remove linked posted payroll expenses if present
+      const tag = `[SALARY_SHEET_${targetMonth}]`;
+      const linkedExps = expenses.filter((e) => `${e.title} ${e.description || ''}`.includes(tag));
+      for (const ex of linkedExps) {
+        await apiFetch('/api/admin/delete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ entityType: 'expense', id: ex.id }),
+        }).catch(() => {});
+      }
+
+      await sb.from('audit_logs').insert({
+        actor_id: currentUser?.id || null,
+        actor_name: currentUser?.full_name || 'Admin',
+        actor_role: currentUser?.role || 'super_admin',
+        action: 'DELETE_SALARY_SHEET',
+        entity_type: 'system_settings',
+        details: { month: targetMonth, removedLinkedExpenses: linkedExps.length },
+      });
+
+      await loadSavedArchive();
+      if (linkedExps.length > 0) await refreshAll();
+      if (targetMonth === month) {
+        await loadMonthSheet();
+      }
+      setNotice({
+        kind: 'ok',
+        text: `Deleted Salary Sheet for ${formatPayrollMonth(targetMonth)}${
+          linkedExps.length > 0 ? ` and ${linkedExps.length} linked expense row(s)` : ''
+        }.`,
+      });
+    } catch (err) {
+      setNotice({ kind: 'err', text: err instanceof Error ? err.message : 'Unable to delete salary sheet' });
     } finally {
       setSaving(false);
     }
@@ -917,36 +1054,56 @@ export function SalarySheetsPanel() {
                 <th className="py-3 px-2.5 text-right min-w-[115px]">Basic Salary (10th)</th>
                 <th className="py-3 px-2.5 text-right min-w-[115px]">25th Comm. &amp; Inc.</th>
                 {earningCols.map((c) => (
-                  <th key={c.id} className="py-3 px-2.5 text-right min-w-[125px] text-emerald-800 bg-emerald-50/40">
+                  <th key={c.id} className="py-3 px-2.5 text-right min-w-[135px] text-emerald-800 bg-emerald-50/40">
                     <div className="inline-flex items-center justify-end gap-1">
                       <span>+ {c.label}</span>
                       {canManagePayroll && (
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveColumn(c.id)}
-                          title={`Remove ${c.label}`}
-                          className="text-rose-400 hover:text-rose-600 cursor-pointer"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setNewColModal({ open: true, editId: c.id, kind: c.kind, label: c.label })}
+                            title={`Rename ${c.label}`}
+                            className="text-emerald-600 hover:text-emerald-800 cursor-pointer"
+                          >
+                            <Pencil className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveColumn(c.id)}
+                            title={`Remove ${c.label}`}
+                            className="text-rose-400 hover:text-rose-600 cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </>
                       )}
                     </div>
                   </th>
                 ))}
                 <th className="py-3 px-2.5 text-right min-w-[95px]">Gross Pay</th>
                 {deductionCols.map((c) => (
-                  <th key={c.id} className="py-3 px-2.5 text-right min-w-[125px] text-rose-800 bg-rose-50/40">
+                  <th key={c.id} className="py-3 px-2.5 text-right min-w-[135px] text-rose-800 bg-rose-50/40">
                     <div className="inline-flex items-center justify-end gap-1">
                       <span>- {c.label}</span>
                       {canManagePayroll && (
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveColumn(c.id)}
-                          title={`Remove ${c.label}`}
-                          className="text-rose-400 hover:text-rose-600 cursor-pointer"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setNewColModal({ open: true, editId: c.id, kind: c.kind, label: c.label })}
+                            title={`Rename ${c.label}`}
+                            className="text-rose-500 hover:text-rose-700 cursor-pointer"
+                          >
+                            <Pencil className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveColumn(c.id)}
+                            title={`Remove ${c.label}`}
+                            className="text-rose-400 hover:text-rose-600 cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </>
                       )}
                     </div>
                   </th>
@@ -1064,15 +1221,120 @@ export function SalarySheetsPanel() {
         )}
       </div>
 
-      {/* ADD CUSTOM ALLOWANCE / BONUS / DEDUCTION COLUMN MODAL */}
+      {/* SAVED SALARY SHEETS HISTORY (OLD RECORDS) */}
+      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
+        <div className="p-4 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70">
+          <div>
+            <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-1.5">
+              <History className="w-4 h-4 text-[#0D4A1F]" /> Saved Salary Sheets History (Old Records)
+            </h3>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              View previous months&apos; payroll records, open any sheet to edit values, or delete obsolete records.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadSavedArchive()}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-xs font-bold text-slate-700 cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" /> Refresh Archive ({savedArchive.length})
+          </button>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs text-left">
+            <thead className="bg-slate-50 text-[10px] uppercase text-slate-500 border-b border-slate-200">
+              <tr>
+                <th className="py-2.5 px-4">Payroll Month</th>
+                <th className="py-2.5 px-3">Status</th>
+                <th className="py-2.5 px-3 text-right">Staff Paid</th>
+                <th className="py-2.5 px-3 text-right">Basic + Comm.</th>
+                <th className="py-2.5 px-3 text-right">Allowances / Bonus</th>
+                <th className="py-2.5 px-3 text-right">Deductions</th>
+                <th className="py-2.5 px-3 text-right">Net Payable Total</th>
+                <th className="py-2.5 px-3">Saved By / Updated</th>
+                <th className="py-2.5 px-4 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {savedArchive.map((sheet) => {
+                const sum = summarizeStoredSheet(sheet);
+                const isActive = sheet.month === month;
+                return (
+                  <tr key={sheet.month} className={isActive ? 'bg-emerald-50/40' : 'hover:bg-slate-50/70'}>
+                    <td className="py-2.5 px-4 font-bold text-slate-900">
+                      {formatPayrollMonth(sheet.month)}{' '}
+                      <span className="text-[10px] font-mono text-slate-400">({sheet.month})</span>
+                    </td>
+                    <td className="py-2.5 px-3">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                          sheet.status === 'paid'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : sheet.status === 'approved'
+                            ? 'bg-sky-100 text-sky-800'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {sheet.status}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-semibold">{sum.staffCount}</td>
+                    <td className="py-2.5 px-3 text-right text-slate-600">{formatLKR(sum.basic + sum.comm)}</td>
+                    <td className="py-2.5 px-3 text-right text-emerald-700">{formatLKR(sum.extraEarn)}</td>
+                    <td className="py-2.5 px-3 text-right text-rose-600">{formatLKR(sum.ded)}</td>
+                    <td className="py-2.5 px-3 text-right font-extrabold text-[#0D4A1F]">{formatLKR(sum.net)}</td>
+                    <td className="py-2.5 px-3 text-[11px] text-slate-500">
+                      {sheet.updatedBy || 'Admin'}
+                      {sheet.updatedAt ? ` · ${new Date(sheet.updatedAt).toLocaleDateString()}` : ''}
+                    </td>
+                    <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setMonth(sheet.month)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0D4A1F] text-[#C4E344] text-[11px] font-bold cursor-pointer"
+                        >
+                          <Pencil className="w-3 h-3" /> {isActive ? 'Editing' : 'Open / Edit'}
+                        </button>
+                        {canManagePayroll && (
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={() => void handleDeleteSavedSheet(sheet.month)}
+                            title={`Delete ${sheet.month} Salary Sheet`}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-600 hover:text-white text-rose-600 text-[11px] font-bold cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" /> Delete
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+              {savedArchive.length === 0 && (
+                <tr>
+                  <td colSpan={9} className="py-8 text-center text-slate-400">
+                    No saved monthly salary sheets yet. Fill out salaries above and click <strong>Save Salary Sheet</strong>.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* ADD / RENAME CUSTOM ALLOWANCE / BONUS / DEDUCTION COLUMN MODAL */}
       {newColModal.open && (
         <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl overflow-hidden">
             <div className="px-5 py-4 bg-[#0D4A1F] text-white flex justify-between items-center">
               <h3 className="font-bold text-sm">
-                Add Custom {newColModal.kind === 'earning' ? 'Allowance / Bonus' : 'Deduction'} Column
+                {newColModal.editId ? 'Rename' : 'Add Custom'}{' '}
+                {newColModal.kind === 'earning' ? 'Allowance / Bonus' : 'Deduction'} Column
               </h3>
-              <button onClick={() => setNewColModal({ ...newColModal, open: false })} className="cursor-pointer">
+              <button onClick={() => setNewColModal({ ...newColModal, open: false, editId: undefined })} className="cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -1094,7 +1356,7 @@ export function SalarySheetsPanel() {
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setNewColModal({ ...newColModal, open: false })}
+                  onClick={() => setNewColModal({ ...newColModal, open: false, editId: undefined })}
                   className="px-4 py-2 rounded-xl border border-slate-200 font-semibold cursor-pointer"
                 >
                   Cancel
@@ -1103,7 +1365,7 @@ export function SalarySheetsPanel() {
                   type="submit"
                   className="px-4 py-2 rounded-xl bg-[#16A34A] text-white font-bold cursor-pointer"
                 >
-                  Add Column
+                  {newColModal.editId ? 'Rename Column' : 'Add Column'}
                 </button>
               </div>
             </form>

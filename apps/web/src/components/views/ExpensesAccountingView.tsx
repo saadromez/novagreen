@@ -1,10 +1,11 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { Receipt, Plus, Download, FileText, BookOpen, Upload, X, CheckCircle2, Eye, Printer, Calculator } from 'lucide-react';
+import { Receipt, Plus, Download, FileText, BookOpen, Upload, X, CheckCircle2, Eye, Printer, Calculator, Pencil, Trash2 } from 'lucide-react';
 import { calculateCapitalPoolAndPnL, canPerform, formatLKR, type Expense, type ExpenseScope } from '@novagreen/shared';
 import { useApp } from '@/components/AppProvider';
 import { getSupabaseBrowser } from '@/lib/supabase';
+import { executeAdminDelete } from '@/lib/adminDelete';
 import { exportBrandedPdf, exportExpenseVoucherPdf, exportMultiSheetExcel } from '@/lib/exports';
 import { optimizeUploadFileToWebp } from '@/lib/imageWebp';
 import { ReceiptPreviewModal, useReceiptPreview } from '@/components/ReceiptPreviewModal';
@@ -33,6 +34,7 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
   const [tab, setTab] = useState<'expenses' | 'salary' | 'accounting'>(defaultTab);
   const [scopeFilter, setScopeFilter] = useState<'all' | ExpenseScope>('all');
   const [showAddExp, setShowAddExp] = useState(false);
+  const [editingExpId, setEditingExpId] = useState<string | null>(null);
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [savingExp, setSavingExp] = useState(false);
   const { previewTarget, openPreview, closePreview } = useReceiptPreview();
@@ -153,6 +155,38 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
     });
   }, [proposals, investors, revenues, projects, commissions, payouts, expenses]);
 
+  const openEditExpense = (e: Expense) => {
+    setEditingExpId(e.id);
+    setExpForm({
+      scope: e.scope,
+      branch_id: e.branch_id || branches[0]?.id || '',
+      project_id: e.project_id || projects[0]?.id || '',
+      category: e.category,
+      title: e.title,
+      description: e.description || '',
+      amount: Number(e.amount),
+      expense_date: e.expense_date,
+      vendor_name: e.vendor_name || '',
+    });
+    setReceiptFile(null);
+    setShowAddExp(true);
+  };
+
+  const handleDeleteExpense = async (e: Expense) => {
+    const res = await executeAdminDelete(apiFetch, {
+      entityType: 'expense',
+      id: e.id,
+      label: `${e.expense_code} (${e.title} — ${formatLKR(e.amount)})`,
+    });
+    if (res.error) {
+      alert(res.error);
+      return;
+    }
+    if (res.deleted) {
+      await refreshAll();
+    }
+  };
+
   const handleAddExpense = async (e: React.FormEvent) => {
     e.preventDefault();
     setSavingExp(true);
@@ -176,44 +210,66 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
       }
 
       const sb = getSupabaseBrowser();
-      const initialStatus = canPerform(permissions, 'expenses', 'approve') ? 'approved' : 'pending';
-      const { error } = await sb.from('expenses').insert({
-        expense_code: code,
-        scope: expForm.scope,
-        branch_id: expForm.scope === 'branch' ? expForm.branch_id : null,
-        project_id: expForm.scope === 'project' ? expForm.project_id : null,
-        category: expForm.category,
-        title: expForm.title,
-        description: expForm.description || null,
-        amount: Number(expForm.amount),
-        expense_date: expForm.expense_date,
-        vendor_name: expForm.vendor_name || null,
-        receipt_b2_file_id: receiptMeta.fileId || null,
-        receipt_b2_file_name: receiptMeta.fileName || null,
-        receipt_b2_bucket: receiptMeta.bucketName || null,
-        status: initialStatus,
-        submitted_by: currentUser?.id || null,
-      });
-      if (error) throw new Error(error.message);
+      if (editingExpId) {
+        const updatePayload: Record<string, unknown> = {
+          scope: expForm.scope,
+          branch_id: expForm.scope === 'branch' ? expForm.branch_id : null,
+          project_id: expForm.scope === 'project' ? expForm.project_id : null,
+          category: expForm.category,
+          title: expForm.title,
+          description: expForm.description || null,
+          amount: Number(expForm.amount),
+          expense_date: expForm.expense_date,
+          vendor_name: expForm.vendor_name || null,
+        };
+        if (receiptMeta.fileId) {
+          updatePayload.receipt_b2_file_id = receiptMeta.fileId;
+          updatePayload.receipt_b2_file_name = receiptMeta.fileName;
+          updatePayload.receipt_b2_bucket = receiptMeta.bucketName;
+        }
+        const { error } = await sb.from('expenses').update(updatePayload).eq('id', editingExpId);
+        if (error) throw new Error(error.message);
+      } else {
+        const initialStatus = canPerform(permissions, 'expenses', 'approve') ? 'approved' : 'pending';
+        const { error } = await sb.from('expenses').insert({
+          expense_code: code,
+          scope: expForm.scope,
+          branch_id: expForm.scope === 'branch' ? expForm.branch_id : null,
+          project_id: expForm.scope === 'project' ? expForm.project_id : null,
+          category: expForm.category,
+          title: expForm.title,
+          description: expForm.description || null,
+          amount: Number(expForm.amount),
+          expense_date: expForm.expense_date,
+          vendor_name: expForm.vendor_name || null,
+          receipt_b2_file_id: receiptMeta.fileId || null,
+          receipt_b2_file_name: receiptMeta.fileName || null,
+          receipt_b2_bucket: receiptMeta.bucketName || null,
+          status: initialStatus,
+          submitted_by: currentUser?.id || null,
+        });
+        if (error) throw new Error(error.message);
 
-      if (initialStatus === 'pending') {
-        apiFetch('/api/notifications/approval-email', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            eventType: 'expense_submitted',
-            title: `Pending Expense Voucher: ${expForm.title}`,
-            referenceNo: code,
-            investorOrVendor: expForm.vendor_name || expForm.category,
-            amount: Number(expForm.amount),
-            documentName: receiptMeta.fileName ? receiptFile?.name : undefined,
-            notes: `${expForm.scope.toUpperCase()} expense awaiting approval`,
-          }),
-        }).catch(() => {});
+        if (initialStatus === 'pending') {
+          apiFetch('/api/notifications/approval-email', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              eventType: 'expense_submitted',
+              title: `Pending Expense Voucher: ${expForm.title}`,
+              referenceNo: code,
+              investorOrVendor: expForm.vendor_name || expForm.category,
+              amount: Number(expForm.amount),
+              documentName: receiptMeta.fileName ? receiptFile?.name : undefined,
+              notes: `${expForm.scope.toUpperCase()} expense awaiting approval`,
+            }),
+          }).catch(() => {});
+        }
       }
 
       await refreshAll();
       setShowAddExp(false);
+      setEditingExpId(null);
       setReceiptFile(null);
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Unable to save expense');
@@ -475,7 +531,22 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
                 canPerform(permissions, 'expenses', 'create_branch') ||
                 canPerform(permissions, 'expenses', 'create_project')) && (
                 <button
-                  onClick={() => setShowAddExp(true)}
+                  onClick={() => {
+                    setEditingExpId(null);
+                    setExpForm({
+                      scope: 'general',
+                      branch_id: branches[0]?.id || '',
+                      project_id: projects[0]?.id || '',
+                      category: 'Operations & Utilities',
+                      title: '',
+                      description: '',
+                      amount: 50000,
+                      expense_date: new Date().toISOString().slice(0, 10),
+                      vendor_name: '',
+                    });
+                    setReceiptFile(null);
+                    setShowAddExp(true);
+                  }}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold cursor-pointer"
                 >
                   <Plus className="w-4 h-4" /> Record Expense
@@ -494,7 +565,7 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
                   <th className="py-3 px-4">Vendor</th>
                   <th className="py-3 px-4">Amount</th>
                   <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4 text-right">Receipt / Voucher PDF</th>
+                  <th className="py-3 px-4 text-right">Actions &amp; Voucher</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -555,6 +626,26 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
                           >
                             <Printer className="w-3.5 h-3.5" /> Voucher PDF
                           </button>
+                          {(currentUser?.role === 'super_admin' || canPerform(permissions, 'expenses', 'approve')) && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => openEditExpense(e)}
+                                title="Edit Expense"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+                              >
+                                <Pencil className="w-3.5 h-3.5" /> Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleDeleteExpense(e)}
+                                title="Delete Expense"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-600 hover:text-white text-rose-600 text-xs font-bold cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -672,13 +763,13 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
         </div>
       )}
 
-      {/* ADD EXPENSE MODAL */}
+      {/* ADD / EDIT EXPENSE MODAL */}
       {showAddExp && (
         <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-lg w-full shadow-2xl overflow-hidden">
             <div className="px-5 py-4 bg-[#0D4A1F] text-white flex justify-between items-center">
-              <h3 className="font-bold">Record New Expense</h3>
-              <button onClick={() => setShowAddExp(false)}><X className="w-5 h-5" /></button>
+              <h3 className="font-bold">{editingExpId ? 'Edit Expense Record' : 'Record New Expense'}</h3>
+              <button onClick={() => { setShowAddExp(false); setEditingExpId(null); }}><X className="w-5 h-5" /></button>
             </div>
             <form onSubmit={handleAddExpense} className="p-5 space-y-3 text-sm">
               <div className="grid grid-cols-2 gap-3">
@@ -710,6 +801,7 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
                   <option value="Electricity / Light Bill">Electricity / Light Bill</option>
                   <option value="Water Bill">Water Bill</option>
                   <option value="Salaries & Wages">Salaries & Wages</option>
+                  <option value="Staff Salaries & Allowances">Staff Salaries & Allowances</option>
                   <option value="Fertilizer & Plantation Inputs">Fertilizer & Plantation Inputs</option>
                   <option value="Maintenance & Repairs">Maintenance & Repairs</option>
                   <option value="Marketing & Operations">Marketing & Operations</option>
@@ -724,17 +816,17 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
               </div>
               <label className="flex items-center gap-2 p-3 rounded-xl border border-dashed border-slate-300 bg-slate-50 text-xs cursor-pointer">
                 <Upload className="w-4 h-4 text-[#0D4A1F]" />
-                <span>{receiptFile ? `Attached: ${receiptFile.name} (auto WebP on save)` : 'Attach Bill / Receipt Image or PDF'}</span>
+                <span>{receiptFile ? `Attached: ${receiptFile.name} (auto WebP on save)` : editingExpId ? 'Replace Receipt Image / PDF (optional)' : 'Attach Bill / Receipt Image or PDF'}</span>
                 <input type="file" accept="image/*,.pdf" className="hidden" onChange={(e) => setReceiptFile(e.target.files?.[0] || null)} />
               </label>
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setShowAddExp(false)} className="px-4 py-2 rounded-xl border border-slate-200 font-semibold">Cancel</button>
+                <button type="button" onClick={() => { setShowAddExp(false); setEditingExpId(null); }} className="px-4 py-2 rounded-xl border border-slate-200 font-semibold">Cancel</button>
                 <button
                   type="submit"
                   disabled={savingExp}
                   className="px-4 py-2 rounded-xl bg-[#0D4A1F] hover:bg-[#083615] disabled:opacity-50 font-bold text-[#C4E344] cursor-pointer"
                 >
-                  {savingExp ? 'Saving Voucher...' : 'Submit Expense'}
+                  {savingExp ? 'Saving Voucher...' : editingExpId ? 'Save Changes' : 'Submit Expense'}
                 </button>
               </div>
             </form>

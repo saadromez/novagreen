@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { authenticateApiRequest } from '@/lib/supabase';
 import { canPerform } from '@novagreen/shared';
 
-type DeleteEntityType = 'employee' | 'investor' | 'proposal' | 'plan' | 'project' | 'investor_document';
+type DeleteEntityType = 'employee' | 'investor' | 'proposal' | 'plan' | 'project' | 'investor_document' | 'expense';
 
 async function pruneAgreementSettingsForProposals(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -57,7 +57,8 @@ export async function POST(req: Request) {
       (entityType === 'project' &&
         canPerform(auth.permissions, 'proposals', 'approve_admin') &&
         canPerform(auth.permissions, 'projects', 'create')) ||
-      (entityType === 'investor_document' && canPerform(auth.permissions, 'investors', 'upload_kyc'));
+      (entityType === 'investor_document' && canPerform(auth.permissions, 'investors', 'upload_kyc')) ||
+      (entityType === 'expense' && canPerform(auth.permissions, 'expenses', 'approve'));
 
     if (!isAllowed) {
       return NextResponse.json(
@@ -224,6 +225,24 @@ export async function POST(req: Request) {
       const { error: docDelErr } = await admin.from('investor_documents').delete().eq('id', id);
       if (docDelErr) {
         return NextResponse.json({ error: docDelErr.message }, { status: 400 });
+      }
+    } else if (entityType === 'expense') {
+      const { data: exp } = await admin
+        .from('expenses')
+        .select('id, expense_code, title, amount')
+        .eq('id', id)
+        .maybeSingle();
+
+      if (!exp) {
+        return NextResponse.json({ error: 'Expense record not found' }, { status: 404 });
+      }
+
+      deletedLabel = `${exp.expense_code}: ${exp.title}`;
+      extraDetails = { amount: exp.amount };
+
+      const { error: expDelErr } = await admin.from('expenses').delete().eq('id', id);
+      if (expDelErr) {
+        return NextResponse.json({ error: expDelErr.message }, { status: 400 });
       }
     } else {
       return NextResponse.json({ error: `Unsupported entityType: ${entityType}` }, { status: 400 });

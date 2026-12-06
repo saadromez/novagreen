@@ -1,4 +1,4 @@
-export type AdminDeleteEntityType = 'employee' | 'investor' | 'proposal' | 'plan' | 'project' | 'investor_document';
+export type AdminDeleteEntityType = 'employee' | 'investor' | 'proposal' | 'plan' | 'project' | 'investor_document' | 'expense';
 
 export async function executeAdminDelete(
   apiFetch: (path: string, init?: RequestInit) => Promise<Response>,
