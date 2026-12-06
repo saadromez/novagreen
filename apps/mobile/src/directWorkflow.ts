@@ -1,0 +1,350 @@
+import {
+  resolveProposalCommissionTiers,
+  type Branch,
+  type CommissionTierAllocation,
+  type CommissionTierKey,
+  type Proposal,
+  type ProposalStatus,
+  type Region,
+  type UserProfile,
+  type Zone,
+} from '@novagreen/shared';
+import { supabaseMobile } from './supabase';
+import { getConfiguredPortalUrl } from './vaultStorage';
+
+async function postApiIfReachable(
+  path: string,
+  sessionToken: string,
+  body: Record<string, unknown>
+): Promise<{ reachable: true; ok: boolean; data: Record<string, unknown> } | { reachable: false }> {
+  const base = await getConfiguredPortalUrl();
+  if (!base) return { reachable: false };
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2500);
+  try {
+    const res = await fetch(`${base}${path}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${sessionToken}`,
+      },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+    const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    return { reachable: true, ok: res.ok, data };
+  } catch {
+    return { reachable: false };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function executeMobileProposalWorkflow(params: {
+  proposal: Proposal;
+  action: 'submit' | 'approve' | 'return' | 'reject';
+  remarks: string;
+  currentUser: UserProfile;
+  sessionToken: string;
+  isAdminApprove: boolean;
+  commissionAllocations: CommissionTierAllocation[];
+  staffUsers: UserProfile[];
+  branches: Branch[];
+  regions: Region[];
+  zones: Zone[];
+}): Promise<{ ok: true; status: string } | { ok: false; error: string }> {
+  const {
+    proposal,
+    action,
+    remarks,
+    currentUser,
+    sessionToken,
+    isAdminApprove,
+    commissionAllocations,
+    staffUsers,
+    branches,
+    regions,
+    zones,
+  } = params;
+
+  // 1. Try optional Web/Desktop backend first (when configured on LAN or server so SMS/Email can fire)
+  const apiRes = await postApiIfReachable('/api/proposals/action', sessionToken, {
+    proposalId: proposal.id,
+    action,
+    remarks,
+    ...(isAdminApprove && commissionAllocations.length > 0
+      ? {
+          commissionAllocations: commissionAllocations.map((c) => ({
+            tier: c.tier,
+            include: c.include,
+            staffId: c.staffId,
+            ratePct: Number(c.ratePct || 0),
+          })),
+        }
+      : {}),
+  });
+
+  if (apiRes.reachable) {
+    if (!apiRes.ok) {
+      return { ok: false, error: String(apiRes.data.error || 'Workflow action failed') };
+    }
+    return { ok: true, status: String(apiRes.data.status || action) };
+  }
+
+  // 2. Direct Supabase fallback (works anywhere on 4G/Wi-Fi without a Web/Vercel server)
+  const currentStatus = proposal.status;
+  const nowIso = new Date().toISOString();
+
+  if (action === 'submit') {
+    const nextStatus: ProposalStatus =
+      proposal.approval_mode === 'direct_to_admin' ? 'pending_admin' : 'pending_branch';
+    const { error } = await supabaseMobile
+      .from('proposals')
+      .update({ status: nextStatus, return_remarks: null, updated_at: nowIso })
+      .eq('id', proposal.id);
+    if (error) return { ok: false, error: error.message };
+
+    await supabaseMobile.from('proposal_approvals').insert({
+      proposal_id: proposal.id,
+      stage: currentStatus,
+      action: 'submitted',
+      actor_id: currentUser.id,
+      actor_role: currentUser.role,
+      remarks: remarks || 'Resubmitted for approval',
+    });
+    return { ok: true, status: nextStatus };
+  }
+
+  if (action === 'return' || action === 'reject') {
+    const nextStatus: ProposalStatus = action === 'return' ? 'returned' : 'rejected';
+    const { error } = await supabaseMobile
+      .from('proposals')
+      .update({ status: nextStatus, return_remarks: remarks, updated_at: nowIso })
+      .eq('id', proposal.id);
+    if (error) return { ok: false, error: error.message };
+
+    await supabaseMobile.from('proposal_approvals').insert({
+      proposal_id: proposal.id,
+      stage: currentStatus,
+      action: action === 'return' ? 'returned' : 'rejected',
+      actor_id: currentUser.id,
+      actor_role: currentUser.role,
+      remarks,
+    });
+    await supabaseMobile.from('audit_logs').insert({
+      actor_id: currentUser.id,
+      actor_name: currentUser.full_name,
+      actor_role: currentUser.role,
+      action: `PROPOSAL_${action.toUpperCase()}`,
+      entity_type: 'proposals',
+      entity_id: proposal.id,
+      details: { proposal_no: proposal.proposal_no, remarks },
+    });
+    return { ok: true, status: nextStatus };
+  }
+
+  // Approve action
+  if (currentStatus === 'pending_admin' || isAdminApprove) {
+    if (!isAdminApprove) {
+      return { ok: false, error: 'Admin permission required for final approval.' };
+    }
+    const { error: rpcErr } = await supabaseMobile.rpc('finalize_proposal_approval', {
+      p_proposal_id: proposal.id,
+      p_actor_id: currentUser.id,
+      p_remarks: remarks || 'Approved by Head Office',
+    });
+    if (rpcErr) return { ok: false, error: rpcErr.message };
+
+    const resolved = resolveProposalCommissionTiers({
+      proposal,
+      users: staffUsers,
+      branches,
+      regions,
+      zones,
+    });
+
+    const finalTiers: Array<{
+      tier: CommissionTierKey;
+      tierLabel?: string;
+      include: boolean;
+      staffId: string | null;
+      ratePct: number;
+    }> =
+      commissionAllocations.length > 0
+        ? commissionAllocations.map((c) => ({
+            tier: c.tier,
+            tierLabel: c.tierLabel,
+            include: c.include,
+            staffId: c.staffId,
+            ratePct: Number(c.ratePct || 0),
+          }))
+        : resolved.tiers.map((t) => ({
+            tier: t.tier,
+            tierLabel: t.tierLabel,
+            include: t.include,
+            staffId: t.staffId,
+            ratePct: Number(t.ratePct || 0),
+          }));
+
+    const tierDefaultLabels: Record<CommissionTierKey, string> = {
+      bdo: 'BDO Direct Commission',
+      bm: 'Branch Manager Override',
+      rm: 'Regional Manager Override',
+      zm: 'Zonal Manager Override',
+    };
+
+    await supabaseMobile.from('commissions').delete().eq('proposal_id', proposal.id);
+
+    const principalNum = Number(proposal.principal_amount || 0);
+    const approvedRows = finalTiers
+      .filter((t) => t.include && t.staffId && Number(t.ratePct) > 0)
+      .map((t) => {
+        const staff = staffUsers.find((u) => u.id === t.staffId);
+        const rateNum = Math.max(0, Number(t.ratePct || 0));
+        return {
+          proposal_id: proposal.id,
+          staff_id: t.staffId!,
+          staff_role:
+            staff?.role ||
+            (t.tier === 'bdo'
+              ? 'bdo'
+              : t.tier === 'bm'
+              ? 'branch_manager'
+              : t.tier === 'rm'
+              ? 'regional_manager'
+              : 'zonal_manager'),
+          tier_label: t.tierLabel || tierDefaultLabels[t.tier],
+          base_amount: principalNum,
+          rate_pct: rateNum,
+          commission_amount: Math.round(principalNum * (rateNum / 100) * 100) / 100,
+          status: 'pending' as const,
+        };
+      });
+
+    if (approvedRows.length > 0) {
+      await supabaseMobile.from('commissions').insert(approvedRows);
+    }
+
+    const rateFor = (tierKey: CommissionTierKey) => {
+      const match = finalTiers.find((t) => t.tier === tierKey);
+      if (!match || !match.include || !match.staffId) return 0;
+      return Math.max(0, Number(match.ratePct || 0));
+    };
+
+    await supabaseMobile
+      .from('proposals')
+      .update({
+        branch_id: proposal.branch_id || resolved.branch?.id || null,
+        region_id: proposal.region_id || resolved.region?.id || null,
+        zone_id: proposal.zone_id || resolved.zone?.id || null,
+        bdo_commission_pct: rateFor('bdo'),
+        bm_commission_pct: rateFor('bm'),
+        rm_commission_pct: rateFor('rm'),
+        zm_commission_pct: rateFor('zm'),
+      })
+      .eq('id', proposal.id);
+
+    return { ok: true, status: 'approved' };
+  }
+
+  let nextStatus: ProposalStatus = 'pending_admin';
+  if (currentStatus === 'pending_branch') nextStatus = 'pending_region';
+  else if (currentStatus === 'pending_region') nextStatus = 'pending_zone';
+  else if (currentStatus === 'pending_zone') nextStatus = 'pending_admin';
+
+  const { error: stepErr } = await supabaseMobile
+    .from('proposals')
+    .update({ status: nextStatus, updated_at: nowIso })
+    .eq('id', proposal.id);
+  if (stepErr) return { ok: false, error: stepErr.message };
+
+  await supabaseMobile.from('proposal_approvals').insert({
+    proposal_id: proposal.id,
+    stage: currentStatus,
+    action: 'approved',
+    actor_id: currentUser.id,
+    actor_role: currentUser.role,
+    remarks: remarks || `Verified at ${currentStatus}`,
+  });
+
+  return { ok: true, status: nextStatus };
+}
+
+export async function executeMobileDirectDelete(params: {
+  entityType: 'employee' | 'investor' | 'proposal' | 'plan' | 'project' | 'investor_document';
+  id: string;
+  sessionToken: string;
+}): Promise<{ ok: true; deletedLabel?: string } | { ok: false; error: string }> {
+  const apiRes = await postApiIfReachable('/api/admin/delete', params.sessionToken, {
+    entityType: params.entityType,
+    id: params.id,
+  });
+
+  if (apiRes.reachable) {
+    if (!apiRes.ok) {
+      return { ok: false, error: String(apiRes.data.error || 'Delete failed') };
+    }
+    return {
+      ok: true,
+      deletedLabel: typeof apiRes.data.deletedLabel === 'string' ? apiRes.data.deletedLabel : undefined,
+    };
+  }
+
+  // Direct Supabase fallback when running without a hosted Web/Vercel API server
+  try {
+    if (params.entityType === 'investor_document') {
+      const { error } = await supabaseMobile.from('investor_documents').delete().eq('id', params.id);
+      if (error) return { ok: false, error: error.message };
+      return { ok: true };
+    }
+    if (params.entityType === 'proposal') {
+      await supabaseMobile.from('investor_payouts').delete().eq('proposal_id', params.id);
+      await supabaseMobile.from('commissions').delete().eq('proposal_id', params.id);
+      await supabaseMobile.from('proposal_approvals').delete().eq('proposal_id', params.id);
+      await supabaseMobile.from('investor_documents').delete().eq('proposal_id', params.id);
+      const { error } = await supabaseMobile.from('proposals').delete().eq('id', params.id);
+      if (error) return { ok: false, error: error.message };
+      return { ok: true };
+    }
+    if (params.entityType === 'investor') {
+      await supabaseMobile.from('investor_payouts').delete().eq('investor_id', params.id);
+      const { data: props } = await supabaseMobile
+        .from('proposals')
+        .select('id')
+        .eq('investor_id', params.id);
+      for (const p of props || []) {
+        await supabaseMobile.from('commissions').delete().eq('proposal_id', p.id);
+        await supabaseMobile.from('proposal_approvals').delete().eq('proposal_id', p.id);
+      }
+      await supabaseMobile.from('investor_documents').delete().eq('investor_id', params.id);
+      await supabaseMobile.from('proposals').delete().eq('investor_id', params.id);
+      const { error } = await supabaseMobile.from('investors').delete().eq('id', params.id);
+      if (error) return { ok: false, error: error.message };
+      return { ok: true };
+    }
+    if (params.entityType === 'plan') {
+      const { error } = await supabaseMobile.from('investment_plans').delete().eq('id', params.id);
+      if (error) return { ok: false, error: error.message };
+      return { ok: true };
+    }
+    if (params.entityType === 'project') {
+      await supabaseMobile.from('project_allocations').delete().eq('project_id', params.id);
+      await supabaseMobile.from('project_revenues').delete().eq('project_id', params.id);
+      const { error } = await supabaseMobile.from('projects').delete().eq('id', params.id);
+      if (error) return { ok: false, error: error.message };
+      return { ok: true };
+    }
+    if (params.entityType === 'employee') {
+      const { error } = await supabaseMobile
+        .from('user_profiles')
+        .update({ is_active: false })
+        .eq('id', params.id);
+      if (error) return { ok: false, error: error.message };
+      return { ok: true };
+    }
+    return { ok: false, error: 'Unsupported delete target' };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Delete failed' };
+  }
+}

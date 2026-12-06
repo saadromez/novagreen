@@ -19,6 +19,7 @@ import {
 } from '@novagreen/shared';
 import { API_BASE_URL, supabaseMobile } from '../supabase';
 import { uploadMobileVaultFile } from '../vaultStorage';
+import { executeMobileDirectDelete } from '../directWorkflow';
 import { NGZ_THEME } from '../theme';
 
 const MOBILE_PROP_KYC_KINDS: Array<{ key: string; label: string; docType: DocType; prefix?: string }> = [
@@ -373,19 +374,16 @@ export function ProposalWizardModal({
             uploaded_by: currentUser.id,
           });
           if (item.replaceDocId) {
-            await fetch(`${API_BASE_URL}/api/admin/delete`, {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${sessionToken}`,
-              },
-              body: JSON.stringify({ entityType: 'investor_document', id: item.replaceDocId }),
+            await executeMobileDirectDelete({
+              entityType: 'investor_document',
+              id: item.replaceDocId,
+              sessionToken,
             }).catch(() => {});
           }
         }
       }
 
-      if (sessionToken) {
+      if (sessionToken && API_BASE_URL) {
         fetch(`${API_BASE_URL}/api/notifications/approval-email`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sessionToken}` },

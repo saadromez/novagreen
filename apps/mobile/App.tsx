@@ -78,6 +78,7 @@ import {
 } from '@novagreen/shared';
 import { API_BASE_URL, isMobileSupabaseReady, supabaseMobile } from './src/supabase';
 import { resolveMobileDocumentSignedUrl, uploadMobileVaultFile } from './src/vaultStorage';
+import { executeMobileDirectDelete, executeMobileProposalWorkflow } from './src/directWorkflow';
 import { useResponsiveLayout } from './src/responsive';
 import { NGZ_THEME } from './src/theme';
 import { SriLankaNativeMap } from './src/components/SriLankaNativeMap';
@@ -285,6 +286,13 @@ export default function App() {
         }
       } catch {
         // Offline or release feed unreachable: fall back cleanly
+      }
+
+      if (!API_BASE_URL) {
+        if (manual) {
+          Alert.alert('Up to Date', `Nova Green Zest v${installedVer} is already on the latest version.`);
+        }
+        return;
       }
 
       const stored = await AsyncStorage.getItem('ng_mobile_delta_hashes');
@@ -769,28 +777,21 @@ export default function App() {
       }
       const isAdminApprove =
         action === 'approve' && canPerform(permissions, 'proposals', 'approve_admin');
-      const res = await fetch(`${API_BASE_URL}/api/proposals/action`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sessionToken}` },
-        body: JSON.stringify({
-          proposalId: prop.id,
-          action,
-          remarks: reviewRemarks.trim(),
-          ...(isAdminApprove && mobileCommAllocations.length > 0
-            ? {
-                commissionAllocations: mobileCommAllocations.map((c) => ({
-                  tier: c.tier,
-                  include: c.include,
-                  staffId: c.staffId,
-                  ratePct: Number(c.ratePct || 0),
-                })),
-              }
-            : {}),
-        }),
+      const wfRes = await executeMobileProposalWorkflow({
+        proposal: prop,
+        action,
+        remarks: reviewRemarks.trim(),
+        currentUser,
+        sessionToken,
+        isAdminApprove,
+        commissionAllocations: mobileCommAllocations,
+        staffUsers,
+        branches,
+        regions,
+        zones,
       });
-      const data = await res.json();
-      if (!res.ok) {
-        Alert.alert('Action Failed', data.error || 'Unable to process workflow step');
+      if (!wfRes.ok) {
+        Alert.alert('Action Failed', wfRes.error || 'Unable to process workflow step');
         return;
       }
       await loadLiveCloud(currentUser.id);
@@ -798,9 +799,9 @@ export default function App() {
       setReviewRemarks('');
       setApprovalSignedPhoto(null);
       setExpandedCommTierPicker(null);
-      Alert.alert('Updated', `Proposal ${prop.proposal_no} -> ${data.status || action}.`);
+      Alert.alert('Updated', `Proposal ${prop.proposal_no} -> ${wfRes.status || action}.`);
     } catch (err) {
-      Alert.alert('Error', err instanceof Error ? err.message : 'Unable to reach workflow endpoint.');
+      Alert.alert('Error', err instanceof Error ? err.message : 'Unable to process workflow step.');
     } finally {
       setActionBusy(false);
     }
@@ -844,25 +845,21 @@ export default function App() {
             void (async () => {
               setActionBusy(true);
               try {
-                const res = await fetch(`${API_BASE_URL}/api/admin/delete`, {
-                  method: 'POST',
-                  headers: {
-                    'Content-Type': 'application/json',
-                    Authorization: `Bearer ${sessionToken}`,
-                  },
-                  body: JSON.stringify({ entityType, id }),
+                const delRes = await executeMobileDirectDelete({
+                  entityType,
+                  id,
+                  sessionToken,
                 });
-                const data = await res.json().catch(() => ({}));
-                if (!res.ok) {
-                  Alert.alert('Delete Failed', data.error || 'Unable to delete record.');
+                if (!delRes.ok) {
+                  Alert.alert('Delete Failed', delRes.error || 'Unable to delete record.');
                   return;
                 }
                 if (entityType === 'proposal' && selectedProposal?.id === id) setSelectedProposal(null);
                 if (entityType === 'investor' && selectedInvestor360?.id === id) setSelectedInvestor360(null);
                 await loadLiveCloud(currentUser.id);
-                Alert.alert('Deleted', `${data.deletedLabel || title} has been permanently removed.`);
+                Alert.alert('Deleted', `${delRes.deletedLabel || title} has been permanently removed.`);
               } catch (err) {
-                Alert.alert('Error', err instanceof Error ? err.message : 'Unable to reach delete endpoint.');
+                Alert.alert('Error', err instanceof Error ? err.message : 'Unable to delete record.');
               } finally {
                 setActionBusy(false);
               }
@@ -922,13 +919,10 @@ export default function App() {
         if (error) throw new Error(error.message);
 
         if (params.replaceDocId) {
-          await fetch(`${API_BASE_URL}/api/admin/delete`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${sessionToken}`,
-            },
-            body: JSON.stringify({ entityType: 'investor_document', id: params.replaceDocId }),
+          await executeMobileDirectDelete({
+            entityType: 'investor_document',
+            id: params.replaceDocId,
+            sessionToken,
           }).catch(() => {});
         }
         await loadLiveCloud(currentUser.id);
