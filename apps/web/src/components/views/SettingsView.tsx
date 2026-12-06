@@ -41,6 +41,7 @@ import {
   Plus,
   Send,
 } from 'lucide-react';
+import { InfoTip } from '@/components/InfoTip';
 
 interface GitHubReleaseAssetSummary {
   name: string;
@@ -663,11 +664,9 @@ export function SettingsView() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">System Settings, Backups &amp; Devices</h1>
-        <p className="text-sm text-slate-500">
-          Manage full database &amp; KYC image backups, thermal/A4 printers, incremental OTA updates, and LKAS 1 accounts
-        </p>
+      <div className="flex items-center gap-2">
+        <h1 className="text-2xl font-bold text-slate-900">Settings</h1>
+        <InfoTip text="Backups, printer setup, updates, email alerts, and fiscal accounts." />
       </div>
 
       {notice && (

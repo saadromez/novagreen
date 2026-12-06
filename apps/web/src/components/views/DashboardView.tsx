@@ -7,6 +7,7 @@ import { useApp } from '@/components/AppProvider';
 import { CapitalDonutChart, MiniSparkline, PortfolioAreaChart } from '@/components/Charts';
 import { SriLankaMapCommandCenter } from '@/components/SriLankaMapCommandCenter';
 import { NacAnalyticsReportSection } from '@/components/NacAnalyticsReportSection';
+import { InfoTip } from '@/components/InfoTip';
 
 export function DashboardView({
   searchQuery,
@@ -135,15 +136,14 @@ export function DashboardView({
     <div className="space-y-4">
       {/* Compact Executive Header & Action Strip */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+        <div className="flex items-center gap-2">
           <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
-            {isExecutive ? 'Executive Investment & NAC Command' : 'My Portfolio & Field Performance'}
+            {isExecutive ? 'Dashboard' : 'My Portfolio'}
           </h1>
-          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            {searchQuery
-              ? `Filtering overview for "${searchQuery}"`
-              : 'Sri Lanka Territory Map, NAC Monthly Profitability & Portfolio Overview'}
-          </p>
+          <InfoTip text="Territory map, monthly profitability, and portfolio overview." />
+          {searchQuery && (
+            <span className="text-xs text-slate-500">Filtering &ldquo;{searchQuery}&rdquo;</span>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

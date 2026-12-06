@@ -30,6 +30,7 @@ import {
 import { useApp } from '@/components/AppProvider';
 import { getSupabaseBrowser } from '@/lib/supabase';
 import { executeAdminDelete } from '@/lib/adminDelete';
+import { InfoTip } from '@/components/InfoTip';
 
 export function AdminHierarchyView() {
   const {
@@ -208,11 +209,9 @@ export function AdminHierarchyView() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Admin Hierarchy, Map Zones &amp; RBAC</h1>
-          <p className="text-sm text-slate-500">
-            Create custom Sri Lanka zones/regions/branches and configure granular user-wise permissions
-          </p>
+        <div className="flex items-center gap-2">
+          <h1 className="text-2xl font-bold text-slate-900">Territories &amp; Staff</h1>
+          <InfoTip text="Manage zones, regions, branches, staff roles, and permissions." />
         </div>
       </div>
 

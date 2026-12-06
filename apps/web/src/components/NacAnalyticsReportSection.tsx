@@ -31,6 +31,7 @@ import {
   TrendingUp,
   Briefcase,
 } from 'lucide-react';
+import { InfoTip } from '@/components/InfoTip';
 
 interface NacAnalyticsReportSectionProps {
   selectedMonth: string;
@@ -51,7 +52,7 @@ interface NacAnalyticsReportSectionProps {
 type NacTab = 'zones' | 'regions' | 'branches' | 'leaderboard';
 
 function formatMonthLabel(ym: string): string {
-  if (ym === 'ALL') return 'All Months (Cumulative)';
+  if (ym === 'ALL') return 'All Months';
   const [y, m] = ym.split('-');
   const d = new Date(Number(y), Math.max(0, Number(m) - 1), 1);
   if (Number.isNaN(d.getTime())) return ym;
@@ -269,42 +270,36 @@ export function NacAnalyticsReportSection({
   };
 
   return (
-    <section className="bg-white rounded-3xl border border-slate-200/90 shadow-sm overflow-hidden">
-      {/* NGZ Forest Emerald Command Bar */}
-      <div className="px-6 py-4 bg-gradient-to-r from-[#0D4A1F] via-[#115C28] to-[#0D4A1F] text-white flex flex-wrap items-center justify-between gap-4 border-b border-emerald-900/50">
+    <section className="bg-white rounded-3xl border border-slate-200/85 shadow-sm overflow-hidden">
+      {/* Clean Minimalist Toolbar */}
+      <div className="px-5 py-3.5 bg-white/95 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-400/35 flex items-center justify-center text-[#C4E344]">
-            <BarChart3 className="w-5 h-5" />
+          <div className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-200/70 flex items-center justify-center text-[#0D4A1F]">
+            <BarChart3 className="w-4 h-4" />
           </div>
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-base font-extrabold tracking-tight">
-                NAC — Monthly Territory & Investment Analytics
-              </h2>
-              <span className="px-2.5 py-0.5 rounded-full bg-[#16A34A]/30 border border-[#C4E344]/30 text-[#86EFAC] text-[10px] font-bold uppercase tracking-wider">
-                {formatMonthLabel(report.selectedMonth)}
-              </span>
-            </div>
-            <p className="text-xs text-emerald-100/75 mt-0.5">
-              Compare capital brought by every Zone, Region & Branch against Rent, Light Bill, Water Bill, Salaries & Commissions
-            </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-sm sm:text-base font-extrabold text-slate-900 tracking-tight">
+              Territory Analytics
+            </h2>
+            <InfoTip text="Compares capital brought by every Zone, Region & Branch against Rent, Light Bill, Water Bill, Salaries & Commissions." />
+            <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200/80 text-[#0D4A1F] text-[10px] font-bold uppercase tracking-wider">
+              {formatMonthLabel(report.selectedMonth)}
+            </span>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center gap-2 bg-white/10 border border-white/15 rounded-xl px-3 py-1.5">
-            <Calendar className="w-3.5 h-3.5 text-[#C4E344]" />
+          <div className="inline-flex items-center gap-1.5 bg-slate-50 border border-slate-200/80 rounded-xl px-2.5 py-1.5">
+            <Calendar className="w-3.5 h-3.5 text-[#0D4A1F]" />
             <select
               value={selectedMonth}
               onChange={(e) => onMonthChange(e.target.value)}
-              aria-label="Select NAC Report Month"
-              className="bg-transparent text-xs font-semibold text-white outline-none cursor-pointer"
+              aria-label="Select Analytics Month"
+              className="bg-transparent text-xs font-semibold text-slate-800 outline-none cursor-pointer"
             >
-              <option value="ALL" className="bg-[#0D4A1F] text-white">
-                All Months (Cumulative)
-              </option>
+              <option value="ALL">All Months</option>
               {report.availableMonths.map((m) => (
-                <option key={m} value={m} className="bg-[#0D4A1F] text-white">
+                <option key={m} value={m}>
                   {formatMonthLabel(m)}
                 </option>
               ))}
@@ -313,29 +308,29 @@ export function NacAnalyticsReportSection({
 
           <button
             onClick={handleExportPdf}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold transition cursor-pointer shadow-sm"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0D4A1F] hover:bg-[#083615] text-[#C4E344] text-xs font-bold transition cursor-pointer"
           >
-            <Download className="w-3.5 h-3.5" /> Monthly PDF
+            <Download className="w-3.5 h-3.5" /> PDF
           </button>
 
           <button
             onClick={handleExportExcel}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-emerald-100 text-xs font-semibold transition cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold transition cursor-pointer"
           >
-            <FileSpreadsheet className="w-3.5 h-3.5 text-[#C4E344]" /> Formula Excel
+            <FileSpreadsheet className="w-3.5 h-3.5 text-[#16A34A]" /> Excel
           </button>
         </div>
       </div>
 
-      {/* Who Is Leading — 4 Executive Winner Cards */}
-      <div className="p-5 bg-emerald-50/40 border-b border-slate-200/80 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5">
-        {/* Card 1: Leading Investment Unit */}
-        <div className="bg-white rounded-2xl p-4 border border-emerald-200/80 shadow-xs space-y-2">
+      {/* 4 Clean Summary Cards */}
+      <div className="p-5 bg-slate-50/50 border-b border-slate-200/80 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5">
+        {/* Card 1: Top Investment Unit */}
+        <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-2xs space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 flex items-center gap-1.5">
-              <Crown className="w-3.5 h-3.5 text-[#16A34A]" /> Leading {activeTab === 'regions' ? 'Region' : activeTab === 'branches' ? 'Branch' : 'Zone'}
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+              <Crown className="w-3.5 h-3.5 text-[#16A34A]" /> Top {activeTab === 'regions' ? 'Region' : activeTab === 'branches' ? 'Branch' : 'Zone'}
             </span>
-            <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+            <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200/80 text-[#0D4A1F] text-[10px] font-bold">
               #1 Capital
             </span>
           </div>
@@ -358,32 +353,32 @@ export function NacAnalyticsReportSection({
         </div>
 
         {/* Card 2: Most Profitable Unit */}
-        <div className="bg-[#0D4A1F] text-white rounded-2xl p-4 border border-emerald-800/70 shadow-xs space-y-2">
+        <div className="bg-white rounded-2xl p-4 border border-emerald-200/80 shadow-2xs space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#C4E344] flex items-center gap-1.5">
-              <Flame className="w-3.5 h-3.5" /> Most Profitable Unit
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[#0D4A1F] flex items-center gap-1.5">
+              <Flame className="w-3.5 h-3.5 text-[#16A34A]" /> Most Profitable
             </span>
-            <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-[#86EFAC] text-[10px] font-bold">
-              {activeMostProfitable ? `${activeMostProfitable.profitMarginPct.toFixed(1)}% Margin` : 'NAC'}
+            <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-[#0D4A1F] text-[10px] font-bold">
+              {activeMostProfitable ? `${activeMostProfitable.profitMarginPct.toFixed(1)}% Margin` : 'Net'}
             </span>
           </div>
           {activeMostProfitable ? (
             <>
               <div>
-                <div className="text-sm font-extrabold text-white truncate">{activeMostProfitable.name}</div>
-                <div className="text-[11px] text-emerald-200/75">
+                <div className="text-sm font-extrabold text-slate-900 truncate">{activeMostProfitable.name}</div>
+                <div className="text-[11px] text-slate-500">
                   Costs {formatLKR(activeMostProfitable.costs.totalCosts, true)} · {activeMostProfitable.leaderName}
                 </div>
               </div>
-              <div className="flex items-baseline justify-between pt-1 border-t border-white/10">
-                <span className="text-lg font-extrabold text-[#C4E344]">
+              <div className="flex items-baseline justify-between pt-1 border-t border-slate-100">
+                <span className="text-lg font-extrabold text-[#0D4A1F]">
                   {formatLKR(activeMostProfitable.netProfitability, true)}
                 </span>
-                <span className="text-[11px] text-emerald-100/80">Net Return</span>
+                <span className="text-[11px] text-emerald-700 font-medium">Net Profit</span>
               </div>
             </>
           ) : (
-            <div className="text-xs text-emerald-200/60 py-3">Awaiting expense & capital data.</div>
+            <div className="text-xs text-slate-400 py-3">Awaiting expense &amp; capital data.</div>
           )}
         </div>
 

@@ -21,6 +21,7 @@ import { useApp } from '@/components/AppProvider';
 import { getSupabaseBrowser } from '@/lib/supabase';
 import { exportBrandedPdf, exportMultiSheetExcel } from '@/lib/exports';
 import { executeAdminDelete } from '@/lib/adminDelete';
+import { InfoTip } from '@/components/InfoTip';
 
 export function ProjectsCapitalView() {
   const {
@@ -565,11 +566,9 @@ export function ProjectsCapitalView() {
         /* OVERVIEW LIST FIRST — CLEAN SCANNABLE PROJECT DIRECTORY */
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h1 className="text-2xl font-bold text-slate-900">Capital Pool &amp; Real-World Projects</h1>
-              <p className="text-sm text-slate-500">
-                Select any plantation or venture to view its financials, allocate capital, and record harvest returns or expenses
-              </p>
+            <div className="flex items-center gap-2">
+              <h1 className="text-2xl font-bold text-slate-900">Projects &amp; Capital</h1>
+              <InfoTip text="Select a venture to allocate pool capital, record revenue, or log expenses." />
             </div>
             <div className="flex items-center gap-2">
               <button

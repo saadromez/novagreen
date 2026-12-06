@@ -9,6 +9,7 @@ import { exportBrandedPdf, exportExpenseVoucherPdf, exportMultiSheetExcel } from
 import { optimizeUploadFileToWebp } from '@/lib/imageWebp';
 import { ReceiptPreviewModal, type ReceiptPreviewTarget } from '@/components/ReceiptPreviewModal';
 import { SriLankaAccountingSuitePanel } from '@/components/SriLankaAccountingSuitePanel';
+import { InfoTip } from '@/components/InfoTip';
 
 export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab?: 'expenses' | 'accounting' }) {
   const {
@@ -398,15 +399,17 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+        <div className="flex items-center gap-2">
           <h1 className="text-2xl font-bold text-slate-900">
-            {tab === 'expenses' ? 'Expenses & Voucher Register' : 'Financial Accounting & Double-Entry'}
+            {tab === 'expenses' ? 'Expenses' : 'Accounting'}
           </h1>
-          <p className="text-sm text-slate-500">
-            {tab === 'expenses'
-              ? 'Manage General, Branch & Project operational expenses with receipt vault & approvals'
-              : 'Double-entry journals, financial statements, investor solvency, tax schedules & audit trail'}
-          </p>
+          <InfoTip
+            text={
+              tab === 'expenses'
+                ? 'Manage general, branch & project operational expenses with receipts and approvals.'
+                : 'Financial statements, ledger entries, investor liabilities & audit trail.'
+            }
+          />
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

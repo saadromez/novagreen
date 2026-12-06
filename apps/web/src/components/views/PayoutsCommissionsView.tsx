@@ -34,6 +34,7 @@ import { exportBenefitPayoutReceiptPdf, exportBrandedPdf, exportMultiSheetExcel 
 import { optimizeUploadFileToWebp } from '@/lib/imageWebp';
 import { executeAdminDelete } from '@/lib/adminDelete';
 import { ReceiptPreviewModal, type ReceiptPreviewTarget } from '@/components/ReceiptPreviewModal';
+import { InfoTip } from '@/components/InfoTip';
 
 const PAGE_SIZE = 25;
 
@@ -626,11 +627,9 @@ export function PayoutsCommissionsView({ searchQuery }: { searchQuery: string })
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Payouts &amp; Multi-Tier Commissions</h1>
-          <p className="text-sm text-slate-500">
-            Automated investor disbursement calendar and hierarchical staff commission payroll
-          </p>
+        <div className="flex items-center gap-2">
+          <h1 className="text-2xl font-bold text-slate-900">Payouts &amp; Commissions</h1>
+          <InfoTip text="Investor benefit schedules, staff commission payroll, and plan commission rates." />
         </div>
         <div className="flex items-center gap-2">
           <button

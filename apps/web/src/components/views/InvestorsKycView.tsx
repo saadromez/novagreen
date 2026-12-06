@@ -50,6 +50,7 @@ import {
 import { optimizeUploadFileToWebp } from '@/lib/imageWebp';
 import { executeAdminDelete } from '@/lib/adminDelete';
 import { ReceiptPreviewModal, type ReceiptPreviewTarget } from '@/components/ReceiptPreviewModal';
+import { InfoTip } from '@/components/InfoTip';
 
 type ProfileTab = 'bio' | 'plans' | 'transactions' | 'kyc';
 type LedgerFilter = 'all' | 'paid' | 'due';
@@ -615,11 +616,9 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
     <div className="space-y-5">
       {/* Page Header & Controls */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-[#0D4A1F]">Investors &amp; 360° Portfolio Datasheet</h1>
-          <p className="text-sm text-slate-600">
-            Full KYC &amp; identity records, active investment plans, paid vs remaining liabilities, signatures, and scoped PDF statements
-          </p>
+        <div className="flex items-center gap-2">
+          <h1 className="text-2xl font-bold text-slate-900">Investors</h1>
+          <InfoTip text="Investor records, KYC files, active plans, payout schedules, and statements." />
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {/* View Mode Toggle: Datasheet vs Cards */}

@@ -41,6 +41,8 @@ import {
   Droplets,
 } from 'lucide-react';
 
+import { InfoTip } from '@/components/InfoTip';
+
 interface SriLankaMapCommandCenterProps {
   zones: Zone[];
   regions: Region[];
@@ -556,8 +558,9 @@ export function SriLankaMapCommandCenter({
           <div>
             <div className="flex items-center gap-2">
               <h2 className="text-sm sm:text-base font-extrabold text-slate-900 tracking-tight">
-                Sri Lanka Territory Map
+                Territory Map
               </h2>
+              <InfoTip text="Click any district or branch pin to filter metrics by Zone, Region, or Branch." />
               <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200/80 text-[#0D4A1F] text-[10px] font-bold uppercase tracking-wider">
                 25 Districts · {monthDisplayLabel}
               </span>
@@ -730,10 +733,10 @@ export function SriLankaMapCommandCenter({
         </div>
       )}
 
-      {/* Split-Screen Grid — Full Sri Lanka Map Above Fold + Balanced Telemetry */}
-      <div className="grid grid-cols-1 lg:grid-cols-12">
+      {/* Split-Screen Grid — Responsive Full-Height Map + Balanced Telemetry */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
         {/* LEFT — Interactive Vector Map */}
-        <div className="lg:col-span-7 relative bg-gradient-to-br from-[#0A251A] via-[#0F3123] to-[#0A2218] h-[510px] lg:h-[560px] flex flex-col justify-between overflow-hidden select-none">
+        <div className="lg:col-span-7 relative bg-gradient-to-br from-[#0A251A] via-[#0F3123] to-[#0A2218] min-h-[460px] lg:min-h-[600px] lg:h-full flex flex-col justify-between overflow-hidden select-none">
           {/* Subtle Ambient Radial Glow */}
           <div
             className="pointer-events-none absolute inset-0 opacity-40"
@@ -744,7 +747,7 @@ export function SriLankaMapCommandCenter({
           />
 
           {/* Top-Left Compact Legend & Zoom Controls */}
-          <div className="relative z-10 flex items-start justify-between p-3.5 pointer-events-none">
+          <div className="shrink-0 relative z-10 flex items-start justify-between p-3.5 pointer-events-none">
             <div className="pointer-events-auto bg-black/35 backdrop-blur-md border border-white/15 rounded-xl px-3 py-1.5 text-[11px] text-slate-100">
               {colorMode === 'zones' ? (
                 <div className="flex flex-wrap items-center gap-2.5">
@@ -812,11 +815,11 @@ export function SriLankaMapCommandCenter({
             </div>
           </div>
 
-          {/* Vector SVG Map — Scaled cleanly so entire island fits above the fold */}
-          <div className="relative flex-1 flex items-center justify-center px-4 pb-2 -mt-3">
+          {/* Vector SVG Map — Responsive centering matching panel height */}
+          <div className="relative flex-1 min-h-[340px] flex items-center justify-center px-4 py-2">
             <svg
               viewBox={`${animatedBox.x} ${animatedBox.y} ${animatedBox.w} ${animatedBox.h}`}
-              className="w-full max-h-[400px] lg:max-h-[430px] drop-shadow-[0_18px_32px_rgba(0,0,0,0.45)]"
+              className="w-full h-full max-h-[540px] drop-shadow-[0_18px_32px_rgba(0,0,0,0.45)]"
               role="img"
               aria-label="Interactive Sri Lanka 25 Districts Vector Map"
             >
@@ -1056,7 +1059,7 @@ export function SriLankaMapCommandCenter({
           </div>
 
           {/* Floating Interactive Hover Inspector Card */}
-          <div className="relative z-10 px-4 pb-4 pointer-events-none min-h-[76px] flex items-end justify-between gap-3">
+          <div className="shrink-0 relative z-10 px-4 pb-4 pt-1 pointer-events-none flex items-end justify-between gap-3">
             {hoveredBranch ? (
               <div className="pointer-events-auto bg-[#061810]/95 backdrop-blur-md border border-[#C4E344]/45 rounded-2xl px-4 py-3 text-white shadow-xl flex items-center justify-between gap-5 w-full max-w-lg">
                 <div>
@@ -1122,15 +1125,15 @@ export function SriLankaMapCommandCenter({
                 </div>
               </div>
             ) : (
-              <div className="text-[11px] text-emerald-100/85 bg-[#061810]/70 border border-white/10 rounded-xl px-3 py-1.5">
-                Hover any Sri Lanka district or branch pin to inspect live investment & NAC profitability · Click to drill down
+              <div className="text-[11px] text-emerald-100/80 bg-black/35 border border-white/10 rounded-xl px-3 py-1.5">
+                Hover a district or branch pin to inspect · Click to zoom
               </div>
             )}
           </div>
         </div>
 
-        {/* RIGHT 40% — Executive Telemetry, NAC Costs & Hierarchical Drill-Down */}
-        <div className="lg:col-span-5 p-6 bg-emerald-50/35 flex flex-col justify-between gap-4 border-t lg:border-t-0 lg:border-l border-slate-200">
+        {/* RIGHT — Telemetry & Cost Breakdown */}
+        <div className="lg:col-span-5 p-5 bg-slate-50/60 flex flex-col justify-between gap-4 border-t lg:border-t-0 lg:border-l border-slate-200">
           {/* Active Scope Header & Manager Card */}
           <div className="space-y-3.5">
             <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs space-y-3">
@@ -1232,7 +1235,7 @@ export function SriLankaMapCommandCenter({
 
               <div className="bg-white rounded-2xl p-3.5 border border-emerald-200/80 shadow-2xs">
                 <div className="flex items-center justify-between text-slate-500 text-[11px] font-semibold">
-                  <span>NAC Net Profit</span>
+                  <span>Net Profit</span>
                   <Crown className="w-3.5 h-3.5 text-[#16A34A]" />
                 </div>
                 <div
@@ -1276,11 +1279,11 @@ export function SriLankaMapCommandCenter({
               </div>
             </div>
 
-            {/* NAC Operating Expense Breakdown Card (Rent, Light, Water, Salaries, Other) */}
+            {/* Operating Expense Breakdown Card (Rent, Light, Water, Salaries, Other) */}
             <div className="bg-white rounded-2xl border border-slate-200/80 p-3.5 space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                  NAC Cost Breakdown ({monthDisplayLabel})
+                  Cost Breakdown ({monthDisplayLabel})
                 </span>
                 <span className="text-[11px] font-bold text-slate-700">
                   {formatLKR(scopedData.costs.totalExpenses, true)} OpEx
@@ -1499,7 +1502,7 @@ export function SriLankaMapCommandCenter({
                 <>
                   <div className="flex items-center justify-between">
                     <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                      Zone NAC Performance
+                      Zone Performance
                     </h4>
                     <span className="text-[11px] text-slate-400">Click zone to drill down</span>
                   </div>

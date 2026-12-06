@@ -32,6 +32,7 @@ import {
   XCircle,
   AlertTriangle,
 } from 'lucide-react';
+import { InfoTip } from '@/components/InfoTip';
 
 type SmsTab = 'compose' | 'birthdays' | 'logs' | 'gateway';
 
@@ -452,32 +453,28 @@ export function SmsCenterView({ searchQuery = '' }: { searchQuery?: string }) {
 
   return (
     <div className="space-y-6">
-      {/* NGZ Forest Emerald Header */}
-      <div className="rounded-3xl bg-gradient-to-r from-[#0D4A1F] via-[#115C28] to-[#0D4A1F] text-white p-6 border border-emerald-900/50 shadow-sm flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3.5">
-          <div className="w-11 h-11 rounded-2xl bg-emerald-500/20 border border-[#C4E344]/35 flex items-center justify-center text-[#C4E344]">
+      {/* Clean Minimalist Header */}
+      <div className="rounded-3xl bg-white border border-slate-200/85 p-5 shadow-xs flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200/70 flex items-center justify-center text-[#0D4A1F]">
             <MessageSquare className="w-5 h-5" />
           </div>
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-xl font-extrabold tracking-tight">SMS Hub &amp; Mobitel Enterprise Gateway</h1>
-              <span
-                className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                  isConfigured
-                    ? 'bg-[#16A34A]/35 text-[#86EFAC] border border-[#C4E344]/30'
-                    : 'bg-amber-500/20 text-amber-300 border border-amber-400/30'
-                }`}
-              >
-                {isConfigured ? `Mobitel Active · Mask "${gatewayCfg.senderAlias}"` : 'Gateway Setup Required'}
-              </span>
-            </div>
-            <p className="text-xs text-emerald-100/75 mt-0.5">
-              Mandatory Benefit, Investment &amp; Client SMS alerts · Bulk Database Broadcasts · Customer/Staff/Thero Birthday Wishes · Delivery Logs
-            </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">SMS Center</h1>
+            <InfoTip text="Automated payout & investment SMS notifications, bulk broadcasts, birthday wishes, and gateway settings." />
+            <span
+              className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                isConfigured
+                  ? 'bg-emerald-50 text-[#0D4A1F] border border-emerald-200/80'
+                  : 'bg-amber-50 text-amber-800 border border-amber-200'
+              }`}
+            >
+              {isConfigured ? `Active · "${gatewayCfg.senderAlias}"` : 'Setup Required'}
+            </span>
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-1.5 bg-white/10 p-1 rounded-2xl border border-white/10">
+        <div className="flex flex-wrap gap-1.5 bg-slate-100 p-1 rounded-2xl border border-slate-200/70">
           {[
             { id: 'compose' as const, label: 'Compose & Bulk SMS', icon: Send },
             { id: 'birthdays' as const, label: 'Birthday Wishes', icon: Cake },
