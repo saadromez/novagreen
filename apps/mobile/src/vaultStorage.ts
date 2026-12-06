@@ -10,7 +10,11 @@ export async function getConfiguredPortalUrl(): Promise<string> {
       return saved.trim().replace(/\/+$/, '');
     }
   } catch {}
-  return API_BASE_URL.replace(/\/+$/, '');
+  const fallback = API_BASE_URL.replace(/\/+$/, '');
+  if (!__DEV__ && /^https?:\/\/(10\.0\.2\.2|localhost|127\.0\.0\.1)(:\d+)?$/i.test(fallback)) {
+    return '';
+  }
+  return fallback;
 }
 
 export async function saveConfiguredPortalUrl(url: string): Promise<void> {

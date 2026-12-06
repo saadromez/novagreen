@@ -3778,6 +3778,8 @@ export default function App() {
         visible={showInvestorWizard}
         onClose={() => setShowInvestorWizard(false)}
         userId={currentUser.id}
+        userName={currentUser.full_name}
+        userRole={currentUser.role}
         branchId={currentUser.branch_id}
         sessionToken={sessionToken}
         maxWidth={layout.modalMaxWidth}
@@ -3790,6 +3792,8 @@ export default function App() {
         payout={activePayTarget}
         investor={activePayTarget ? investors.find((i) => i.id === activePayTarget.investor_id) : undefined}
         userId={currentUser.id}
+        userName={currentUser.full_name}
+        userRole={currentUser.role}
         sessionToken={sessionToken}
         maxWidth={layout.modalMaxWidth}
         onClose={() => setActivePayTarget(null)}
@@ -3810,6 +3814,8 @@ export default function App() {
         visible={showAddExpense}
         onClose={() => setShowAddExpense(false)}
         userId={currentUser.id}
+        userName={currentUser.full_name}
+        userRole={currentUser.role}
         userBranchId={currentUser.branch_id}
         canApprove={canPerform(permissions, 'expenses', 'approve')}
         branches={branches}

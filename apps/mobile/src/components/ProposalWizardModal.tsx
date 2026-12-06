@@ -17,9 +17,10 @@ import {
   type Region,
   type UserProfile,
 } from '@novagreen/shared';
-import { API_BASE_URL, supabaseMobile } from '../supabase';
+import { supabaseMobile } from '../supabase';
 import { uploadMobileVaultFile } from '../vaultStorage';
 import { executeMobileDirectDelete } from '../directWorkflow';
+import { sendMobileDirectEmail, sendMobileDirectSms } from '../mobileNotifications';
 import { NGZ_THEME } from '../theme';
 
 const MOBILE_PROP_KYC_KINDS: Array<{ key: string; label: string; docType: DocType; prefix?: string }> = [
@@ -267,19 +268,19 @@ export function ProposalWizardModal({
         if (invErr || !invRow) throw new Error(invErr?.message || 'Investor creation failed');
         targetInvId = invRow.id;
 
-        if (sessionToken && targetInvPhone) {
-          fetch(`${API_BASE_URL}/api/sms/send`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sessionToken}` },
-            body: JSON.stringify({
-              triggerEvent: 'client_created',
-              templateId: 'client_welcome',
-              recipients: [{ phone: targetInvPhone, name: targetInvName }],
-              vars: { fullName: targetInvName, investorCode: invCode },
-              entityId: invRow.id,
-              isAutoTrigger: true,
-            }),
-          }).catch(() => {});
+        if (targetInvPhone) {
+          void sendMobileDirectSms({
+            sessionToken,
+            triggerEvent: 'client_created',
+            templateId: 'client_welcome',
+            recipients: [{ phone: targetInvPhone, name: targetInvName }],
+            vars: { fullName: targetInvName, investorCode: invCode },
+            triggeredBy: currentUser.full_name,
+            actorId: currentUser.id,
+            actorRole: currentUser.role,
+            entityId: invRow.id,
+            isAutoTrigger: true,
+          });
         }
       } else {
         const existingInv = investors.find((i) => i.id === targetInvId);
@@ -322,24 +323,24 @@ export function ProposalWizardModal({
 
       if (propErr || !propRow) throw new Error(propErr?.message || 'Proposal submission error');
 
-      if (sessionToken && targetInvPhone) {
-        fetch(`${API_BASE_URL}/api/sms/send`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sessionToken}` },
-          body: JSON.stringify({
-            triggerEvent: 'investment_created',
-            templateId: 'investment_receipt',
-            recipients: [{ phone: targetInvPhone, name: targetInvName }],
-            vars: {
-              fullName: targetInvName,
-              amount: Number(principal),
-              planName: pl?.name || 'Short term crop cultivation',
-              proposalNo: propNo,
-            },
-            entityId: propRow.id,
-            isAutoTrigger: true,
-          }),
-        }).catch(() => {});
+      if (targetInvPhone) {
+        void sendMobileDirectSms({
+          sessionToken,
+          triggerEvent: 'investment_created',
+          templateId: 'investment_receipt',
+          recipients: [{ phone: targetInvPhone, name: targetInvName }],
+          vars: {
+            fullName: targetInvName,
+            amount: Number(principal),
+            planName: pl?.name || 'Short term crop cultivation',
+            proposalNo: propNo,
+          },
+          triggeredBy: currentUser.full_name,
+          actorId: currentUser.id,
+          actorRole: currentUser.role,
+          entityId: propRow.id,
+          isAutoTrigger: true,
+        });
       }
 
       if (kycUploads.length > 0 && sessionToken) {
@@ -383,25 +384,21 @@ export function ProposalWizardModal({
         }
       }
 
-      if (sessionToken && API_BASE_URL) {
-        fetch(`${API_BASE_URL}/api/notifications/approval-email`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sessionToken}` },
-          body: JSON.stringify({
-            eventType: 'proposal_submitted',
-            title: `Mobile Proposal ${propNo}`,
-            referenceNo: propNo,
-            investorOrVendor: targetInvName,
-            amount: Number(principal),
-            documentName:
-              kycUploads.map((k) => `${k.label}: ${k.name}`).join(', ') || undefined,
-            notes: `Submitted via Android App (${pl?.name || 'Custom Plan'})`,
-          }),
-        }).catch(() => {});
-      }
+      void sendMobileDirectEmail({
+        sessionToken,
+        eventType: 'proposal_submitted',
+        title: `Mobile Proposal ${propNo}`,
+        submittedByName: currentUser.full_name,
+        submittedByRole: currentUser.role,
+        referenceNo: propNo,
+        investorOrVendor: targetInvName,
+        amount: Number(principal),
+        documentName: kycUploads.map((k) => `${k.customName?.trim() || k.label}: ${k.name}`).join(', ') || undefined,
+        notes: `Submitted via Android App (${pl?.name || 'Custom Plan'})`,
+      });
 
       await onSubmitted();
-      Alert.alert('Submitted to Admin', `Proposal ${propNo} routed to Admin & notification email dispatched.`);
+      Alert.alert('Proposal Submitted', `Proposal ${propNo} sent to admins & notifications dispatched.`);
       resetAndClose();
     } catch (err: unknown) {
       Alert.alert('Submission Failed', err instanceof Error ? err.message : 'Unable to submit proposal');
@@ -420,7 +417,7 @@ export function ProposalWizardModal({
                 STEP {step} OF 3 • NEW INVESTMENT PROPOSAL
               </Text>
               <Text style={{ color: '#FFFFFF', fontSize: 15.5, fontWeight: '800', marginTop: 2 }}>
-                {step === 1 ? 'Select or Register Investor' : step === 2 ? 'Plan, Principal & Returns' : 'Attach KYC & Submit to Admin'}
+                {step === 1 ? 'Select or Register Investor' : step === 2 ? 'Plan, Principal & Returns' : 'Attach KYC & Send to Admins'}
               </Text>
             </View>
             <TouchableOpacity onPress={resetAndClose}>

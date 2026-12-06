@@ -3,8 +3,9 @@ import { Alert, Modal, ScrollView, Text, TextInput, TouchableOpacity, View } fro
 import { Camera, CheckCircle2, X } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { formatLKR, type Branch, type ExpenseScope, type Project } from '@novagreen/shared';
-import { API_BASE_URL, supabaseMobile } from '../supabase';
+import { supabaseMobile } from '../supabase';
 import { uploadMobileVaultFile } from '../vaultStorage';
+import { sendMobileDirectEmail } from '../mobileNotifications';
 import { NGZ_THEME } from '../theme';
 
 interface ProjectActionModalProps {
@@ -153,6 +154,8 @@ interface AddExpenseModalProps {
   visible: boolean;
   onClose: () => void;
   userId: string;
+  userName?: string;
+  userRole?: string;
   userBranchId: string | null | undefined;
   canApprove: boolean;
   branches: Branch[];
@@ -166,6 +169,8 @@ export function AddExpenseModal({
   visible,
   onClose,
   userId,
+  userName,
+  userRole,
   userBranchId,
   canApprove,
   branches,
@@ -237,20 +242,19 @@ export function AddExpenseModal({
 
       if (error) throw new Error(error.message);
 
-      if (!canApprove && sessionToken) {
-        fetch(`${API_BASE_URL}/api/notifications/approval-email`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sessionToken}` },
-          body: JSON.stringify({
-            eventType: 'expense_submitted',
-            title: `Pending Expense Voucher: ${title.trim()}`,
-            referenceNo: code,
-            investorOrVendor: vendor.trim() || category,
-            amount: Number(amount),
-            documentName: receiptMeta.fileName ? receipt?.name : undefined,
-            notes: `${scope.toUpperCase()} expense submitted from Android App`,
-          }),
-        }).catch(() => {});
+      if (!canApprove) {
+        void sendMobileDirectEmail({
+          sessionToken,
+          eventType: 'expense_submitted',
+          title: `Pending Expense Voucher: ${title.trim()}`,
+          submittedByName: userName || 'Staff Officer',
+          submittedByRole: userRole || 'mobile',
+          referenceNo: code,
+          investorOrVendor: vendor.trim() || category,
+          amount: Number(amount),
+          documentName: receiptMeta.fileName ? receipt?.name : undefined,
+          notes: `${scope.toUpperCase()} expense submitted from Android App`,
+        });
       }
 
       await onSaved();

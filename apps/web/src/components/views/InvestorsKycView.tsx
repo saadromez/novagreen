@@ -1765,7 +1765,6 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
                             <tr>
                               <th className="py-2 px-3">Proposal / Agreement</th>
                               <th className="py-2 px-3">Submitted Advisor</th>
-                              <th className="py-2 px-3">Approval Workflow</th>
                               <th className="py-2 px-3">Approved By</th>
                               <th className="py-2 px-3">Approval Timestamp</th>
                               <th className="py-2 px-3">Status</th>
@@ -1781,7 +1780,6 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
                                   <td className="py-2 px-3">
                                     {submitter ? `${submitter.full_name} (${submitter.employee_code || submitter.role})` : p.submitted_by}
                                   </td>
-                                  <td className="py-2 px-3 capitalize">{p.approval_mode.replace(/_/g, ' ')}</td>
                                   <td className="py-2 px-3">{approver ? approver.full_name : p.approved_by || 'Pending Sign-off'}</td>
                                   <td className="py-2 px-3 font-mono text-[11px]">
                                     {p.approved_at ? p.approved_at.replace('T', ' ').slice(0, 16) : '—'}
@@ -1792,7 +1790,7 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
                             })}
                             {invProposals.length === 0 && (
                               <tr>
-                                <td colSpan={6} className="py-6 text-center text-slate-400">
+                                <td colSpan={5} className="py-6 text-center text-slate-400">
                                   No proposals submitted yet for approval sign-off.
                                 </td>
                               </tr>

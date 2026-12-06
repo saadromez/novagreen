@@ -11,6 +11,7 @@ import {
 } from '@novagreen/shared';
 import { supabaseMobile } from './supabase';
 import { getConfiguredPortalUrl } from './vaultStorage';
+import { sendMobileDirectEmail, sendMobileDirectSms } from './mobileNotifications';
 
 async function postApiIfReachable(
   path: string,
@@ -97,8 +98,7 @@ export async function executeMobileProposalWorkflow(params: {
   const nowIso = new Date().toISOString();
 
   if (action === 'submit') {
-    const nextStatus: ProposalStatus =
-      proposal.approval_mode === 'direct_to_admin' ? 'pending_admin' : 'pending_branch';
+    const nextStatus: ProposalStatus = 'pending_admin';
     const { error } = await supabaseMobile
       .from('proposals')
       .update({ status: nextStatus, return_remarks: null, updated_at: nowIso })
@@ -111,8 +111,27 @@ export async function executeMobileProposalWorkflow(params: {
       action: 'submitted',
       actor_id: currentUser.id,
       actor_role: currentUser.role,
-      remarks: remarks || 'Resubmitted for approval',
+      remarks: remarks || 'Submitted for approval',
     });
+
+    const { data: inv } = await supabaseMobile
+      .from('investors')
+      .select('full_name')
+      .eq('id', proposal.investor_id)
+      .maybeSingle();
+
+    void sendMobileDirectEmail({
+      sessionToken,
+      eventType: 'proposal_submitted',
+      title: `Investment Proposal ${proposal.proposal_no}`,
+      submittedByName: currentUser.full_name,
+      submittedByRole: currentUser.role,
+      referenceNo: proposal.proposal_no,
+      investorOrVendor: inv?.full_name || 'Investor',
+      amount: proposal.principal_amount,
+      notes: remarks || 'Submitted for Admin Approval',
+    });
+
     return { ok: true, status: nextStatus };
   }
 
@@ -141,6 +160,49 @@ export async function executeMobileProposalWorkflow(params: {
       entity_id: proposal.id,
       details: { proposal_no: proposal.proposal_no, remarks },
     });
+
+    const bdoUser = staffUsers.find((u) => u.id === (proposal.bdo_id || proposal.submitted_by));
+    const { data: inv } = await supabaseMobile
+      .from('investors')
+      .select('full_name')
+      .eq('id', proposal.investor_id)
+      .maybeSingle();
+
+    if (bdoUser?.email) {
+      void sendMobileDirectEmail({
+        sessionToken,
+        eventType: action === 'return' ? 'proposal_returned' : 'proposal_rejected',
+        title: `Proposal ${proposal.proposal_no} ${action === 'return' ? 'Returned for Re-do' : 'Rejected'}`,
+        submittedByName: currentUser.full_name,
+        submittedByRole: currentUser.role,
+        referenceNo: proposal.proposal_no,
+        investorOrVendor: inv?.full_name || 'Investor',
+        amount: proposal.principal_amount,
+        notes: remarks || `Actioned from ${currentStatus}`,
+        overrideRecipients: [bdoUser.email],
+      });
+    }
+
+    if (bdoUser?.phone) {
+      const msg =
+        action === 'return'
+          ? `Nova Green Zest: Proposal ${proposal.proposal_no} (${inv?.full_name || 'Investor'}) was RETURNED for correction. Reason: ${remarks}. Open Proposal Details to resubmit.`
+          : `Nova Green Zest: Proposal ${proposal.proposal_no} (${inv?.full_name || 'Investor'}) was REJECTED. Reason: ${remarks}.`;
+      void sendMobileDirectSms({
+        sessionToken,
+        triggerEvent: 'custom_broadcast',
+        templateId: 'custom',
+        recipients: [{ phone: bdoUser.phone, name: bdoUser.full_name }],
+        customText: msg,
+        messageType: 0,
+        triggeredBy: currentUser.full_name,
+        actorId: currentUser.id,
+        actorRole: currentUser.role,
+        entityId: proposal.id,
+        isAutoTrigger: true,
+      });
+    }
+
     return { ok: true, status: nextStatus };
   }
 
@@ -244,6 +306,31 @@ export async function executeMobileProposalWorkflow(params: {
         zm_commission_pct: rateFor('zm'),
       })
       .eq('id', proposal.id);
+
+    const { data: inv } = await supabaseMobile
+      .from('investors')
+      .select('full_name, phone')
+      .eq('id', proposal.investor_id)
+      .maybeSingle();
+
+    if (inv?.phone) {
+      void sendMobileDirectSms({
+        sessionToken,
+        triggerEvent: 'investment_approved',
+        templateId: 'investment_approved',
+        recipients: [{ phone: inv.phone, name: inv.full_name }],
+        vars: {
+          fullName: inv.full_name,
+          amount: principalNum,
+          proposalNo: proposal.proposal_no,
+        },
+        triggeredBy: currentUser.full_name,
+        actorId: currentUser.id,
+        actorRole: currentUser.role,
+        entityId: proposal.id,
+        isAutoTrigger: true,
+      });
+    }
 
     return { ok: true, status: 'approved' };
   }

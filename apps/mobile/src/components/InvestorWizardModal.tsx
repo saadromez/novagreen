@@ -3,14 +3,17 @@ import { Alert, Image, Modal, ScrollView, Text, TextInput, TouchableOpacity, Vie
 import { AlertTriangle, Camera, RefreshCw, Trash2, X } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { findDuplicateInvestor, type DocType, type Investor } from '@novagreen/shared';
-import { API_BASE_URL, supabaseMobile } from '../supabase';
+import { supabaseMobile } from '../supabase';
 import { uploadMobileVaultFile } from '../vaultStorage';
+import { sendMobileDirectEmail, sendMobileDirectSms } from '../mobileNotifications';
 import { NGZ_THEME } from '../theme';
 
 interface InvestorWizardModalProps {
   visible: boolean;
   onClose: () => void;
   userId: string;
+  userName?: string;
+  userRole?: string;
   branchId: string | null | undefined;
   sessionToken: string | null;
   maxWidth: number;
@@ -32,6 +35,8 @@ export function InvestorWizardModal({
   visible,
   onClose,
   userId,
+  userName,
+  userRole,
   branchId,
   sessionToken,
   maxWidth,
@@ -203,33 +208,32 @@ export function InvestorWizardModal({
             uploaded_by: userId,
           });
         }
-        fetch(`${API_BASE_URL}/api/notifications/approval-email`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sessionToken}` },
-          body: JSON.stringify({
-            eventType: 'document_uploaded',
-            title: `New Investor KYC Documents (${savedNames.join(', ')})`,
-            referenceNo: code,
-            investorOrVendor: fullName.trim(),
-            documentName: `${savedNames.length} KYC file(s)`,
-            notes: 'Submitted via Android Investor Registration Wizard',
-          }),
-        }).catch(() => {});
+        void sendMobileDirectEmail({
+          sessionToken,
+          eventType: 'document_uploaded',
+          title: `New Investor KYC Documents (${savedNames.join(', ')})`,
+          submittedByName: userName || 'Field Officer',
+          submittedByRole: userRole || 'mobile',
+          referenceNo: code,
+          investorOrVendor: fullName.trim(),
+          documentName: `${savedNames.length} KYC file(s)`,
+          notes: 'Submitted via Android Investor Registration Wizard',
+        });
       }
 
-      if (sessionToken && phone.trim()) {
-        fetch(`${API_BASE_URL}/api/sms/send`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sessionToken}` },
-          body: JSON.stringify({
-            triggerEvent: 'client_created',
-            templateId: 'client_welcome',
-            recipients: [{ phone: phone.trim(), name: fullName.trim() }],
-            vars: { fullName: fullName.trim(), investorCode: code },
-            entityId: created.id,
-            isAutoTrigger: true,
-          }),
-        }).catch(() => {});
+      if (phone.trim()) {
+        void sendMobileDirectSms({
+          sessionToken,
+          triggerEvent: 'client_created',
+          templateId: 'client_welcome',
+          recipients: [{ phone: phone.trim(), name: fullName.trim() }],
+          vars: { fullName: fullName.trim(), investorCode: code },
+          triggeredBy: userName || 'Field Officer',
+          actorId: userId,
+          actorRole: userRole || 'mobile',
+          entityId: created.id,
+          isAutoTrigger: true,
+        });
       }
 
       await onCreated();

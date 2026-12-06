@@ -3,14 +3,17 @@ import { Alert, Modal, ScrollView, Text, TextInput, TouchableOpacity, View } fro
 import * as ImagePicker from 'expo-image-picker';
 import { Camera, CheckCircle2, ImagePlus, Landmark, X } from 'lucide-react-native';
 import { formatLKR, type Investor, type InvestorPayout } from '@novagreen/shared';
-import { API_BASE_URL, supabaseMobile } from '../supabase';
+import { supabaseMobile } from '../supabase';
 import { uploadMobileVaultFile } from '../vaultStorage';
+import { sendMobileDirectSms } from '../mobileNotifications';
 import { NGZ_THEME } from '../theme';
 
 interface StepPayoutModalProps {
   payout: InvestorPayout | null;
   investor: Investor | undefined;
   userId: string;
+  userName?: string;
+  userRole?: string;
   sessionToken: string | null;
   maxWidth: number;
   onClose: () => void;
@@ -21,6 +24,8 @@ export function StepPayoutModal({
   payout,
   investor,
   userId,
+  userName,
+  userRole,
   sessionToken,
   maxWidth,
   onClose,
@@ -98,23 +103,23 @@ export function StepPayoutModal({
 
       if (error) throw new Error(error.message);
 
-      if (investor?.phone && sessionToken) {
-        fetch(`${API_BASE_URL}/api/sms/send`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sessionToken}` },
-          body: JSON.stringify({
-            triggerEvent: 'benefit_paid',
-            templateId: 'customer_benefit',
-            recipients: [{ phone: investor.phone, name: investor.full_name }],
-            vars: {
-              fullName: investor.full_name,
-              amount: payout.amount,
-              accountNo: investor.bank_account_no,
-            },
-            entityId: payout.id,
-            isAutoTrigger: true,
-          }),
-        }).catch(() => {});
+      if (investor?.phone) {
+        void sendMobileDirectSms({
+          sessionToken,
+          triggerEvent: 'benefit_paid',
+          templateId: 'customer_benefit',
+          recipients: [{ phone: investor.phone, name: investor.full_name }],
+          vars: {
+            fullName: investor.full_name,
+            amount: payout.amount,
+            accountNo: investor.bank_account_no,
+          },
+          triggeredBy: userName || 'Accounts Officer',
+          actorId: userId,
+          actorRole: userRole || 'mobile',
+          entityId: payout.id,
+          isAutoTrigger: true,
+        });
       }
 
       await onSettled();

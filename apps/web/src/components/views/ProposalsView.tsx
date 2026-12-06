@@ -95,7 +95,6 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
     zones,
     payouts,
     commissions,
-    approvalMode,
     refreshAll,
     apiFetch,
   } = useApp();
@@ -280,7 +279,6 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
   const [payoutFrequency, setPayoutFrequency] = useState<PayoutFrequency>('monthly');
   const [mutualNote, setMutualNote] = useState('');
   const [startDate, setStartDate] = useState(new Date().toISOString().slice(0, 10));
-  const [propApprovalMode, setPropApprovalMode] = useState<'hierarchical' | 'direct_to_admin'>(approvalMode);
 
   const selectedPlan = useMemo(() => plans.find((p) => p.id === planId), [plans, planId]);
 
@@ -414,8 +412,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
       const maturityDate = matDateObj.toISOString().slice(0, 10);
 
       const propNo = `PROP-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
-      const initialStatus: ProposalStatus =
-        propApprovalMode === 'direct_to_admin' ? 'pending_admin' : 'pending_branch';
+      const initialStatus: ProposalStatus = 'pending_admin';
 
       const sb = getSupabaseBrowser();
 
@@ -504,7 +501,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
           mutual_terms_note: mutualNote || null,
           start_date: startDate,
           maturity_date: maturityDate,
-          approval_mode: propApprovalMode,
+          approval_mode: 'direct_to_admin',
           status: initialStatus,
           bdo_commission_pct: selectedPlan?.bdo_commission_pct ?? 9.0,
           bm_commission_pct: selectedPlan?.bm_commission_pct ?? 3.5,
@@ -596,7 +593,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
           investorOrVendor: targetInvestorName,
           amount: Number(principalAmount),
           documentName: kycFiles.map((k) => `${k.label || k.docType}: ${k.file.name}`).join(', ') || undefined,
-          notes: `Plan: ${selectedPlan?.name || 'Custom'} • Workflow: ${propApprovalMode}`,
+          notes: `Plan: ${selectedPlan?.name || 'Custom'}`,
         }),
       }).catch(() => {});
 
@@ -1513,23 +1510,13 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                       </select>
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-500 mb-1">Start Date &amp; Routing</label>
-                      <div className="flex gap-2">
-                        <input
-                          type="date"
-                          value={startDate}
-                          onChange={(e) => setStartDate(e.target.value)}
-                          className="w-1/2 rounded-xl border border-slate-200 px-2 py-2 text-xs"
-                        />
-                        <select
-                          value={propApprovalMode}
-                          onChange={(e) => setPropApprovalMode(e.target.value as 'hierarchical' | 'direct_to_admin')}
-                          className="w-1/2 rounded-xl border border-slate-200 px-2 py-2 text-xs bg-white"
-                        >
-                          <option value="direct_to_admin">Direct to Admin</option>
-                          <option value="hierarchical">Multi-Level Chain</option>
-                        </select>
-                      </div>
+                      <label className="block text-xs font-semibold text-slate-500 mb-1">Start Date</label>
+                      <input
+                        type="date"
+                        value={startDate}
+                        onChange={(e) => setStartDate(e.target.value)}
+                        className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                      />
                     </div>
                   </div>
 
@@ -1606,7 +1593,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                         Plan: <strong>{selectedPlan?.name || 'Custom Terms'}</strong> ({annualRate}% p.a. • {tenureMonths} Months)
                       </div>
                       <div className="capitalize">
-                        Payout: {payoutFrequency.replace('_', ' ')} • Start: {startDate} • Mode: {propApprovalMode.replace(/_/g, ' ')}
+                        Payout: {payoutFrequency.replace('_', ' ')} • Start: {startDate}
                       </div>
                       <div className="text-emerald-700 font-bold">
                         Total Benefit Interest: {formatLKR(preview.totalInterest)} • Net Pool: {formatLKR(preview.netCapitalForPool)}
@@ -2714,9 +2701,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                               className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
                             >
                               <CheckCircle2 className="w-4 h-4" />
-                              {canPerform(permissions, 'proposals', 'approve_admin')
-                                ? 'Final Approve & Generate Schedules'
-                                : 'Verify & Forward to Next Level'}
+                              Approve &amp; Generate Schedules
                             </button>
                           </div>
                         )}

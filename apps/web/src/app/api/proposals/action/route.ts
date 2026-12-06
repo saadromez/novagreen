@@ -53,8 +53,7 @@ export async function POST(req: Request) {
     const currentStatus = proposal.status as ProposalStatus;
 
     if (action === 'submit') {
-      const nextStatus: ProposalStatus =
-        proposal.approval_mode === 'direct_to_admin' ? 'pending_admin' : 'pending_branch';
+      const nextStatus: ProposalStatus = 'pending_admin';
 
       await auth.supabaseAdmin
         .from('proposals')
@@ -85,7 +84,7 @@ export async function POST(req: Request) {
         referenceNo: proposal.proposal_no,
         investorOrVendor: inv?.full_name || 'Investor',
         amount: proposal.principal_amount,
-        notes: remarks || `Workflow stage: ${nextStatus}`,
+        notes: remarks || 'Sent to Admins for Approval',
       });
 
       return NextResponse.json({ ok: true, status: nextStatus });
