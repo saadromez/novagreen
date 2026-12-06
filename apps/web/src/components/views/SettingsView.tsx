@@ -15,6 +15,8 @@ import { useApp } from '@/components/AppProvider';
 import { getSupabaseBrowser } from '@/lib/supabase';
 import {
   DEFAULT_PRINTER_CONFIG,
+  exportBrandedPdf,
+  exportMultiSheetExcel,
   loadPrinterConfig,
   printFormattedHtml,
   savePrinterConfig,
@@ -29,6 +31,7 @@ import {
   Download,
   Upload,
   FileArchive,
+  FileText,
   CheckCircle2,
   AlertTriangle,
   HardDrive,
@@ -1441,12 +1444,65 @@ export function SettingsView() {
                   Standard Sri Lanka Financial Year: April 1 – March 31. Customize WHT/CIT defaults and account labels.
                 </p>
               </div>
-              <button
-                onClick={handleSaveFiscal}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold cursor-pointer"
-              >
-                <Save className="w-3.5 h-3.5" /> Save Numbering, Fiscal &amp; CoA Config
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportMultiSheetExcel(
+                      [
+                        {
+                          sheetName: 'Fiscal & Policy',
+                          rows: [
+                            { Setting: 'Default Investor WHT / AIT Rate (%)', Value: whtRatePct },
+                            { Setting: 'Corporate Income Tax Rate (%)', Value: citRatePct },
+                            {
+                              Setting: 'Agreement Format Preview',
+                              Value: formatAgreementNumber(agrConfig, agrConfig.nextSequence || 1),
+                            },
+                            { Setting: 'Agreement Prefix', Value: agrConfig.prefix },
+                            { Setting: 'Early Termination Penalty (%)', Value: termPolicy.defaultPenaltyPct },
+                            { Setting: 'Termination Admin Fee (LKR)', Value: termPolicy.adminFeeLkr },
+                          ],
+                        },
+                        {
+                          sheetName: 'LKAS 1 Chart of Accounts',
+                          rows: coaList.map((acc) => ({
+                            Code: acc.code,
+                            AccountTitle: acc.name,
+                            Class: acc.accountType,
+                            NormalSide: acc.normalSide,
+                          })),
+                        },
+                      ],
+                      `NGZ-Fiscal-CoA-Config-${new Date().toISOString().slice(0, 10)}.xlsx`
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" /> Export Excel
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void exportBrandedPdf({
+                      title: 'Sri Lanka Fiscal Rates & LKAS 1 Chart of Accounts',
+                      subtitle: `WHT/AIT: ${whtRatePct}% • Corporate Tax: ${citRatePct}% • Agreement Preview: ${formatAgreementNumber(agrConfig, agrConfig.nextSequence || 1)}`,
+                      columns: ['Account Code', 'Account Title', 'Class', 'Normal Side'],
+                      rows: coaList.map((acc) => [acc.code, acc.name, acc.accountType, acc.normalSide]),
+                      filename: `NGZ-Fiscal-CoA-${new Date().toISOString().slice(0, 10)}.pdf`,
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#0D4A1F] text-[#C4E344] text-xs font-bold cursor-pointer"
+                >
+                  <FileText className="w-3.5 h-3.5" /> Export PDF
+                </button>
+                <button
+                  onClick={handleSaveFiscal}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold cursor-pointer"
+                >
+                  <Save className="w-3.5 h-3.5" /> Save Numbering, Fiscal &amp; CoA Config
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-lg text-xs">

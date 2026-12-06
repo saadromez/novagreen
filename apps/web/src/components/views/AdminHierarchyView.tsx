@@ -12,6 +12,8 @@ import {
   X,
   History,
   Trash2,
+  Download,
+  FileText,
 } from 'lucide-react';
 import {
   DEFAULT_ROLE_PERMISSIONS,
@@ -30,6 +32,7 @@ import {
 import { useApp } from '@/components/AppProvider';
 import { getSupabaseBrowser } from '@/lib/supabase';
 import { executeAdminDelete } from '@/lib/adminDelete';
+import { exportBrandedPdf, exportMultiSheetExcel } from '@/lib/exports';
 import { InfoTip } from '@/components/InfoTip';
 
 export function AdminHierarchyView() {
@@ -508,8 +511,64 @@ export function AdminHierarchyView() {
       )}
 
       {tab === 'audit' && (
-        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-x-auto">
-          <table className="w-full text-xs text-left">
+        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+          <div className="p-4 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-3 bg-slate-50/70">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">System Security &amp; Configuration Audit Log</h3>
+              <p className="text-xs text-slate-500">
+                Tracks approvals, rate adjustments, gateway updates, and role permission changes ({auditLogs.length} entries).
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  exportMultiSheetExcel(
+                    [
+                      {
+                        sheetName: 'Security Audit Log',
+                        rows: auditLogs.map((a) => ({
+                          Timestamp: new Date(a.created_at).toLocaleString(),
+                          Actor: a.actor_name,
+                          Role: a.actor_role,
+                          Action: a.action,
+                          Entity: a.entity_type,
+                          Details: JSON.stringify(a.details || {}),
+                        })),
+                      },
+                    ],
+                    `NGZ-Security-Audit-Log-${new Date().toISOString().slice(0, 10)}.xlsx`
+                  )
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-xs font-bold text-slate-700 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" /> Export Excel
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void exportBrandedPdf({
+                    title: 'Security & Configuration Audit Report',
+                    subtitle: `Admin Audit Trail (${auditLogs.length} entries)`,
+                    columns: ['Timestamp', 'Actor', 'Action', 'Entity', 'Summary'],
+                    rows: auditLogs.slice(0, 150).map((a) => [
+                      new Date(a.created_at).toLocaleString(),
+                      `${a.actor_name} (${a.actor_role})`,
+                      a.action,
+                      a.entity_type,
+                      JSON.stringify(a.details || {}).slice(0, 80),
+                    ]),
+                    filename: `NGZ-Security-Audit-Report-${new Date().toISOString().slice(0, 10)}.pdf`,
+                  })
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0D4A1F] text-[#C4E344] text-xs font-bold cursor-pointer"
+              >
+                <FileText className="w-3.5 h-3.5" /> Export PDF
+              </button>
+            </div>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
             <thead className="bg-slate-50 text-slate-500 uppercase">
               <tr>
                 <th className="py-2.5 px-4">Timestamp</th>
@@ -538,6 +597,7 @@ export function AdminHierarchyView() {
               )}
             </tbody>
           </table>
+          </div>
         </div>
       )}
 

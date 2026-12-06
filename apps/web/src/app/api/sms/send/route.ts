@@ -1,16 +1,28 @@
 import { NextResponse } from 'next/server';
 import { authenticateApiRequest } from '@/lib/supabase';
 import { fetchSmsHistory, loadSmsGatewayConfig, sendAndLogSms } from '@/lib/smsServer';
-import type {
-  SmsTemplateId,
-  SmsTemplateVars,
-  SmsTriggerEvent,
+import {
+  canPerform,
+  type SmsTemplateId,
+  type SmsTemplateVars,
+  type SmsTriggerEvent,
 } from '@novagreen/shared';
+
+function isSmsAdmin(auth: NonNullable<Awaited<ReturnType<typeof authenticateApiRequest>>>): boolean {
+  return (
+    auth.profile.role === 'super_admin' ||
+    canPerform(auth.permissions, 'admin', 'manage_users') ||
+    canPerform(auth.permissions, 'admin', 'manage_hierarchy')
+  );
+}
 
 export async function GET(req: Request) {
   try {
     const auth = await authenticateApiRequest(req);
     if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    if (!isSmsAdmin(auth)) {
+      return NextResponse.json({ error: 'Admin permission required to view SMS logs and gateway settings' }, { status: 403 });
+    }
 
     const [logs, config] = await Promise.all([
       fetchSmsHistory(auth.supabaseAdmin, 300),
@@ -51,6 +63,14 @@ export async function POST(req: Request) {
     const recipients = body.recipients || [];
     const templateId: SmsTemplateId = body.templateId || 'custom';
     const triggerEvent: SmsTriggerEvent = body.triggerEvent || 'custom_broadcast';
+
+    // Manual Custom SMS, Bulk Broadcasts, Birthday Wishes, and Gateway Tests are Admin-only
+    if ((!body.isAutoTrigger || triggerEvent === 'gateway_test') && !isSmsAdmin(auth)) {
+      return NextResponse.json(
+        { error: 'Only Administrators can send manual Custom SMS broadcasts or test SMS gateway settings.' },
+        { status: 403 }
+      );
+    }
 
     // When each recipient needs individual interpolation (e.g., Thero / Staff birthday wishes),
     // dispatch individually so {fullName} resolves accurately for each recipient.

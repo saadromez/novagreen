@@ -414,7 +414,15 @@ export function NovaGreenShell() {
         { id: 'dashboard', label: 'Overview', icon: LayoutDashboard, show: true },
         { id: 'proposals', label: 'Proposals', icon: FileCheck2, show: canPerform(permissions, 'proposals', 'view') },
         { id: 'investors', label: 'Investors & KYC', icon: Users, show: canPerform(permissions, 'investors', 'view') },
-        { id: 'sms', label: 'SMS & Alerts', icon: MessageSquare, show: canPerform(permissions, 'investors', 'view') || canPerform(permissions, 'admin', 'manage_users') },
+        {
+          id: 'sms',
+          label: 'SMS & Alerts',
+          icon: MessageSquare,
+          show:
+            currentUser.role === 'super_admin' ||
+            canPerform(permissions, 'admin', 'manage_users') ||
+            canPerform(permissions, 'admin', 'manage_hierarchy'),
+        },
       ],
     },
     {

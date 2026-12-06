@@ -28,6 +28,8 @@ export interface SmsGatewayConfig {
   autoOnInvestmentCreate: boolean;
   autoOnInvestmentApprove: boolean;
   autoOnBenefitPaid: boolean;
+  purchasedCredits?: number;
+  creditResetAt?: string;
 }
 
 export const DEFAULT_SMS_GATEWAY_CONFIG: SmsGatewayConfig = {

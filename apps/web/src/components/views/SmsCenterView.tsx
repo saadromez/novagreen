@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   DEFAULT_SMS_GATEWAY_CONFIG,
   OFFICIAL_NGZ_SMS_TEMPLATES,
+  canPerform,
   containsNonAscii,
   detectTheroName,
   normalizeSriLankaPhone,
@@ -15,12 +16,15 @@ import {
 } from '@novagreen/shared';
 import { useApp } from '@/components/AppProvider';
 import { getSupabaseBrowser } from '@/lib/supabase';
-import { exportMultiSheetExcel } from '@/lib/exports';
+import { exportBrandedPdf, exportMultiSheetExcel } from '@/lib/exports';
 import {
   Cake,
   CheckCircle2,
   Download,
+  ExternalLink,
+  FileText,
   History,
+  Lock,
   MessageSquare,
   Plus,
   RefreshCw,
@@ -56,7 +60,11 @@ const TRIGGER_LABELS: Record<string, string> = {
 };
 
 export function SmsCenterView({ searchQuery = '' }: { searchQuery?: string }) {
-  const { currentUser, investors, users, plans, branches, apiFetch } = useApp();
+  const { currentUser, permissions, investors, users, plans, branches, apiFetch } = useApp();
+  const isAdmin =
+    currentUser?.role === 'super_admin' ||
+    canPerform(permissions, 'admin', 'manage_users') ||
+    canPerform(permissions, 'admin', 'manage_hierarchy');
 
   const [tab, setTab] = useState<SmsTab>('compose');
   const [notice, setNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
@@ -448,8 +456,71 @@ export function SmsCenterView({ searchQuery = '' }: { searchQuery?: string }) {
     );
   };
 
+  const smsStats = useMemo(() => {
+    let deliveredMsgs = 0;
+    let failedMsgs = 0;
+    let segmentsUsed = 0;
+    let segmentsSinceReset = 0;
+    let lowBalanceAlert = false;
+    const resetMs = gatewayCfg.creditResetAt ? new Date(gatewayCfg.creditResetAt).getTime() : 0;
+
+    for (const l of logs) {
+      if (l.gatewayCode === 159) lowBalanceAlert = true;
+      if (l.status === 'sent') {
+        const count = Math.max(1, l.recipients.length);
+        const perMsgSeg = Math.max(
+          1,
+          Math.ceil((l.messageText || '').length / (containsNonAscii(l.messageText || '') ? 70 : 160))
+        );
+        const totalSeg = count * perMsgSeg;
+        deliveredMsgs += count;
+        segmentsUsed += totalSeg;
+        if (!resetMs || new Date(l.createdAt).getTime() >= resetMs) {
+          segmentsSinceReset += totalSeg;
+        }
+      } else if (l.status === 'failed') {
+        failedMsgs += Math.max(1, l.recipients.length);
+      }
+    }
+
+    const purchased = Number(gatewayCfg.purchasedCredits || 0);
+    const estRemaining = purchased > 0 ? Math.max(0, purchased - segmentsSinceReset) : null;
+    return { deliveredMsgs, failedMsgs, segmentsUsed, segmentsSinceReset, estRemaining, lowBalanceAlert };
+  }, [logs, gatewayCfg.purchasedCredits, gatewayCfg.creditResetAt]);
+
+  const handleExportLogsPdf = () => {
+    void exportBrandedPdf({
+      title: 'SMS Center Delivery & Usage Report',
+      subtitle: `Mobitel mSMS Enterprise (${gatewayCfg.senderAlias || 'NovaGreen'}) • Delivered: ${smsStats.deliveredMsgs} SMS (${smsStats.segmentsUsed} segments)`,
+      columns: ['Date / Time', 'Trigger', 'Recipients', 'Message Summary', 'Status', 'Sent By'],
+      rows: filteredLogs.slice(0, 200).map((l) => [
+        new Date(l.createdAt).toLocaleString(),
+        TRIGGER_LABELS[l.triggerEvent] || l.triggerEvent,
+        `${l.recipientNames.join(', ')} (${l.recipients.join(', ')})`,
+        l.messageText.slice(0, 90),
+        l.status === 'sent' ? '200 OK' : l.status === 'failed' ? `Failed ${l.gatewayCode || ''}` : 'Unconfigured',
+        l.triggeredBy,
+      ]),
+      filename: `NGZ-SMS-Delivery-Report-${new Date().toISOString().slice(0, 10)}.pdf`,
+    });
+  };
+
   const usesUnicode = containsNonAscii(previewText);
   const segCount = Math.max(1, Math.ceil(previewText.length / (usesUnicode ? 70 : 160)));
+
+  if (!isAdmin) {
+    return (
+      <div className="bg-white rounded-3xl border border-slate-200/90 p-10 text-center max-w-xl mx-auto mt-8 shadow-xs space-y-3">
+        <div className="w-12 h-12 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center mx-auto text-amber-700">
+          <Lock className="w-6 h-6" />
+        </div>
+        <h2 className="text-lg font-extrabold text-slate-900">Administrator Access Required</h2>
+        <p className="text-xs text-slate-500 leading-relaxed">
+          Manual Custom / Bulk SMS broadcasts, Birthday Campaigns, Delivery Logs, and Mobitel mSMS Enterprise Gateway configuration are restricted to Administrators only.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -461,7 +532,7 @@ export function SmsCenterView({ searchQuery = '' }: { searchQuery?: string }) {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">SMS Center</h1>
-            <InfoTip text="Automated payout & investment SMS notifications, bulk broadcasts, birthday wishes, and gateway settings." />
+            <InfoTip text="Admin-only bulk SMS, birthday wishes, delivery reports, and Mobitel gateway settings." />
             <span
               className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
                 isConfigured
@@ -489,7 +560,7 @@ export function SmsCenterView({ searchQuery = '' }: { searchQuery?: string }) {
                 className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
                   tab === t.id
                     ? 'bg-[#16A34A] text-white shadow'
-                    : 'text-emerald-100/80 hover:text-white'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/80'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" /> {t.label}
@@ -1015,10 +1086,55 @@ export function SmsCenterView({ searchQuery = '' }: { searchQuery?: string }) {
 
       {/* TAB 3: SENT SMS LOGS & AUDIT HISTORY */}
       {tab === 'logs' && (
-        <div className="bg-white rounded-3xl border border-slate-200/90 shadow-xs overflow-hidden">
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs">
+              <div className="text-[11px] font-bold uppercase text-slate-400">Delivered SMS</div>
+              <div className="text-2xl font-extrabold text-[#0D4A1F] mt-1">{smsStats.deliveredMsgs}</div>
+              <div className="text-[11px] text-slate-500 mt-0.5">{smsStats.segmentsUsed} total SMS segments used</div>
+            </div>
+            <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs">
+              <div className="text-[11px] font-bold uppercase text-slate-400">Failed / Blocked</div>
+              <div className={`text-2xl font-extrabold mt-1 ${smsStats.failedMsgs > 0 ? 'text-rose-600' : 'text-slate-800'}`}>
+                {smsStats.failedMsgs}
+              </div>
+              <div className="text-[11px] text-slate-500 mt-0.5">
+                {smsStats.lowBalanceAlert ? 'Warning: Code 159 (Low Balance) seen' : 'No gateway balance errors logged'}
+              </div>
+            </div>
+            <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs">
+              <div className="text-[11px] font-bold uppercase text-slate-400">Estimated Credits Left</div>
+              <div className="text-2xl font-extrabold text-emerald-700 mt-1">
+                {smsStats.estRemaining !== null ? smsStats.estRemaining.toLocaleString() : 'Set Quota'}
+              </div>
+              <div className="text-[11px] text-slate-500 mt-0.5">
+                {smsStats.estRemaining !== null
+                  ? `Used ${smsStats.segmentsSinceReset} since last reset`
+                  : 'Enter bundle quota in Mobitel API Settings'}
+              </div>
+            </div>
+            <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs flex flex-col justify-between">
+              <div>
+                <div className="text-[11px] font-bold uppercase text-slate-400">Live Carrier SMS Balance</div>
+                <div className="text-[11px] text-slate-600 mt-1">
+                  Mobitel API only alerts Code 159 if exhausted. Check exact carrier balance on the portal:
+                </div>
+              </div>
+              <a
+                href="https://msmsenterprise.mobitel.lk"
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center justify-center gap-1.5 mt-2 px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-[#0D4A1F] text-xs font-bold border border-emerald-200"
+              >
+                <ExternalLink className="w-3.5 h-3.5" /> Open Mobitel mSMS Portal
+              </a>
+            </div>
+          </div>
+
+          <div className="bg-white rounded-3xl border border-slate-200/90 shadow-xs overflow-hidden">
           <div className="p-5 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-base font-extrabold text-slate-900">Sent SMS Delivery History</h2>
+              <h2 className="text-base font-extrabold text-slate-900">Sent SMS Delivery History &amp; Reports</h2>
               <p className="text-xs text-slate-500">
                 Complete audit trail of automated mandatory triggers, birthday wishes, and custom broadcasts.
               </p>
@@ -1060,9 +1176,15 @@ export function SmsCenterView({ searchQuery = '' }: { searchQuery?: string }) {
               </button>
               <button
                 onClick={handleExportLogs}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#0D4A1F] text-[#C4E344] text-xs font-bold cursor-pointer"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" /> Export Excel
+              </button>
+              <button
+                onClick={handleExportLogsPdf}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#0D4A1F] text-[#C4E344] text-xs font-bold cursor-pointer"
+              >
+                <FileText className="w-3.5 h-3.5" /> Export PDF
               </button>
             </div>
           </div>
@@ -1132,6 +1254,7 @@ export function SmsCenterView({ searchQuery = '' }: { searchQuery?: string }) {
               </tbody>
             </table>
           </div>
+        </div>
         </div>
       )}
 
@@ -1242,25 +1365,89 @@ export function SmsCenterView({ searchQuery = '' }: { searchQuery?: string }) {
             </div>
           </div>
 
-          <div className="lg:col-span-5 bg-white rounded-3xl border border-slate-200/90 p-6 shadow-xs space-y-4">
-            <h2 className="text-base font-extrabold text-slate-900">Send Gateway Test SMS</h2>
-            <p className="text-xs text-slate-500">
-              Verify Mobitel credentials, sender mask approval, and live credit balance (`200 - Message received OK`).
-            </p>
-            <input
-              value={testPhone}
-              onChange={(e) => setTestPhone(e.target.value)}
-              placeholder="e.g. 0771234567"
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-mono"
-            />
-            <button
-              type="button"
-              onClick={handleTestGateway}
-              disabled={sending}
-              className="w-full py-2.5 rounded-xl bg-[#0D4A1F] hover:bg-[#115C28] text-[#C4E344] text-xs font-bold cursor-pointer"
-            >
-              {sending ? 'Testing Gateway...' : 'Dispatch Live Test SMS'}
-            </button>
+          <div className="lg:col-span-5 space-y-5">
+            <div className="bg-white rounded-3xl border border-slate-200/90 p-6 shadow-xs space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-base font-extrabold text-slate-900">SMS Credit Balance &amp; Quota</h2>
+                <a
+                  href="https://msmsenterprise.mobitel.lk"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-[#0D4A1F] text-[11px] font-bold border border-emerald-200"
+                >
+                  <ExternalLink className="w-3 h-3" /> Mobitel Portal
+                </a>
+              </div>
+              <p className="text-xs text-slate-500 leading-relaxed">
+                Mobitel mSMS Enterprise API does not expose a live balance endpoint (sending returns Code <code className="px-1 py-0.5 rounded bg-slate-100 font-mono">159</code> when exhausted). Check live carrier credits on the Mobitel Portal or enter your recharge bundle below to estimate remaining SMS automatically:
+              </p>
+
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">Recharged SMS Quota</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={gatewayCfg.purchasedCredits ?? ''}
+                    onChange={(e) =>
+                      setGatewayCfg({
+                        ...gatewayCfg,
+                        purchasedCredits: e.target.value === '' ? undefined : Math.max(0, Number(e.target.value)),
+                      })
+                    }
+                    placeholder="e.g. 5000"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono"
+                  />
+                </div>
+                <div className="flex flex-col justify-end">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setGatewayCfg({
+                        ...gatewayCfg,
+                        creditResetAt: new Date().toISOString(),
+                      })
+                    }
+                    className="w-full py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold cursor-pointer"
+                  >
+                    Mark Recharged Now
+                  </button>
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3 py-2.5 text-xs flex items-center justify-between">
+                <span className="text-slate-600 font-semibold">Estimated Remaining Segments:</span>
+                <span className="font-extrabold text-[#0D4A1F]">
+                  {smsStats.estRemaining !== null ? `${smsStats.estRemaining.toLocaleString()} SMS` : 'Not tracked yet'}
+                </span>
+              </div>
+              {gatewayCfg.creditResetAt && (
+                <div className="text-[11px] text-slate-400">
+                  Tracking usage since {new Date(gatewayCfg.creditResetAt).toLocaleString()} — click <strong>Save Mobitel Gateway Settings</strong> to store quota.
+                </div>
+              )}
+            </div>
+
+            <div className="bg-white rounded-3xl border border-slate-200/90 p-6 shadow-xs space-y-4">
+              <h2 className="text-base font-extrabold text-slate-900">Send Gateway Test SMS</h2>
+              <p className="text-xs text-slate-500">
+                Verify Mobitel credentials and sender mask approval (<code className="px-1 py-0.5 rounded bg-slate-100 font-mono">200 - Message received OK</code>).
+              </p>
+              <input
+                value={testPhone}
+                onChange={(e) => setTestPhone(e.target.value)}
+                placeholder="e.g. 0771234567"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-mono"
+              />
+              <button
+                type="button"
+                onClick={handleTestGateway}
+                disabled={sending}
+                className="w-full py-2.5 rounded-xl bg-[#0D4A1F] hover:bg-[#115C28] text-[#C4E344] text-xs font-bold cursor-pointer"
+              >
+                {sending ? 'Testing Gateway...' : 'Dispatch Live Test SMS'}
+              </button>
+            </div>
           </div>
         </form>
       )}
