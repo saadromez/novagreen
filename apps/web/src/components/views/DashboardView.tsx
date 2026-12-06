@@ -115,10 +115,21 @@ export function DashboardView({
   const reminders = useMemo(() => {
     const todayStr = new Date().toISOString().slice(0, 10);
     const plus7 = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+    const recentCutoff = new Date(Date.now() - 14 * 86400000).toISOString();
     const unpaidPayouts = payouts.filter((p) => p.status !== 'paid');
     const overdue = unpaidPayouts.filter((p) => p.due_date < todayStr);
     const dueWithin7Days = unpaidPayouts.filter((p) => p.due_date >= todayStr && p.due_date <= plus7);
     const awaitingAdminProposals = proposals.filter((p) => p.status === 'pending_admin' || (isAdminApprover && p.status.startsWith('pending')));
+    const returnedToMe = proposals.filter(
+      (p) => p.status === 'returned' && (!currentUser || p.bdo_id === currentUser.id || isAdminApprover)
+    );
+    const rejectedOrRefundedToMe = proposals.filter(
+      (p) =>
+        p.status === 'rejected' &&
+        currentUser &&
+        p.bdo_id === currentUser.id &&
+        (p.updated_at || p.created_at || '') >= recentCutoff
+    );
     const pendingExp = expenses.filter((e) => e.status === 'pending');
     const unpaidComms = commissions.filter((c) => c.status !== 'paid');
     return {
@@ -127,10 +138,12 @@ export function DashboardView({
       due7Count: dueWithin7Days.length,
       due7Total: dueWithin7Days.reduce((s, p) => s + Number(p.amount || 0), 0),
       awaitingAdminProposalsCount: awaitingAdminProposals.length,
+      returnedCount: returnedToMe.length,
+      rejectedOrRefundedCount: rejectedOrRefundedToMe.length,
       pendingExpCount: pendingExp.length,
       unpaidCommsCount: unpaidComms.length,
     };
-  }, [payouts, proposals, expenses, commissions, isAdminApprover]);
+  }, [payouts, proposals, expenses, commissions, isAdminApprover, currentUser]);
 
   return (
     <div className="space-y-4">
@@ -147,6 +160,28 @@ export function DashboardView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {reminders.returnedCount > 0 && (
+            <button
+              type="button"
+              onClick={() => onNavigate('proposals')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-50 border border-amber-300 text-amber-900 text-xs font-semibold hover:bg-amber-100 cursor-pointer transition"
+            >
+              <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
+              {reminders.returnedCount} Returned (Re-do)
+            </button>
+          )}
+
+          {reminders.rejectedOrRefundedCount > 0 && (
+            <button
+              type="button"
+              onClick={() => onNavigate('proposals')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold hover:bg-rose-100 cursor-pointer transition"
+            >
+              <AlertTriangle className="w-3.5 h-3.5" />
+              {reminders.rejectedOrRefundedCount} Rejected / Refunded
+            </button>
+          )}
+
           {reminders.overdueCount > 0 && (
             <button
               type="button"
@@ -202,6 +237,8 @@ export function DashboardView({
 
           {reminders.overdueCount === 0 &&
             reminders.due7Count === 0 &&
+            reminders.returnedCount === 0 &&
+            reminders.rejectedOrRefundedCount === 0 &&
             (!isAdminApprover ||
               (reminders.awaitingAdminProposalsCount === 0 &&
                 reminders.pendingExpCount === 0 &&

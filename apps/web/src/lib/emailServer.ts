@@ -4,6 +4,9 @@ import { formatLKR } from '@novagreen/shared';
 
 export type ApprovalEmailEventType =
   | 'proposal_submitted'
+  | 'proposal_returned'
+  | 'proposal_rejected'
+  | 'proposal_terminated'
   | 'expense_submitted'
   | 'document_uploaded'
   | 'termination_requested'
@@ -166,6 +169,9 @@ export async function sendAdminApprovalEmail(params: {
 
     const badgeMap: Record<ApprovalEmailEventType, string> = {
       proposal_submitted: 'PROPOSAL APPROVAL NEEDED',
+      proposal_returned: 'ACTION REQUIRED: PROPOSAL RETURNED FOR RE-DO',
+      proposal_rejected: 'PROPOSAL REJECTED',
+      proposal_terminated: 'AGREEMENT TERMINATED / REFUND PROCESSED',
       stage_advanced: 'WORKFLOW STAGE READY FOR APPROVAL',
       expense_submitted: 'EXPENSE VOUCHER APPROVAL NEEDED',
       document_uploaded: 'NEW DOCUMENT / KYC RECORD SUBMITTED',
@@ -173,6 +179,10 @@ export async function sendAdminApprovalEmail(params: {
       test: 'SMTP & BREVO API DIAGNOSTIC TEST',
     };
 
+    const isBdoOutcome =
+      params.eventType === 'proposal_returned' ||
+      params.eventType === 'proposal_rejected' ||
+      params.eventType === 'proposal_terminated';
     const badge = badgeMap[params.eventType] || 'APPROVAL NOTIFICATION';
     const subject = `[Nova Green Zest] ${badge}: ${params.title}${params.referenceNo ? ` (${params.referenceNo})` : ''}`;
 
@@ -180,13 +190,33 @@ export async function sendAdminApprovalEmail(params: {
       ['Action Type', badge],
       ['Item / Title', params.title],
       ['Reference No', params.referenceNo || '—'],
-      ['Submitted By', `${params.submittedByName}${params.submittedByRole ? ` (${params.submittedByRole.replace(/_/g, ' ').toUpperCase()})` : ''}`],
+      [
+        isBdoOutcome ? 'Reviewed By' : 'Submitted By',
+        `${params.submittedByName}${params.submittedByRole ? ` (${params.submittedByRole.replace(/_/g, ' ').toUpperCase()})` : ''}`,
+      ],
       ['Investor / Payee', params.investorOrVendor || '—'],
       ['Amount (LKR)', params.amount !== undefined && params.amount !== null ? formatLKR(params.amount) : '—'],
       ['Attached File', params.documentName || '—'],
-      ['Remarks / Notes', params.notes || 'Pending Admin Review & Sign-Off'],
+      ['Remarks / Notes', params.notes || (isBdoOutcome ? 'See details inside the application' : 'Pending Admin Review & Sign-Off')],
       ['Timestamp', new Date().toLocaleString('en-LK', { timeZone: 'Asia/Colombo' })],
     ];
+
+    const headerSubtitle = isBdoOutcome
+      ? 'Proposal Workflow &amp; Settlement Notice'
+      : 'Automated Head Office Approval &amp; Document Submission Alert';
+
+    const introText =
+      params.eventType === 'proposal_returned'
+        ? 'Your proposal was returned for correction / re-upload. Review the remarks below, update any required details or documents, and resubmit for approval.'
+        : params.eventType === 'proposal_rejected'
+        ? 'Your proposal was rejected during review. See the reason below.'
+        : params.eventType === 'proposal_terminated'
+        ? 'An active agreement / proposal has been terminated and its refund settlement has been recorded.'
+        : 'A staff officer has submitted an item that requires Admin review, verification, or approval in the Nova Green Zest management system.';
+
+    const footerText = isBdoOutcome
+      ? 'Sign in to the Nova Green Zest Web Portal, Windows Desktop App, or Android App to view this proposal and take action.'
+      : 'Sign in to the Nova Green Zest Web Portal, Windows Desktop App, or Android Tablet/Phone App to review and take action.';
 
     const htmlRows = rows
       .map(
@@ -207,17 +237,17 @@ export async function sendAdminApprovalEmail(params: {
           ${escapeHtml(badge)}
         </div>
         <h2 style="margin:10px 0 4px;color:#FFFFFF;font-size:18px;">Nova Green Zest (Pvt) Ltd</h2>
-        <p style="margin:0;color:#D1E7D6;font-size:12px;">Automated Head Office Approval &amp; Document Submission Alert</p>
+        <p style="margin:0;color:#D1E7D6;font-size:12px;">${headerSubtitle}</p>
       </div>
       <div style="padding:20px 24px;">
         <p style="margin:0 0 14px;color:#334155;font-size:13px;line-height:1.5;">
-          A staff officer has submitted an item that requires Admin review, verification, or approval in the Nova Green Zest management system.
+          ${introText}
         </p>
         <table style="width:100%;border-collapse:collapse;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;">
           ${htmlRows}
         </table>
         <p style="margin:16px 0 0;color:#64748B;font-size:11.5px;">
-          Sign in to the Nova Green Zest Web Portal, Windows Desktop App, or Android Tablet/Phone App to review and take action.
+          ${footerText}
         </p>
       </div>
     </div>
@@ -228,7 +258,7 @@ export async function sendAdminApprovalEmail(params: {
       `NOVA GREEN ZEST — ${badge}`,
       ...rows.map(([k, v]) => `${k}: ${v}`),
       '',
-      'Open Nova Green Zest Web, Desktop, or Mobile app to review and approve.',
+      footerText,
     ].join('\n');
 
     // Primary transport: Brevo Transactional HTTP API (https://api.brevo.com/v3/smtp/email)

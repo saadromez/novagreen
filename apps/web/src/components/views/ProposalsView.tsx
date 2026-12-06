@@ -684,7 +684,10 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
     }
   };
 
-  const handleWorkflowAction = async (proposal: Proposal, action: 'approve' | 'return' | 'reject') => {
+  const handleWorkflowAction = async (
+    proposal: Proposal,
+    action: 'submit' | 'approve' | 'return' | 'reject'
+  ) => {
     if ((action === 'return' || action === 'reject') && !remarks.trim()) {
       setModalError('Please enter remarks before returning or rejecting a proposal.');
       return;
@@ -693,7 +696,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
     setFeedback(null);
     setModalError(null);
     try {
-      if (action === 'approve' && approvalDocs.length > 0) {
+      if ((action === 'approve' || action === 'submit') && approvalDocs.length > 0) {
         for (const item of approvalDocs) {
           await saveProposalAttachment(proposal, item.docType, item.file, item.customName);
         }
@@ -2720,6 +2723,34 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                       </div>
                     </div>
                   )}
+
+                  {selectedProposal.status === 'returned' &&
+                    (currentUser?.id === selectedProposal.bdo_id ||
+                      canPerform(permissions, 'proposals', 'create')) && (
+                      <div className="p-4 rounded-xl bg-amber-50 border border-amber-300 space-y-3">
+                        <div className="text-xs font-bold text-amber-900">
+                          Returned for Re-do — Attach corrected document(s) above if needed, then resubmit for approval.
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <input
+                            type="text"
+                            placeholder="Correction notes for reviewer (optional)..."
+                            value={remarks}
+                            onChange={(e) => setRemarks(e.target.value)}
+                            className="flex-1 min-w-[220px] rounded-xl border border-amber-200 bg-white px-3 py-2 text-xs text-slate-900"
+                          />
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleWorkflowAction(selectedProposal, 'submit')}
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0D4A1F] hover:bg-[#083615] text-[#C4E344] text-xs font-bold cursor-pointer disabled:opacity-50"
+                          >
+                            <CheckCircle2 className="w-4 h-4" />
+                            {busy ? 'Resubmitting...' : 'Resubmit for Approval'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
 
                   {(currentUser?.role === 'super_admin' || canPerform(permissions, 'proposals', 'approve_admin')) && (
                     <div className="pt-3 border-t border-rose-100 flex flex-wrap items-center justify-between gap-2">

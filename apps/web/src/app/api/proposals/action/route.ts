@@ -91,6 +91,62 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true, status: nextStatus });
     }
 
+    const verifiedAuth = auth;
+    async function notifyBdoOutcome(opts: {
+      eventType: 'proposal_returned' | 'proposal_rejected' | 'proposal_terminated';
+      title: string;
+      notes: string;
+      smsText: string;
+    }) {
+      try {
+        const [{ data: bdoUser }, { data: inv }] = await Promise.all([
+          proposal.bdo_id
+            ? verifiedAuth.supabaseAdmin
+                .from('user_profiles')
+                .select('id, full_name, email, phone')
+                .eq('id', proposal.bdo_id)
+                .maybeSingle()
+            : Promise.resolve({ data: null }),
+          verifiedAuth.supabaseAdmin
+            .from('investors')
+            .select('full_name, phone')
+            .eq('id', proposal.investor_id)
+            .maybeSingle(),
+        ]);
+
+        const recipientEmails = bdoUser?.email ? [bdoUser.email] : undefined;
+        await sendAdminApprovalEmail({
+          supabaseAdmin: verifiedAuth.supabaseAdmin,
+          eventType: opts.eventType,
+          title: opts.title,
+          submittedByName: verifiedAuth.profile.full_name,
+          submittedByRole: verifiedAuth.profile.role,
+          referenceNo: proposal.proposal_no,
+          investorOrVendor: inv?.full_name || 'Investor',
+          amount: proposal.principal_amount,
+          notes: opts.notes,
+          overrideRecipients: recipientEmails,
+        });
+
+        if (bdoUser?.phone) {
+          await sendAndLogSms({
+            supabaseAdmin: verifiedAuth.supabaseAdmin,
+            triggerEvent: 'custom_broadcast',
+            templateId: 'custom',
+            recipients: [{ phone: bdoUser.phone, name: bdoUser.full_name }],
+            customText: opts.smsText,
+            triggeredBy: verifiedAuth.profile.full_name,
+            actorId: verifiedAuth.userId,
+            actorRole: verifiedAuth.profile.role,
+            entityId: proposalId,
+            isAutoTrigger: true,
+          });
+        }
+      } catch {
+        // Non-blocking notification
+      }
+    }
+
     if (action === 'return' || action === 'reject') {
       if (action === 'reject' && !canPerform(auth.permissions, 'proposals', 'reject')) {
         return NextResponse.json({ error: 'Permission denied: cannot reject proposals' }, { status: 403 });
@@ -126,6 +182,16 @@ export async function POST(req: Request) {
         entity_type: 'proposals',
         entity_id: proposalId,
         details: { proposal_no: proposal.proposal_no, remarks },
+      });
+
+      await notifyBdoOutcome({
+        eventType: action === 'return' ? 'proposal_returned' : 'proposal_rejected',
+        title: `Proposal ${proposal.proposal_no}`,
+        notes: remarks.trim(),
+        smsText:
+          action === 'return'
+            ? `NovaGreen: Proposal ${proposal.proposal_no} was RETURNED for re-do by ${auth.profile.full_name}. Reason: ${remarks.trim()}`
+            : `NovaGreen: Proposal ${proposal.proposal_no} was REJECTED by ${auth.profile.full_name}. Reason: ${remarks.trim()}`,
       });
 
       return NextResponse.json({ ok: true, status: nextStatus });
@@ -439,6 +505,13 @@ export async function POST(req: Request) {
         entity_type: 'proposals',
         entity_id: proposalId,
         details: termRecord,
+      });
+
+      await notifyBdoOutcome({
+        eventType: 'proposal_terminated',
+        title: `Agreement Terminated / Refunded (${agreementNo})`,
+        notes: `Penalty ${termRecord.penaltyPct}% (${termRecord.penaltyAmount}), Net Refundable: LKR ${termRecord.netRefundable}. Reason: ${remarks.trim()}`,
+        smsText: `NovaGreen: Agreement ${agreementNo} (${proposal.proposal_no}) was TERMINATED / REFUNDED by ${auth.profile.full_name}. Net Refund: LKR ${termRecord.netRefundable}. Reason: ${remarks.trim()}`,
       });
 
       return NextResponse.json({ ok: true, status: 'terminated', termRecord });

@@ -626,6 +626,7 @@ export default function App() {
   const reminders = useMemo(() => {
     const today = new Date().toISOString().slice(0, 10);
     const plus7 = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+    const recentCutoff = new Date(Date.now() - 14 * 86400000).toISOString();
     const unpaid = payouts.filter((p) => p.status !== 'paid');
     const overdue = unpaid.filter((p) => p.due_date < today);
     const dueSoon = unpaid.filter((p) => p.due_date >= today && p.due_date <= plus7);
@@ -635,9 +636,20 @@ export default function App() {
       canPerform(permissions, 'expenses', 'approve');
     const pendingProposals = proposals.filter((p) => p.status.startsWith('pending'));
     const pendingExpenses = isAdminApprover ? expenses.filter((e) => e.status === 'pending') : [];
+    const returnedForMe = proposals.filter(
+      (p) => p.status === 'returned' && (!currentUser || p.bdo_id === currentUser.id || isAdminApprover)
+    );
+    const recentRejectedForMe = proposals.filter(
+      (p) =>
+        p.status === 'rejected' &&
+        Boolean(currentUser && p.bdo_id === currentUser.id) &&
+        (p.updated_at || p.created_at || '') >= recentCutoff
+    );
     const totalCount =
       overdue.length +
       dueSoon.length +
+      returnedForMe.length +
+      recentRejectedForMe.length +
       (isAdminApprover ? pendingProposals.length + pendingExpenses.length : 0);
 
     return {
@@ -648,6 +660,8 @@ export default function App() {
       dueSoonTotal: dueSoon.reduce((s, p) => s + Number(p.amount || 0), 0),
       pendingProposals,
       pendingExpenses,
+      returnedForMe,
+      recentRejectedForMe,
       totalCount,
     };
   }, [payouts, proposals, expenses, currentUser, permissions]);
@@ -739,7 +753,10 @@ export default function App() {
     }
   };
 
-  const handleProposalAction = async (prop: Proposal, action: 'approve' | 'return' | 'reject') => {
+  const handleProposalAction = async (
+    prop: Proposal,
+    action: 'submit' | 'approve' | 'return' | 'reject'
+  ) => {
     if (!sessionToken || !currentUser) return;
     if ((action === 'return' || action === 'reject') && !reviewRemarks.trim()) {
       Alert.alert('Remarks Required', 'Please enter remarks before returning or rejecting.');
@@ -747,7 +764,7 @@ export default function App() {
     }
     setActionBusy(true);
     try {
-      if (action === 'approve' && approvalSignedPhoto) {
+      if ((action === 'approve' || action === 'submit') && approvalSignedPhoto) {
         await uploadSignedAgreementForProposal(prop, approvalSignedPhoto);
       }
       const isAdminApprove =
@@ -1458,6 +1475,32 @@ export default function App() {
                     >
                       <Text style={{ fontSize: 11.5, fontWeight: '800', color: NGZ_THEME.amberInk }}>
                         ⏰ {reminders.dueSoon.length} Due 7d: {formatLKR(reminders.dueSoonTotal, true)}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                  {reminders.returnedForMe.length > 0 && (
+                    <TouchableOpacity
+                      onPress={() => {
+                        setProposalFilter('returned');
+                        switchTab('deals');
+                      }}
+                      style={[styles.remChip, { backgroundColor: NGZ_THEME.amberBg }]}
+                    >
+                      <Text style={{ fontSize: 11.5, fontWeight: '800', color: NGZ_THEME.amberInk }}>
+                        ↩ {reminders.returnedForMe.length} Proposal(s) Returned (Re-do)
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                  {reminders.recentRejectedForMe.length > 0 && (
+                    <TouchableOpacity
+                      onPress={() => {
+                        setProposalFilter('returned');
+                        switchTab('deals');
+                      }}
+                      style={[styles.remChip, { backgroundColor: NGZ_THEME.roseBg }]}
+                    >
+                      <Text style={{ fontSize: 11.5, fontWeight: '800', color: NGZ_THEME.roseInk }}>
+                        ✕ {reminders.recentRejectedForMe.length} Rejected / Refunded
                       </Text>
                     </TouchableOpacity>
                   )}
@@ -2420,6 +2463,41 @@ export default function App() {
                   </TouchableOpacity>
                 );
               })}
+              {reminders.returnedForMe.map((p) => (
+                <TouchableOpacity
+                  key={`ret-${p.id}`}
+                  onPress={() => {
+                    setShowRemindersSheet(false);
+                    setSelectedProposal(p);
+                  }}
+                  style={[styles.detailBox, { borderColor: '#FDE68A', backgroundColor: NGZ_THEME.amberBg }]}
+                >
+                  <Text style={{ fontWeight: '800', color: NGZ_THEME.amberInk }}>RE-DO NEEDED • {p.proposal_no}</Text>
+                  <Text style={{ fontSize: 12, color: NGZ_THEME.ink }}>
+                    {p.return_remarks || 'Returned for correction — tap to fix & resubmit'}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+              {reminders.recentRejectedForMe.map((p) => {
+                const isTerm = (p.return_remarks || '').startsWith('[TERMINATED]');
+                return (
+                  <TouchableOpacity
+                    key={`rej-${p.id}`}
+                    onPress={() => {
+                      setShowRemindersSheet(false);
+                      setSelectedProposal(p);
+                    }}
+                    style={[styles.detailBox, { borderColor: '#FECDD3', backgroundColor: NGZ_THEME.roseBg }]}
+                  >
+                    <Text style={{ fontWeight: '800', color: NGZ_THEME.roseInk }}>
+                      {isTerm ? 'REFUNDED / TERMINATED' : 'REJECTED'} • {p.proposal_no}
+                    </Text>
+                    <Text style={{ fontSize: 12, color: NGZ_THEME.ink }}>
+                      {p.return_remarks || 'Tap to view details'}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
               {reminders.isAdminApprover &&
                 reminders.pendingProposals.map((p) => (
                   <TouchableOpacity
@@ -2498,6 +2576,38 @@ export default function App() {
                       canPerform(permissions, 'proposals', 'reject');
                     return (
                       <>
+                        {selectedProposal.return_remarks ? (
+                          <View
+                            style={[
+                              styles.detailBox,
+                              {
+                                backgroundColor:
+                                  selectedProposal.status === 'returned' ? NGZ_THEME.amberBg : NGZ_THEME.roseBg,
+                                borderColor:
+                                  selectedProposal.status === 'returned' ? '#FDE68A' : '#FECDD3',
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={{
+                                fontWeight: '800',
+                                fontSize: 12,
+                                color:
+                                  selectedProposal.status === 'returned' ? NGZ_THEME.amberInk : NGZ_THEME.roseInk,
+                              }}
+                            >
+                              {selectedProposal.status === 'returned'
+                                ? 'RETURNED FOR RE-DO'
+                                : (selectedProposal.return_remarks || '').startsWith('[TERMINATED]')
+                                ? 'AGREEMENT TERMINATED / REFUNDED'
+                                : 'PROPOSAL REJECTED'}
+                            </Text>
+                            <Text style={{ fontSize: 12.5, color: NGZ_THEME.ink, marginTop: 2 }}>
+                              {selectedProposal.return_remarks}
+                            </Text>
+                          </View>
+                        ) : null}
+
                         <View style={styles.detailBox}>
                           <Text style={styles.detailHeading}>Investor &amp; Agreement Terms</Text>
                           <Text style={{ fontWeight: '800', fontSize: 14.5, color: NGZ_THEME.ink }}>
@@ -3057,6 +3167,42 @@ export default function App() {
                             </View>
                           </View>
                         )}
+
+                        {selectedProposal.status === 'returned' &&
+                          (currentUser.id === selectedProposal.bdo_id ||
+                            canPerform(permissions, 'proposals', 'create')) && (
+                            <View
+                              style={[
+                                styles.detailBox,
+                                { backgroundColor: NGZ_THEME.amberBg, borderColor: '#FDE68A', gap: 8 },
+                              ]}
+                            >
+                              <Text style={{ fontWeight: '800', fontSize: 12, color: NGZ_THEME.amberInk }}>
+                                Returned for Re-do — Attach corrected document above if needed, then resubmit.
+                              </Text>
+                              <TextInput
+                                placeholder="Correction notes (optional)..."
+                                placeholderTextColor={NGZ_THEME.subtle}
+                                value={reviewRemarks}
+                                onChangeText={setReviewRemarks}
+                                style={[styles.input, { paddingVertical: 10 }]}
+                              />
+                              <TouchableOpacity
+                                disabled={actionBusy}
+                                onPress={() => void handleProposalAction(selectedProposal, 'submit')}
+                                style={{
+                                  backgroundColor: NGZ_THEME.forest,
+                                  borderRadius: 12,
+                                  paddingVertical: 12,
+                                  alignItems: 'center',
+                                }}
+                              >
+                                <Text style={{ color: NGZ_THEME.lime, fontWeight: '900', fontSize: 13 }}>
+                                  {actionBusy ? 'Resubmitting...' : 'Resubmit for Approval'}
+                                </Text>
+                              </TouchableOpacity>
+                            </View>
+                          )}
 
                         {isAdminDelete && (
                           <TouchableOpacity

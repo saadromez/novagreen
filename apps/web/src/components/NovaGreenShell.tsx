@@ -444,10 +444,27 @@ export function NovaGreenShell() {
     canPerform(permissions, 'expenses', 'approve');
   const todayStr = new Date().toISOString().slice(0, 10);
   const plus7Str = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+  const recentOutcomeCutoff = new Date(Date.now() - 14 * 86400000).toISOString();
+  const myReturnedProposals = proposals.filter(
+    (p) =>
+      p.status === 'returned' &&
+      (p.bdo_id === currentUser.id ||
+        (currentUser.role === 'branch_manager' && p.branch_id === currentUser.branch_id))
+  );
+  const myRecentRejectedOrRefunded = proposals.filter(
+    (p) =>
+      p.status === 'rejected' &&
+      p.bdo_id === currentUser.id &&
+      (p.updated_at || p.created_at || '') >= recentOutcomeCutoff
+  );
   const duePayoutAlerts = payouts.filter((p) => p.status !== 'paid' && p.due_date <= plus7Str);
   const pendingExpenseAlerts = isAdminApprover ? expenses.filter((e) => e.status === 'pending') : [];
   const totalReminderBadge =
-    (isAdminApprover ? pendingBadgeCount : 0) + duePayoutAlerts.length + pendingExpenseAlerts.length;
+    (isAdminApprover ? pendingBadgeCount : 0) +
+    myReturnedProposals.length +
+    myRecentRejectedOrRefunded.length +
+    duePayoutAlerts.length +
+    pendingExpenseAlerts.length;
 
   return (
     <div className="h-screen overflow-hidden bg-transparent flex text-slate-900">
@@ -749,6 +766,49 @@ export function NovaGreenShell() {
                     </button>
                   </div>
                   <div className="max-h-80 overflow-y-auto divide-y divide-slate-100 text-xs">
+                    {myReturnedProposals.map((p) => {
+                      const inv = investors.find((i) => i.id === p.investor_id);
+                      return (
+                        <button
+                          key={`ret-${p.id}`}
+                          onClick={() => {
+                            setActiveTab('proposals');
+                            setNotifOpen(false);
+                          }}
+                          className="w-full text-left px-4 py-3 bg-amber-50/70 hover:bg-amber-100/70 transition cursor-pointer"
+                        >
+                          <div className="font-bold text-amber-900">
+                            RE-DO NEEDED • {p.proposal_no}
+                          </div>
+                          <div className="text-slate-700 mt-0.5 truncate">
+                            {inv?.full_name || 'Investor'} • {p.return_remarks || 'Returned for correction'}
+                          </div>
+                        </button>
+                      );
+                    })}
+
+                    {myRecentRejectedOrRefunded.map((p) => {
+                      const inv = investors.find((i) => i.id === p.investor_id);
+                      const isTerm = (p.return_remarks || '').startsWith('[TERMINATED]');
+                      return (
+                        <button
+                          key={`rej-${p.id}`}
+                          onClick={() => {
+                            setActiveTab('proposals');
+                            setNotifOpen(false);
+                          }}
+                          className="w-full text-left px-4 py-3 bg-rose-50/60 hover:bg-rose-100/60 transition cursor-pointer"
+                        >
+                          <div className="font-bold text-rose-800">
+                            {isTerm ? 'REFUNDED / TERMINATED' : 'REJECTED'} • {p.proposal_no}
+                          </div>
+                          <div className="text-slate-700 mt-0.5 truncate">
+                            {inv?.full_name || 'Investor'} • {p.return_remarks || 'Review remarks'}
+                          </div>
+                        </button>
+                      );
+                    })}
+
                     {isAdminApprover && pendingBadgeCount > 0 && (
                       <button
                         onClick={() => {
