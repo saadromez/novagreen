@@ -56,7 +56,8 @@ import {
 } from '@/lib/exports';
 import { optimizeUploadFileToWebp } from '@/lib/imageWebp';
 import { executeAdminDelete } from '@/lib/adminDelete';
-import { ReceiptPreviewModal, type ReceiptPreviewTarget } from '@/components/ReceiptPreviewModal';
+import { ReceiptPreviewModal, useReceiptPreview } from '@/components/ReceiptPreviewModal';
+import { prefetchSignedDocUrls } from '@/lib/docPreviewCache';
 import { InfoTip } from '@/components/InfoTip';
 
 const STATUS_BADGE: Record<ProposalStatus, string> = {
@@ -96,7 +97,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
   const [remarks, setRemarks] = useState('');
   const [approvalDocs, setApprovalDocs] = useState<Array<{ docType: DocType; label: string; file: File }>>([]);
   const [attachingScanned, setAttachingScanned] = useState(false);
-  const [previewReceipt, setPreviewReceipt] = useState<ReceiptPreviewTarget | null>(null);
+  const { previewTarget, openPreview, closePreview } = useReceiptPreview();
   const [docUrlMap, setDocUrlMap] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -145,16 +146,24 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
         (d.investor_id === selectedProposal.investor_id || d.proposal_id === selectedProposal.id) &&
         !d.file_name.startsWith('[PAYOUT_RECEIPT:')
     );
-    relDocs.forEach((doc) => {
-      if (!docUrlMap[doc.id]) {
-        apiFetch(`/api/storage/signed-url?fileName=${encodeURIComponent(doc.b2_file_name)}`)
-          .then((r) => r.json())
-          .then((j) => {
-            if (j?.url) {
-              setDocUrlMap((prev) => ({ ...prev, [doc.id]: j.url }));
-            }
-          })
-          .catch(() => {});
+    const missingDocs = relDocs.filter((doc) => !docUrlMap[doc.id]);
+    if (missingDocs.length === 0) return;
+
+    void prefetchSignedDocUrls(
+      apiFetch,
+      missingDocs.map((doc) => ({
+        fileName: doc.b2_file_name,
+        isPdf: doc.mime_type === 'application/pdf' || /\.pdf(\?|$)/i.test(doc.file_name),
+      }))
+    ).then((resolvedMap) => {
+      const updates: Record<string, string> = {};
+      for (const doc of missingDocs) {
+        const key = doc.b2_file_name.replace(/^\/+/, '');
+        const hit = resolvedMap[doc.b2_file_name] || resolvedMap[key];
+        if (hit?.url) updates[doc.id] = hit.url;
+      }
+      if (Object.keys(updates).length > 0) {
+        setDocUrlMap((prev) => ({ ...prev, ...updates }));
       }
     });
   }, [selectedProposal, investorDocuments, docUrlMap, apiFetch]);
@@ -690,18 +699,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
   };
 
   const handleOpenSignedDoc = async (b2FileName: string, title = 'Document Preview', subtitle?: string) => {
-    const res = await apiFetch(`/api/storage/signed-url?fileName=${encodeURIComponent(b2FileName)}`);
-    const json = await res.json();
-    if (json.url) {
-      setPreviewReceipt({
-        title,
-        subtitle,
-        url: json.url,
-        isPdf: /\.pdf(\?|$)/i.test(b2FileName),
-      });
-    } else {
-      alert(json.error || 'Unable to load document preview');
-    }
+    await openPreview(b2FileName, title, subtitle);
   };
 
   const handleExportProposals = (type: 'pdf' | 'excel') => {
@@ -2664,7 +2662,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
         </div>
       )}
 
-      <ReceiptPreviewModal target={previewReceipt} onClose={() => setPreviewReceipt(null)} />
+      <ReceiptPreviewModal target={previewTarget} onClose={closePreview} />
     </div>
   );
 }

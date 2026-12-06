@@ -49,7 +49,8 @@ import {
 } from '@/lib/exports';
 import { optimizeUploadFileToWebp } from '@/lib/imageWebp';
 import { executeAdminDelete } from '@/lib/adminDelete';
-import { ReceiptPreviewModal, type ReceiptPreviewTarget } from '@/components/ReceiptPreviewModal';
+import { ReceiptPreviewModal, useReceiptPreview } from '@/components/ReceiptPreviewModal';
+import { prefetchSignedDocUrls } from '@/lib/docPreviewCache';
 import { InfoTip } from '@/components/InfoTip';
 
 type ProfileTab = 'bio' | 'plans' | 'transactions' | 'kyc';
@@ -116,7 +117,20 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
   const [stagedDocFile, setStagedDocFile] = useState<File | null>(null);
   const [stagedDocProposalId, setStagedDocProposalId] = useState<string>('');
   const [docNotice, setDocNotice] = useState<string | null>(null);
-  const [previewReceipt, setPreviewReceipt] = useState<ReceiptPreviewTarget | null>(null);
+  const { previewTarget, openPreview, closePreview } = useReceiptPreview();
+
+  useEffect(() => {
+    if (!selectedInvestor) return;
+    const docs = investorDocuments.filter((d) => d.investor_id === selectedInvestor.id);
+    if (docs.length === 0) return;
+    void prefetchSignedDocUrls(
+      apiFetch,
+      docs.map((d) => ({
+        fileName: d.b2_file_name,
+        isPdf: d.mime_type === 'application/pdf' || /\.pdf(\?|$)/i.test(d.file_name),
+      }))
+    );
+  }, [selectedInvestor?.id, investorDocuments, apiFetch]);
 
   const canDeleteInvestors =
     currentUser?.role === 'super_admin' ||
@@ -509,18 +523,7 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
   };
 
   const handleViewDoc = async (b2FileName: string, title = 'Document Preview', subtitle?: string) => {
-    const res = await apiFetch(`/api/storage/signed-url?fileName=${encodeURIComponent(b2FileName)}`);
-    const json = await res.json();
-    if (json.url) {
-      setPreviewReceipt({
-        title,
-        subtitle,
-        url: json.url,
-        isPdf: /\.pdf(\?|$)/i.test(b2FileName),
-      });
-    } else {
-      alert(json.error || 'Unable to load document');
-    }
+    await openPreview(b2FileName, title, subtitle);
   };
 
   const handlePrintPayoutReceipt = async (inv: Investor, pay: (typeof payouts)[number]) => {
@@ -2171,7 +2174,7 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
           </div>
         </div>
       )}
-      <ReceiptPreviewModal target={previewReceipt} onClose={() => setPreviewReceipt(null)} />
+      <ReceiptPreviewModal target={previewTarget} onClose={closePreview} />
     </div>
   );
 }

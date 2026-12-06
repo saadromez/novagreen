@@ -33,7 +33,7 @@ import { loadAgreementNumberState } from '@/lib/agreementNumbering';
 import { exportBenefitPayoutReceiptPdf, exportBrandedPdf, exportMultiSheetExcel } from '@/lib/exports';
 import { optimizeUploadFileToWebp } from '@/lib/imageWebp';
 import { executeAdminDelete } from '@/lib/adminDelete';
-import { ReceiptPreviewModal, type ReceiptPreviewTarget } from '@/components/ReceiptPreviewModal';
+import { ReceiptPreviewModal, useReceiptPreview } from '@/components/ReceiptPreviewModal';
 import { InfoTip } from '@/components/InfoTip';
 
 const PAGE_SIZE = 25;
@@ -66,7 +66,7 @@ export function PayoutsCommissionsView({ searchQuery }: { searchQuery: string })
   const [bankRefInput, setBankRefInput] = useState<Record<string, string>>({});
   const [slipFileInput, setSlipFileInput] = useState<Record<string, File | null>>({});
   const [payingId, setPayingId] = useState<string | null>(null);
-  const [previewReceipt, setPreviewReceipt] = useState<ReceiptPreviewTarget | null>(null);
+  const { previewTarget, openPreview, closePreview } = useReceiptPreview();
   const [agreementMap, setAgreementMap] = useState<Record<string, string>>({});
 
   useEffect(() => {
@@ -331,18 +331,7 @@ export function PayoutsCommissionsView({ searchQuery }: { searchQuery: string })
   };
 
   const handleViewSlip = async (b2FileName: string, title: string, subtitle?: string) => {
-    const res = await apiFetch(`/api/storage/signed-url?fileName=${encodeURIComponent(b2FileName)}`);
-    const json = await res.json();
-    if (json.url) {
-      setPreviewReceipt({
-        title,
-        subtitle,
-        url: json.url,
-        isPdf: /\.pdf(\?|$)/i.test(b2FileName),
-      });
-    } else {
-      alert(json.error || 'Unable to load payment slip');
-    }
+    await openPreview(b2FileName, title, subtitle);
   };
 
   const handleMarkCommissionPaid = async (commissionId: string) => {
@@ -1206,7 +1195,7 @@ export function PayoutsCommissionsView({ searchQuery }: { searchQuery: string })
           ))}
         </div>
       )}
-      <ReceiptPreviewModal target={previewReceipt} onClose={() => setPreviewReceipt(null)} />
+      <ReceiptPreviewModal target={previewTarget} onClose={closePreview} />
     </div>
   );
 }

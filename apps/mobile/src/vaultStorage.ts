@@ -113,35 +113,75 @@ export async function uploadMobileVaultFile(params: {
   };
 }
 
+const MOBILE_URL_CACHE_TTL_MS = 35 * 60 * 1000;
+const mobileSignedCache = new Map<string, { url: string; expiresAt: number }>();
+const mobileSignInFlight = new Map<string, Promise<string | null>>();
+
+export function getCachedMobileSignedUrl(vaultFileName: string): string | null {
+  if (!vaultFileName) return null;
+  const hit = mobileSignedCache.get(vaultFileName);
+  if (!hit) return null;
+  if (Date.now() > hit.expiresAt) {
+    mobileSignedCache.delete(vaultFileName);
+    return null;
+  }
+  return hit.url;
+}
+
 export async function resolveMobileDocumentSignedUrl(
   vaultFileName: string,
   sessionToken: string | null
 ): Promise<string | null> {
   if (!vaultFileName) return null;
 
-  // Attempt 1: Encrypted cloud vault signed URL (works on any Wi-Fi / 4G phone without local PC)
-  try {
-    const { data, error } = await supabaseMobile.storage
-      .from('novagreen-vault')
-      .createSignedUrl(vaultFileName, 3600);
-    if (!error && data?.signedUrl) {
-      return data.signedUrl;
-    }
-  } catch {}
+  const cached = getCachedMobileSignedUrl(vaultFileName);
+  if (cached) return cached;
 
-  // Attempt 2: Configured Portal Server signed URL endpoint
-  const portalUrl = await getConfiguredPortalUrl();
-  if (sessionToken && portalUrl) {
+  const existing = mobileSignInFlight.get(vaultFileName);
+  if (existing) return existing;
+
+  const promise = (async () => {
     try {
-      const res = await fetchWithTimeout(
-        `${portalUrl}/api/storage/signed-url?fileName=${encodeURIComponent(vaultFileName)}`,
-        { headers: { Authorization: `Bearer ${sessionToken}` } },
-        5000
-      );
-      const j = await res.json().catch(() => ({}));
-      if (res.ok && j?.url) return j.url;
-    } catch {}
-  }
+      // Attempt 1: Encrypted cloud vault signed URL (works on any Wi-Fi / 4G phone without local PC)
+      try {
+        const { data, error } = await supabaseMobile.storage
+          .from('novagreen-vault')
+          .createSignedUrl(vaultFileName, 3600);
+        if (!error && data?.signedUrl) {
+          mobileSignedCache.set(vaultFileName, {
+            url: data.signedUrl,
+            expiresAt: Date.now() + MOBILE_URL_CACHE_TTL_MS,
+          });
+          return data.signedUrl;
+        }
+      } catch {}
 
-  return null;
+      // Attempt 2: Configured Portal Server signed URL endpoint
+      const portalUrl = await getConfiguredPortalUrl();
+      if (sessionToken && portalUrl) {
+        try {
+          const res = await fetchWithTimeout(
+            `${portalUrl}/api/storage/signed-url?fileName=${encodeURIComponent(vaultFileName)}`,
+            { headers: { Authorization: `Bearer ${sessionToken}` } },
+            5000
+          );
+          const j = await res.json().catch(() => ({}));
+          if (res.ok && j?.url) {
+            mobileSignedCache.set(vaultFileName, {
+              url: j.url,
+              expiresAt: Date.now() + MOBILE_URL_CACHE_TTL_MS,
+            });
+            return j.url as string;
+          }
+        } catch {}
+      }
+
+      return null;
+    } finally {
+      mobileSignInFlight.delete(vaultFileName);
+    }
+  })();
+
+  mobileSignInFlight.set(vaultFileName, promise);
+  return promise;
 }

@@ -169,9 +169,13 @@ export default function App() {
   const [previewDocModal, setPreviewDocModal] = useState<{
     title: string;
     subtitle?: string;
-    url: string;
+    url: string | null;
     isPdf: boolean;
+    loading?: boolean;
+    error?: string | null;
   } | null>(null);
+  const [previewImageLoading, setPreviewImageLoading] = useState(false);
+  const previewSeqRef = useRef(0);
   const [docThumbUrls, setDocThumbUrls] = useState<Record<string, string>>({});
 
   const [showProposalWizard, setShowProposalWizard] = useState(false);
@@ -326,6 +330,10 @@ export default function App() {
         void resolveMobileDocumentSignedUrl(doc.b2_file_name, sessionToken).then((url) => {
           if (url) {
             setDocThumbUrls((prev) => ({ ...prev, [doc.b2_file_name]: url }));
+            const isPdf = doc.mime_type === 'application/pdf' || /\.pdf(\?|$)/i.test(doc.file_name);
+            if (!isPdf) {
+              void Image.prefetch(url).catch(() => {});
+            }
           }
         });
       }
@@ -453,25 +461,68 @@ export default function App() {
       Alert.alert('Session Required', 'Please sign in again to open saved files.');
       return;
     }
+    const isPdf = mimeType === 'application/pdf' || /\.pdf(\?|$)/i.test(b2FileName);
+    const cachedUrl = docThumbUrls[b2FileName];
+    const seq = ++previewSeqRef.current;
+
+    if (cachedUrl) {
+      setPreviewImageLoading(!isPdf);
+      setPreviewDocModal({
+        title,
+        subtitle,
+        url: cachedUrl,
+        isPdf,
+        loading: false,
+        error: null,
+      });
+      return;
+    }
+
+    setPreviewImageLoading(!isPdf);
+    setPreviewDocModal({
+      title,
+      subtitle,
+      url: null,
+      isPdf,
+      loading: true,
+      error: null,
+    });
+
     try {
-      const signedUrl =
-        docThumbUrls[b2FileName] || (await resolveMobileDocumentSignedUrl(b2FileName, sessionToken));
+      const signedUrl = await resolveMobileDocumentSignedUrl(b2FileName, sessionToken);
+      if (previewSeqRef.current !== seq) return;
       if (!signedUrl) {
-        Alert.alert(
-          'Unavailable',
-          'Could not load document image. Verify your internet connection or Cloud Vault permissions.'
-        );
+        setPreviewImageLoading(false);
+        setPreviewDocModal({
+          title,
+          subtitle,
+          url: null,
+          isPdf,
+          loading: false,
+          error: 'Could not load document image. Verify your internet connection or Cloud Vault permissions.',
+        });
         return;
       }
-      const isPdf = mimeType === 'application/pdf' || /\.pdf(\?|$)/i.test(b2FileName);
+      setDocThumbUrls((prev) => ({ ...prev, [b2FileName]: signedUrl }));
       setPreviewDocModal({
         title,
         subtitle,
         url: signedUrl,
         isPdf,
+        loading: false,
+        error: null,
       });
     } catch {
-      Alert.alert('Network Error', 'Unable to open document preview.');
+      if (previewSeqRef.current !== seq) return;
+      setPreviewImageLoading(false);
+      setPreviewDocModal({
+        title,
+        subtitle,
+        url: null,
+        isPdf,
+        loading: false,
+        error: 'Unable to open document preview.',
+      });
     }
   };
 
@@ -3609,41 +3660,95 @@ export default function App() {
                       </Text>
                     ) : null}
                   </View>
-                  <TouchableOpacity onPress={() => setPreviewDocModal(null)}>
+                  <TouchableOpacity
+                    onPress={() => {
+                      previewSeqRef.current += 1;
+                      setPreviewDocModal(null);
+                    }}
+                  >
                     <X size={20} color="#FFFFFF" />
                   </TouchableOpacity>
                 </View>
 
-                <View style={{ padding: 14, alignItems: 'center', justifyContent: 'center', minHeight: 340, backgroundColor: '#F8FAFC' }}>
-                  {previewDocModal.isPdf ? (
+                <View style={{ padding: 14, alignItems: 'center', justifyContent: 'center', minHeight: 360, backgroundColor: '#F8FAFC' }}>
+                  {previewDocModal.error ? (
+                    <View style={{ alignItems: 'center', gap: 10, paddingVertical: 28, paddingHorizontal: 16 }}>
+                      <Text style={{ fontWeight: '800', fontSize: 14, color: NGZ_THEME.roseInk }}>Document Unavailable</Text>
+                      <Text style={{ fontSize: 12, color: NGZ_THEME.muted, textAlign: 'center' }}>{previewDocModal.error}</Text>
+                    </View>
+                  ) : previewDocModal.loading || !previewDocModal.url ? (
+                    <View style={{ alignItems: 'center', gap: 12, paddingVertical: 40 }}>
+                      <ActivityIndicator size="large" color={NGZ_THEME.forest} />
+                      <Text style={{ fontSize: 12.5, fontWeight: '600', color: NGZ_THEME.muted }}>Opening document...</Text>
+                    </View>
+                  ) : previewDocModal.isPdf ? (
                     <View style={{ alignItems: 'center', gap: 12, paddingVertical: 28 }}>
                       <FileText size={54} color={NGZ_THEME.forest} />
                       <Text style={{ fontWeight: '800', fontSize: 14, color: NGZ_THEME.ink }}>PDF Document Ready</Text>
                       <TouchableOpacity
-                        onPress={() => void Linking.openURL(previewDocModal.url)}
+                        onPress={() => previewDocModal.url && void Linking.openURL(previewDocModal.url)}
                         style={{ backgroundColor: NGZ_THEME.forest, paddingHorizontal: 18, paddingVertical: 11, borderRadius: 12 }}
                       >
                         <Text style={{ color: NGZ_THEME.lime, fontWeight: '800', fontSize: 13 }}>Open PDF Document</Text>
                       </TouchableOpacity>
                     </View>
                   ) : (
-                    <Image
-                      source={{ uri: previewDocModal.url }}
-                      style={{ width: '100%', height: 420, borderRadius: 12, backgroundColor: '#FFFFFF' }}
-                      resizeMode="contain"
-                    />
+                    <View style={{ width: '100%', height: 420, alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
+                      <Image
+                        source={{ uri: previewDocModal.url }}
+                        onLoad={() => setPreviewImageLoading(false)}
+                        onError={() => {
+                          setPreviewImageLoading(false);
+                          setPreviewDocModal((prev) =>
+                            prev ? { ...prev, error: 'Image failed to load cleanly.' } : prev
+                          );
+                        }}
+                        style={{ width: '100%', height: 420, borderRadius: 12, backgroundColor: '#FFFFFF' }}
+                        resizeMode="contain"
+                      />
+                      {previewImageLoading && (
+                        <View
+                          style={{
+                            position: 'absolute',
+                            top: 0,
+                            right: 0,
+                            bottom: 0,
+                            left: 0,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            backgroundColor: 'rgba(248, 250, 252, 0.85)',
+                            borderRadius: 12,
+                            gap: 10,
+                          }}
+                        >
+                          <ActivityIndicator size="large" color={NGZ_THEME.forest} />
+                          <Text style={{ fontSize: 12, fontWeight: '600', color: NGZ_THEME.muted }}>Loading image...</Text>
+                        </View>
+                      )}
+                    </View>
                   )}
                 </View>
 
                 <View style={{ padding: 12, borderTopWidth: 1, borderTopColor: NGZ_THEME.border, flexDirection: 'row', gap: 10 }}>
                   <TouchableOpacity
-                    onPress={() => void Linking.openURL(previewDocModal.url)}
-                    style={{ flex: 1, backgroundColor: NGZ_THEME.creamAlt, borderRadius: 12, paddingVertical: 10, alignItems: 'center' }}
+                    disabled={!previewDocModal.url}
+                    onPress={() => previewDocModal.url && void Linking.openURL(previewDocModal.url)}
+                    style={{
+                      flex: 1,
+                      backgroundColor: NGZ_THEME.creamAlt,
+                      borderRadius: 12,
+                      paddingVertical: 10,
+                      alignItems: 'center',
+                      opacity: previewDocModal.url ? 1 : 0.5,
+                    }}
                   >
                     <Text style={{ fontWeight: '700', color: NGZ_THEME.ink, fontSize: 12.5 }}>Open Externally</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
-                    onPress={() => setPreviewDocModal(null)}
+                    onPress={() => {
+                      previewSeqRef.current += 1;
+                      setPreviewDocModal(null);
+                    }}
                     style={{ flex: 1, backgroundColor: NGZ_THEME.forest, borderRadius: 12, paddingVertical: 10, alignItems: 'center' }}
                   >
                     <Text style={{ fontWeight: '800', color: NGZ_THEME.lime, fontSize: 12.5 }}>Close Preview</Text>

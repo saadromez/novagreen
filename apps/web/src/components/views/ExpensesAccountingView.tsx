@@ -7,7 +7,7 @@ import { useApp } from '@/components/AppProvider';
 import { getSupabaseBrowser } from '@/lib/supabase';
 import { exportBrandedPdf, exportExpenseVoucherPdf, exportMultiSheetExcel } from '@/lib/exports';
 import { optimizeUploadFileToWebp } from '@/lib/imageWebp';
-import { ReceiptPreviewModal, type ReceiptPreviewTarget } from '@/components/ReceiptPreviewModal';
+import { ReceiptPreviewModal, useReceiptPreview } from '@/components/ReceiptPreviewModal';
 import { SriLankaAccountingSuitePanel } from '@/components/SriLankaAccountingSuitePanel';
 import { InfoTip } from '@/components/InfoTip';
 
@@ -34,7 +34,7 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
   const [showAddExp, setShowAddExp] = useState(false);
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [savingExp, setSavingExp] = useState(false);
-  const [previewReceipt, setPreviewReceipt] = useState<ReceiptPreviewTarget | null>(null);
+  const { previewTarget, openPreview, closePreview } = useReceiptPreview();
   const [expForm, setExpForm] = useState({
     scope: 'general' as ExpenseScope,
     branch_id: branches[0]?.id || '',
@@ -223,18 +223,11 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
 
   const handleViewReceipt = async (exp: Expense) => {
     if (!exp.receipt_b2_file_name) return;
-    const res = await apiFetch(`/api/storage/signed-url?fileName=${encodeURIComponent(exp.receipt_b2_file_name)}`);
-    const json = await res.json();
-    if (json.url) {
-      setPreviewReceipt({
-        title: `Expense Receipt • ${exp.expense_code}`,
-        subtitle: `${exp.title} • ${formatLKR(exp.amount)} • ${exp.expense_date}`,
-        url: json.url,
-        isPdf: /\.pdf(\?|$)/i.test(exp.receipt_b2_file_name),
-      });
-    } else {
-      alert(json.error || 'Unable to load receipt');
-    }
+    await openPreview(
+      exp.receipt_b2_file_name,
+      `Expense Receipt • ${exp.expense_code}`,
+      `${exp.title} • ${formatLKR(exp.amount)} • ${exp.expense_date}`
+    );
   };
 
   const handlePrintExpenseVoucher = async (exp: Expense, targetLabel: string) => {
@@ -735,7 +728,7 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
           </div>
         </div>
       )}
-      <ReceiptPreviewModal target={previewReceipt} onClose={() => setPreviewReceipt(null)} />
+      <ReceiptPreviewModal target={previewTarget} onClose={closePreview} />
     </div>
   );
 }
