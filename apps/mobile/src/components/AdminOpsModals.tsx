@@ -158,6 +158,9 @@ interface AddExpenseModalProps {
   userRole?: string;
   userBranchId: string | null | undefined;
   canApprove: boolean;
+  canCreateGeneral?: boolean;
+  canCreateProject?: boolean;
+  canCreateBranch?: boolean;
   branches: Branch[];
   projects: Project[];
   sessionToken: string | null;
@@ -173,13 +176,22 @@ export function AddExpenseModal({
   userRole,
   userBranchId,
   canApprove,
+  canCreateGeneral = false,
+  canCreateProject = false,
+  canCreateBranch = true,
   branches,
   projects,
   sessionToken,
   maxWidth,
   onSaved,
 }: AddExpenseModalProps) {
-  const [scope, setScope] = useState<ExpenseScope>('branch');
+  const allowedScopes: ExpenseScope[] = [
+    ...(canCreateBranch ? (['branch'] as ExpenseScope[]) : []),
+    ...(canCreateGeneral ? (['general'] as ExpenseScope[]) : []),
+    ...(canCreateProject ? (['project'] as ExpenseScope[]) : []),
+  ];
+  const [scope, setScope] = useState<ExpenseScope>(allowedScopes[0] || 'branch');
+  const activeScope: ExpenseScope = allowedScopes.includes(scope) ? scope : allowedScopes[0] || 'branch';
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('Operations & Utilities');
   const [amount, setAmount] = useState('25000');
@@ -200,13 +212,17 @@ export function AddExpenseModal({
   };
 
   const handleSave = async () => {
+    if (allowedScopes.length === 0) {
+      Alert.alert('Restricted', 'You do not have permission to record expenses.');
+      return;
+    }
     if (!title.trim() || Number(amount) <= 0) {
       Alert.alert('Required', 'Enter expense title and positive amount.');
       return;
     }
     setBusy(true);
     try {
-      const code = `EXP-${scope.slice(0, 3).toUpperCase()}-${Date.now().toString().slice(-5)}`;
+      const code = `EXP-${activeScope.slice(0, 3).toUpperCase()}-${Date.now().toString().slice(-5)}`;
       let receiptMeta: { fileId?: string; fileName?: string; bucketName?: string } = {};
 
       if (receipt && sessionToken) {
@@ -222,11 +238,16 @@ export function AddExpenseModal({
         receiptMeta = upJson;
       }
 
+      const targetBranchId =
+        activeScope === 'branch'
+          ? (userBranchId && branches.some((b) => b.id === userBranchId) ? userBranchId : branches[0]?.id || null)
+          : null;
+
       const { error } = await supabaseMobile.from('expenses').insert({
         expense_code: code,
-        scope,
-        branch_id: scope === 'branch' ? userBranchId || branches[0]?.id || null : null,
-        project_id: scope === 'project' ? projects[0]?.id || null : null,
+        scope: activeScope,
+        branch_id: targetBranchId,
+        project_id: activeScope === 'project' ? projects[0]?.id || null : null,
         category,
         title: title.trim(),
         vendor_name: vendor.trim() || null,
@@ -253,7 +274,7 @@ export function AddExpenseModal({
           investorOrVendor: vendor.trim() || category,
           amount: Number(amount),
           documentName: receiptMeta.fileName ? receipt?.name : undefined,
-          notes: `${scope.toUpperCase()} expense submitted from Android App`,
+          notes: `${activeScope.toUpperCase()} expense submitted from Android App`,
         });
       }
 
@@ -286,7 +307,7 @@ export function AddExpenseModal({
 
           <ScrollView contentContainerStyle={{ padding: 18, gap: 11 }}>
             <View style={{ flexDirection: 'row', gap: 6 }}>
-              {(['branch', 'general', 'project'] as ExpenseScope[]).map((sc) => (
+              {allowedScopes.map((sc) => (
                 <TouchableOpacity
                   key={sc}
                   onPress={() => setScope(sc)}
@@ -295,10 +316,10 @@ export function AddExpenseModal({
                     paddingVertical: 9,
                     borderRadius: 12,
                     alignItems: 'center',
-                    backgroundColor: scope === sc ? NGZ_THEME.forest : NGZ_THEME.creamAlt,
+                    backgroundColor: activeScope === sc ? NGZ_THEME.forest : NGZ_THEME.creamAlt,
                   }}
                 >
-                  <Text style={{ fontSize: 11.5, fontWeight: '800', color: scope === sc ? NGZ_THEME.lime : NGZ_THEME.muted, textTransform: 'capitalize' }}>
+                  <Text style={{ fontSize: 11.5, fontWeight: '800', color: activeScope === sc ? NGZ_THEME.lime : NGZ_THEME.muted, textTransform: 'capitalize' }}>
                     {sc}
                   </Text>
                 </TouchableOpacity>

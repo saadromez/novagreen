@@ -33,6 +33,10 @@ interface SriLankaNativeMapProps {
   investors?: Investor[];
   compact?: boolean;
   fullScreen?: boolean;
+  scopedOnly?: boolean;
+  initialZoneId?: string | null;
+  initialRegionId?: string | null;
+  initialBranchId?: string | null;
   onSelectBranch?: (branch: Branch) => void;
 }
 
@@ -116,20 +120,34 @@ export function SriLankaNativeMap({
   expenses,
   investors = [],
   fullScreen = true,
+  scopedOnly = false,
+  initialZoneId = null,
+  initialRegionId = null,
+  initialBranchId = null,
   onSelectBranch,
 }: SriLankaNativeMapProps) {
   const { width: winWidth, height: winHeight } = useWindowDimensions();
-  const [browseScope, setBrowseScope] = useState<BrowseScope>('zones');
-  const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null);
-  const [selectedRegionId, setSelectedRegionId] = useState<string | null>(null);
+  const [browseScope, setBrowseScope] = useState<BrowseScope>(
+    initialBranchId ? 'branches' : initialRegionId ? 'regions' : 'zones'
+  );
+  const [selectedZoneId, setSelectedZoneId] = useState<string | null>(initialZoneId);
+  const [selectedRegionId, setSelectedRegionId] = useState<string | null>(initialRegionId);
   const [selectedDistrictCode, setSelectedDistrictCode] = useState<string | null>(null);
-  const [selectedBranchId, setSelectedBranchId] = useState<string | null>(null);
+  const [selectedBranchId, setSelectedBranchId] = useState<string | null>(initialBranchId);
   const [colorMode, setColorMode] = useState<MapColorMode>('zones');
   const [zoomLevel, setZoomLevel] = useState<number>(1);
   const [canvasSize, setCanvasSize] = useState<{ w: number; h: number }>({
     w: Math.max(300, winWidth),
     h: Math.max(420, winHeight - 130),
   });
+
+  useEffect(() => {
+    setSelectedZoneId(initialZoneId);
+    setSelectedRegionId(initialRegionId);
+    setSelectedBranchId(initialBranchId);
+    setSelectedDistrictCode(null);
+    setBrowseScope(initialBranchId ? 'branches' : initialRegionId ? 'regions' : 'zones');
+  }, [initialZoneId, initialRegionId, initialBranchId]);
 
   const glassSlideAnim = useRef(new Animated.Value(0)).current;
 
@@ -335,14 +353,15 @@ export function SriLankaNativeMap({
   const pinScale = isFocused ? 0.72 : 1;
 
   const resetView = () => {
-    setSelectedZoneId(null);
-    setSelectedRegionId(null);
+    setSelectedZoneId(scopedOnly ? initialZoneId : null);
+    setSelectedRegionId(scopedOnly ? initialRegionId : null);
     setSelectedDistrictCode(null);
-    setSelectedBranchId(null);
+    setSelectedBranchId(scopedOnly ? initialBranchId : null);
     setZoomLevel(1);
   };
 
   const selectZone = (z: Zone) => {
+    if (scopedOnly && (initialRegionId || initialBranchId || !zones.some((x) => x.id === z.id))) return;
     setSelectedZoneId(z.id);
     setSelectedRegionId(null);
     setSelectedBranchId(null);
@@ -350,17 +369,19 @@ export function SriLankaNativeMap({
   };
 
   const selectRegion = (r: Region) => {
-    setSelectedZoneId(r.zone_id || null);
+    if (scopedOnly && (initialBranchId || !regions.some((x) => x.id === r.id))) return;
+    setSelectedZoneId(zones.some((z) => z.id === r.zone_id) ? r.zone_id || null : null);
     setSelectedRegionId(r.id);
     setSelectedBranchId(null);
     setSelectedDistrictCode(null);
   };
 
   const selectBranch = (b: Branch) => {
+    if (scopedOnly && (!branches.some((x) => x.id === b.id) || (initialBranchId && b.id !== initialBranchId))) return;
     const parentReg = regions.find((r) => r.id === b.region_id) || null;
     if (parentReg) {
       setSelectedRegionId(parentReg.id);
-      setSelectedZoneId(parentReg.zone_id || null);
+      setSelectedZoneId(zones.some((z) => z.id === parentReg.zone_id) ? parentReg.zone_id || null : null);
     }
     setSelectedBranchId(b.id);
     setSelectedDistrictCode(b.district_code || null);

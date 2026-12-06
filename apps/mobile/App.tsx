@@ -540,8 +540,8 @@ export default function App() {
     inv: Investor,
     scope: 'all' | 'investments' | 'paid' | 'due'
   ) => {
-    const invProps = proposals.filter((p) => p.investor_id === inv.id);
-    const invPays = payouts
+    const invProps = scopedProposals.filter((p) => p.investor_id === inv.id);
+    const invPays = scopedPayouts
       .filter((pay) => pay.investor_id === inv.id)
       .sort((a, b) => a.due_date.localeCompare(b.due_date));
     const principal = invProps
@@ -709,19 +709,16 @@ export default function App() {
       recentRejectedForMe,
       totalCount,
     };
-  }, [payouts, proposals, expenses, currentUser, permissions]);
+  }, [scopedPayouts, scopedProposals, scopedExpenses, isMobileAdmin, currentUser]);
 
   const canApproveProposal = useCallback(
     (p: Proposal) => {
-      if (canPerform(permissions, 'proposals', 'approve_admin')) {
+      if (isMobileAdmin || canPerform(permissions, 'proposals', 'approve_admin')) {
         return p.status.startsWith('pending');
       }
-      if (p.status === 'pending_branch' && canPerform(permissions, 'proposals', 'approve_branch')) return true;
-      if (p.status === 'pending_region' && canPerform(permissions, 'proposals', 'approve_region')) return true;
-      if (p.status === 'pending_zone' && canPerform(permissions, 'proposals', 'approve_zone')) return true;
       return false;
     },
-    [permissions]
+    [isMobileAdmin, permissions]
   );
 
   const uploadSignedAgreementForProposal = async (
@@ -858,10 +855,7 @@ export default function App() {
     Alert.alert('Expense Approved', 'Voucher approved and posted to accounting.');
   };
 
-  const isAdminDelete =
-    currentUser?.role === 'super_admin' ||
-    canPerform(permissions, 'proposals', 'approve_admin') ||
-    canPerform(permissions, 'admin', 'manage_users');
+  const isAdminDelete = isMobileAdmin;
 
   const handleAdminDelete = (
     entityType: 'employee' | 'investor' | 'proposal' | 'plan' | 'project',
@@ -1182,12 +1176,25 @@ export default function App() {
   const kpiWidthStyle = layout.kpiColumns === 4 ? { width: '23.8%' as const } : { width: '48.5%' as const };
 
   const showMobileMap = isMobileAdmin || currentUser.role !== 'bdo';
+  const showMobileDeals = isMobileAdmin || canPerform(permissions, 'proposals', 'view');
+  const showMobileInvestors = isMobileAdmin || canPerform(permissions, 'investors', 'view');
+  const showMobilePayouts = isMobileAdmin || canPerform(permissions, 'payouts', 'view');
+  const showMobileComms =
+    isMobileAdmin ||
+    canPerform(permissions, 'commissions', 'view_own') ||
+    canPerform(permissions, 'commissions', 'view_team');
+  const showMobilePayments = showMobilePayouts || showMobileComms;
+
   const navItems: Array<{ id: MobileTabId; label: string; Icon: typeof Home; badge?: number }> = [
     { id: 'home', label: 'Home', Icon: Home },
     ...(showMobileMap ? [{ id: 'map' as const, label: 'Map', Icon: MapPin }] : []),
-    { id: 'deals', label: 'Deals', Icon: FileCheck2, badge: scopedProposals.filter((p) => p.status.startsWith('pending')).length },
-    { id: 'investors', label: 'Clients', Icon: Users },
-    { id: 'payments', label: 'Pay', Icon: Wallet, badge: reminders.overdue.length + reminders.dueSoon.length },
+    ...(showMobileDeals
+      ? [{ id: 'deals' as const, label: 'Deals', Icon: FileCheck2, badge: scopedProposals.filter((p) => p.status.startsWith('pending')).length }]
+      : []),
+    ...(showMobileInvestors ? [{ id: 'investors' as const, label: 'Clients', Icon: Users }] : []),
+    ...(showMobilePayments
+      ? [{ id: 'payments' as const, label: 'Pay', Icon: Wallet, badge: showMobilePayouts ? reminders.overdue.length + reminders.dueSoon.length : 0 }]
+      : []),
     { id: 'admin', label: 'More', Icon: Grid, badge: reminders.pendingExpenses.length },
   ];
 
@@ -1260,6 +1267,22 @@ export default function App() {
             investors={scopedInvestors}
             compact={!layout.isTablet}
             fullScreen
+            scopedOnly={!isMobileAdmin}
+            initialZoneId={
+              !isMobileAdmin && currentUser.role === 'zonal_manager'
+                ? hierarchyScope.scopedZones[0]?.id || currentUser.zone_id || null
+                : null
+            }
+            initialRegionId={
+              !isMobileAdmin && currentUser.role === 'regional_manager'
+                ? hierarchyScope.scopedRegions[0]?.id || currentUser.region_id || null
+                : null
+            }
+            initialBranchId={
+              !isMobileAdmin && currentUser.role === 'branch_manager'
+                ? hierarchyScope.scopedBranches[0]?.id || currentUser.branch_id || null
+                : null
+            }
           />
         </View>
       ) : (
@@ -1351,11 +1374,11 @@ export default function App() {
                     </View>
 
                     {homeLookupResults.investors.map((inv) => {
-                      const invProps = proposals.filter((p) => p.investor_id === inv.id);
+                      const invProps = scopedProposals.filter((p) => p.investor_id === inv.id);
                       const activeVol = invProps
                         .filter((p) => p.status === 'approved')
                         .reduce((s, p) => s + Number(p.principal_amount || 0), 0);
-                      const nextPay = payouts
+                      const nextPay = scopedPayouts
                         .filter((pay) => pay.investor_id === inv.id && pay.status !== 'paid')
                         .sort((a, b) => a.due_date.localeCompare(b.due_date))[0];
                       return (
@@ -1791,12 +1814,12 @@ export default function App() {
 
               <View style={styles.gridWrap}>
                 {filteredInvestors.map((inv) => {
-                  const invProps = proposals.filter((p) => p.investor_id === inv.id);
+                  const invProps = scopedProposals.filter((p) => p.investor_id === inv.id);
                   const activePropsCount = invProps.filter((p) => p.status === 'approved').length;
                   const invVol = invProps
                     .filter((p) => p.status === 'approved')
                     .reduce((s, p) => s + Number(p.principal_amount || 0), 0);
-                  const invPays = payouts.filter((pay) => pay.investor_id === inv.id);
+                  const invPays = scopedPayouts.filter((pay) => pay.investor_id === inv.id);
                   const invPaid = invPays.filter((pay) => pay.status === 'paid').reduce((s, pay) => s + Number(pay.amount || 0), 0);
                   const invDue = invPays.filter((pay) => pay.status !== 'paid').reduce((s, pay) => s + Number(pay.amount || 0), 0);
                   const nextPay = invPays
@@ -1989,27 +2012,33 @@ export default function App() {
             return (
               <View style={{ gap: layout.gridGap }}>
                 {/* Compact Action Summary Strip */}
-                <View style={{ flexDirection: 'row', gap: 8 }}>
-                  <View style={[styles.detailBox, { flex: 1, paddingVertical: 10 }]}>
-                    <Text style={{ fontSize: 10, fontWeight: '800', color: NGZ_THEME.roseInk }}>OVERDUE / DUE NOW</Text>
-                    <Text style={{ fontSize: 14, fontWeight: '900', color: NGZ_THEME.ink }}>{formatLKR(overdueTotal, true)}</Text>
+                {showMobilePayouts && (
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                    <View style={[styles.detailBox, { flex: 1, paddingVertical: 10 }]}>
+                      <Text style={{ fontSize: 10, fontWeight: '800', color: NGZ_THEME.roseInk }}>OVERDUE / DUE NOW</Text>
+                      <Text style={{ fontSize: 14, fontWeight: '900', color: NGZ_THEME.ink }}>{formatLKR(overdueTotal, true)}</Text>
+                    </View>
+                    <View style={[styles.detailBox, { flex: 1, paddingVertical: 10 }]}>
+                      <Text style={{ fontSize: 10, fontWeight: '800', color: NGZ_THEME.forest }}>{mobileCalMonth} DUE</Text>
+                      <Text style={{ fontSize: 14, fontWeight: '900', color: NGZ_THEME.forest }}>
+                        {monthDueList.length} ({formatLKR(monthDueList.reduce((s, p) => s + Number(p.amount || 0), 0), true)})
+                      </Text>
+                    </View>
                   </View>
-                  <View style={[styles.detailBox, { flex: 1, paddingVertical: 10 }]}>
-                    <Text style={{ fontSize: 10, fontWeight: '800', color: NGZ_THEME.forest }}>{mobileCalMonth} DUE</Text>
-                    <Text style={{ fontSize: 14, fontWeight: '900', color: NGZ_THEME.forest }}>
-                      {monthDueList.length} ({formatLKR(monthDueList.reduce((s, p) => s + Number(p.amount || 0), 0), true)})
-                    </Text>
-                  </View>
-                </View>
+                )}
 
                 <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
                   {([
-                    { id: 'month', label: `Month (${monthDueList.length})` },
-                    { id: 'by_investor', label: `By Investor (${groupedInvestors.length})` },
-                    { id: 'due', label: `All Due (${allDueList.length})` },
-                    { id: 'paid', label: `Paid (${paidList.length})` },
-                    { id: 'commissions', label: 'Commissions' },
-                  ] as const).map((sub) => (
+                    ...(showMobilePayouts
+                      ? [
+                          { id: 'month' as const, label: `Month (${monthDueList.length})` },
+                          { id: 'by_investor' as const, label: `By Investor (${groupedInvestors.length})` },
+                          { id: 'due' as const, label: `All Due (${allDueList.length})` },
+                          { id: 'paid' as const, label: `Paid (${paidList.length})` },
+                        ]
+                      : []),
+                    ...(showMobileComms ? [{ id: 'commissions' as const, label: 'Commissions' }] : []),
+                  ]).map((sub) => (
                     <TouchableOpacity
                       key={sub.id}
                       onPress={() => {
@@ -2025,7 +2054,7 @@ export default function App() {
                   ))}
                 </View>
 
-                {paymentSub === 'month' && (
+                {showMobilePayouts && paymentSub === 'month' && (
                   <View style={[styles.detailBox, styles.rowBetween, { paddingVertical: 8 }]}>
                     <TouchableOpacity
                       onPress={() => shiftMobileMonth(-1)}
@@ -2045,7 +2074,7 @@ export default function App() {
                   </View>
                 )}
 
-                {paymentSub === 'by_investor' ? (
+                {showMobilePayouts && paymentSub === 'by_investor' ? (
                   <View style={{ gap: 10 }}>
                     {groupedInvestors.slice(0, mobilePayLimit).map((grp) => {
                       const isOpen = Boolean(expandedMobileProposalIds[grp.key]);
@@ -2094,7 +2123,7 @@ export default function App() {
                       <Text style={styles.cardSub}>No investor payout schedules match.</Text>
                     )}
                   </View>
-                ) : paymentSub !== 'commissions' ? (
+                ) : showMobilePayouts && paymentSub !== 'commissions' ? (
                   <View style={{ gap: 10 }}>
                     <View style={styles.gridWrap}>
                       {activeFlatList.slice(0, mobilePayLimit).map((pay) => renderMobilePayoutCard(pay))}
@@ -2288,10 +2317,13 @@ export default function App() {
                 <View style={{ gap: layout.gridGap }}>
                   <View style={styles.rowBetween}>
                     <Text style={[styles.sectionTitle, { fontSize: layout.titleFont }]}>Expenses ({scopedExpenses.length})</Text>
-                    <TouchableOpacity onPress={() => setShowAddExpense(true)} style={styles.limePillBtn}>
-                      <Plus size={14} color={NGZ_THEME.forest} />
-                      <Text style={styles.limePillText}>Add Expense</Text>
-                    </TouchableOpacity>
+                    {(isMobileAdmin ||
+                      (hierarchyScope.scopedBranches.length > 0 && canPerform(permissions, 'expenses', 'create_branch'))) && (
+                      <TouchableOpacity onPress={() => setShowAddExpense(true)} style={styles.limePillBtn}>
+                        <Plus size={14} color={NGZ_THEME.forest} />
+                        <Text style={styles.limePillText}>Add Expense</Text>
+                      </TouchableOpacity>
+                    )}
                   </View>
                   <View style={styles.gridWrap}>
                     {scopedExpenses.slice(0, 50).map((e) => (
@@ -2620,7 +2652,8 @@ export default function App() {
                     };
                     const canAct = canApproveProposal(selectedProposal);
                     const canReject =
-                      (canAct || selectedProposal.status === 'returned') &&
+                      isMobileAdmin &&
+                      canAct &&
                       selectedProposal.status !== 'approved' &&
                       selectedProposal.status !== 'rejected' &&
                       canPerform(permissions, 'proposals', 'reject');
@@ -3299,8 +3332,8 @@ export default function App() {
         <View style={styles.modalBackdrop}>
           <View style={[styles.modalCard, { maxWidth: layout.modalMaxWidth, maxHeight: '90%' }]}>
             {selectedInvestor360 && (() => {
-              const invProps = proposals.filter((p) => p.investor_id === selectedInvestor360.id);
-              const invPays = payouts
+              const invProps = scopedProposals.filter((p) => p.investor_id === selectedInvestor360.id);
+              const invPays = scopedPayouts
                 .filter((pay) => pay.investor_id === selectedInvestor360.id)
                 .sort((a, b) => a.due_date.localeCompare(b.due_date) || a.installment_no - b.installment_no);
               const activePrincipal = invProps
@@ -3312,7 +3345,8 @@ export default function App() {
               const due = invPays
                 .filter((p) => p.status !== 'paid')
                 .reduce((s, p) => s + Number(p.amount || 0), 0);
-              const allDocs = investorDocuments.filter((d) => d.investor_id === selectedInvestor360.id);
+              const canViewKyc = isMobileAdmin || canPerform(permissions, 'investors', 'view_kyc');
+              const allDocs = canViewKyc ? investorDocuments.filter((d) => d.investor_id === selectedInvestor360.id) : [];
               const kycDocs = allDocs.filter((d) => !d.file_name.startsWith('[PAYOUT_RECEIPT:'));
               const ledgerByPlan =
                 ledgerProposalFilter === 'all'
@@ -3345,8 +3379,8 @@ export default function App() {
                       [
                         { id: 'bio' as const, label: 'Bio & IDs' },
                         { id: 'plans' as const, label: `Plans (${invProps.length})` },
-                        { id: 'ledger' as const, label: `Ledger (${invPays.length})` },
-                        { id: 'docs' as const, label: `Docs & Sign (${kycDocs.length})` },
+                        ...(showMobilePayouts ? [{ id: 'ledger' as const, label: `Ledger (${invPays.length})` }] : []),
+                        ...(canViewKyc ? [{ id: 'docs' as const, label: `Docs & Sign (${kycDocs.length})` }] : []),
                       ]
                     ).map((t) => (
                       <TouchableOpacity
@@ -3817,13 +3851,13 @@ export default function App() {
           setProposalInitialInvestorId(null);
         }}
         currentUser={currentUser}
-        investors={investors}
+        investors={scopedInvestors}
         investorDocuments={investorDocuments}
         plans={plans}
-        proposals={proposals}
+        proposals={scopedProposals}
         agreementMap={agreementMap}
-        branches={branches}
-        regions={regions}
+        branches={hierarchyScope.scopedBranches.length > 0 ? hierarchyScope.scopedBranches : branches.filter((b) => b.id === currentUser.branch_id)}
+        regions={hierarchyScope.scopedRegions.length > 0 ? hierarchyScope.scopedRegions : regions.filter((r) => r.id === currentUser.region_id)}
         initialInvestorId={proposalInitialInvestorId}
         sessionToken={sessionToken}
         maxWidth={layout.modalMaxWidth}
@@ -3873,9 +3907,12 @@ export default function App() {
         userName={currentUser.full_name}
         userRole={currentUser.role}
         userBranchId={currentUser.branch_id}
-        canApprove={canPerform(permissions, 'expenses', 'approve')}
-        branches={branches}
-        projects={projects}
+        canApprove={isMobileAdmin && canPerform(permissions, 'expenses', 'approve')}
+        canCreateGeneral={isMobileAdmin && canPerform(permissions, 'expenses', 'create_general')}
+        canCreateProject={isMobileAdmin && canPerform(permissions, 'expenses', 'create_project')}
+        canCreateBranch={isMobileAdmin || canPerform(permissions, 'expenses', 'create_branch')}
+        branches={isMobileAdmin ? branches : hierarchyScope.scopedBranches}
+        projects={isMobileAdmin ? projects : []}
         sessionToken={sessionToken}
         maxWidth={layout.modalMaxWidth}
         onSaved={() => loadLiveCloud(currentUser.id)}
