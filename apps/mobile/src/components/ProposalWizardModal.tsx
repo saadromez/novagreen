@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Alert, Modal, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { AlertTriangle, Camera, CheckCircle2, Search, X } from 'lucide-react-native';
+import { Alert, Image, Modal, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { AlertTriangle, Camera, RefreshCw, Search, Trash2, X } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
 import {
   calculateProposalPreview,
@@ -11,6 +11,7 @@ import {
   type DocType,
   type InvestmentPlan,
   type Investor,
+  type InvestorDocument,
   type PayoutFrequency,
   type Proposal,
   type Region,
@@ -20,11 +21,22 @@ import { API_BASE_URL, supabaseMobile } from '../supabase';
 import { uploadMobileVaultFile } from '../vaultStorage';
 import { NGZ_THEME } from '../theme';
 
+const MOBILE_PROP_KYC_KINDS: Array<{ key: string; label: string; docType: DocType; prefix?: string }> = [
+  { key: 'nic_front', label: 'NIC Front', docType: 'nic_front' },
+  { key: 'nic_back', label: 'NIC Back', docType: 'nic_back' },
+  { key: 'driving_license', label: 'Driving License', docType: 'other', prefix: '[DRIVING_LICENSE] ' },
+  { key: 'passport', label: 'Passport', docType: 'passport' },
+  { key: 'photo', label: 'Investor Photo', docType: 'photo' },
+  { key: 'signature', label: 'Signature', docType: 'other', prefix: '[SIGNATURE] ' },
+  { key: 'signed_agreement', label: 'Signed Agreement', docType: 'signed_agreement' },
+];
+
 interface ProposalWizardModalProps {
   visible: boolean;
   onClose: () => void;
   currentUser: UserProfile;
   investors: Investor[];
+  investorDocuments?: InvestorDocument[];
   plans: InvestmentPlan[];
   proposals?: Proposal[];
   agreementMap?: Record<string, string>;
@@ -41,6 +53,7 @@ export function ProposalWizardModal({
   onClose,
   currentUser,
   investors,
+  investorDocuments = [],
   plans,
   proposals = [],
   agreementMap = {},
@@ -70,8 +83,12 @@ export function ProposalWizardModal({
   const [tenure, setTenure] = useState(String(plans[0]?.default_tenure_months || 12));
   const [frequency, setFrequency] = useState<PayoutFrequency>('monthly');
 
-  // Step 3: KYC Upload & Submit
-  const [kycUri, setKycUri] = useState<{ uri: string; docType: DocType; name: string } | null>(null);
+  // Step 3: Multi-Doc KYC Upload & Existing KYC Reuse
+  const [selectedDocKind, setSelectedDocKind] = useState(MOBILE_PROP_KYC_KINDS[0]);
+  const [showRedoExistingKyc, setShowRedoExistingKyc] = useState(false);
+  const [kycUploads, setKycUploads] = useState<
+    Array<{ uri: string; docType: DocType; label: string; prefix?: string; name: string; replaceDocId?: string }>
+  >([]);
 
   useEffect(() => {
     if (visible) {
@@ -88,6 +105,18 @@ export function ProposalWizardModal({
       }
     }
   }, [visible, initialInvestorId, investors, plans, selectedInvestorId, selectedPlanId]);
+
+  useEffect(() => {
+    setShowRedoExistingKyc(false);
+    setKycUploads([]);
+  }, [selectedInvestorId, investorMode]);
+
+  const existingInvKycDocs = useMemo(() => {
+    if (investorMode !== 'existing' || !selectedInvestorId) return [];
+    return investorDocuments
+      .filter((d) => d.investor_id === selectedInvestorId && !d.file_name.startsWith('[PAYOUT_RECEIPT:'))
+      .sort((a, b) => (a.created_at || '').localeCompare(b.created_at || ''));
+  }, [investorMode, selectedInvestorId, investorDocuments]);
 
   const filteredExistingInvestors = useMemo(() => {
     const q = investorSearch.trim();
@@ -123,11 +152,19 @@ export function ProposalWizardModal({
     setNewInvNic('');
     setNewInvPhone('');
     setNewInvAddress('');
-    setKycUri(null);
+    setShowRedoExistingKyc(false);
+    setKycUploads([]);
     onClose();
   };
 
-  const captureKycPhoto = async (useCamera: boolean) => {
+  const captureKycPhoto = async (
+    useCamera: boolean,
+    opts?: {
+      replaceIndex?: number;
+      overrideKind?: { label: string; docType: DocType; prefix?: string };
+      replaceDocId?: string;
+    }
+  ) => {
     const perm = useCamera
       ? await ImagePicker.requestCameraPermissionsAsync()
       : await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -136,11 +173,49 @@ export function ProposalWizardModal({
       return;
     }
     const result = useCamera
-      ? await ImagePicker.launchCameraAsync({ quality: 0.75 })
-      : await ImagePicker.launchImageLibraryAsync({ quality: 0.75 });
+      ? await ImagePicker.launchCameraAsync({ quality: 0.78 })
+      : await ImagePicker.launchImageLibraryAsync({ quality: 0.78 });
     if (!result.canceled && result.assets[0]) {
-      setKycUri({ uri: result.assets[0].uri, docType: 'nic_front', name: `kyc_${Date.now()}.jpg` });
+      const asset = result.assets[0];
+      if (opts?.replaceIndex !== undefined) {
+        const idx = opts.replaceIndex;
+        setKycUploads((prev) =>
+          prev.map((item, i) =>
+            i === idx ? { ...item, uri: asset.uri, name: `${item.docType}_${Date.now()}.jpg` } : item
+          )
+        );
+      } else {
+        const kind = opts?.overrideKind || selectedDocKind;
+        const docItem = {
+          uri: asset.uri,
+          docType: kind.docType,
+          label: kind.label,
+          prefix: kind.prefix,
+          name: `${kind.docType}_${Date.now()}.jpg`,
+          replaceDocId: opts?.replaceDocId,
+        };
+        setKycUploads((prev) => [
+          ...(opts?.replaceDocId ? prev.filter((x) => x.replaceDocId !== opts.replaceDocId) : prev),
+          docItem,
+        ]);
+        if (opts?.replaceDocId) setShowRedoExistingKyc(true);
+      }
     }
+  };
+
+  const promptPickOrRedo = (
+    title: string,
+    opts?: {
+      replaceIndex?: number;
+      overrideKind?: { label: string; docType: DocType; prefix?: string };
+      replaceDocId?: string;
+    }
+  ) => {
+    Alert.alert(title, 'Choose Camera or Gallery:', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Gallery', onPress: () => void captureKycPhoto(false, opts) },
+      { text: 'Camera', onPress: () => void captureKycPhoto(true, opts) },
+    ]);
   };
 
   const handleSubmit = async () => {
@@ -266,28 +341,41 @@ export function ProposalWizardModal({
         }).catch(() => {});
       }
 
-      if (kycUri && sessionToken) {
-        const upJson = await uploadMobileVaultFile({
-          uri: kycUri.uri,
-          name: kycUri.name,
-          mimeType: 'image/jpeg',
-          category: 'kyc',
-          entityId: targetInvId,
-          docType: kycUri.docType,
-          sessionToken,
-        });
-        await supabaseMobile.from('investor_documents').insert({
-          investor_id: targetInvId,
-          proposal_id: propRow.id,
-          doc_type: kycUri.docType,
-          file_name: upJson.originalName,
-          b2_file_id: upJson.fileId,
-          b2_file_name: upJson.fileName,
-          b2_bucket: upJson.bucketName,
-          mime_type: upJson.mimeType,
-          file_size: upJson.contentLength,
-          uploaded_by: currentUser.id,
-        });
+      if (kycUploads.length > 0 && sessionToken) {
+        for (const item of kycUploads) {
+          const upJson = await uploadMobileVaultFile({
+            uri: item.uri,
+            name: item.name,
+            mimeType: 'image/jpeg',
+            category: 'kyc',
+            entityId: targetInvId,
+            docType: item.docType,
+            sessionToken,
+          });
+          const storedName = `${item.prefix || ''}${upJson.originalName}`;
+          await supabaseMobile.from('investor_documents').insert({
+            investor_id: targetInvId,
+            proposal_id: propRow.id,
+            doc_type: item.docType,
+            file_name: storedName,
+            b2_file_id: upJson.fileId,
+            b2_file_name: upJson.fileName,
+            b2_bucket: upJson.bucketName,
+            mime_type: upJson.mimeType,
+            file_size: upJson.contentLength,
+            uploaded_by: currentUser.id,
+          });
+          if (item.replaceDocId) {
+            await fetch(`${API_BASE_URL}/api/admin/delete`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${sessionToken}`,
+              },
+              body: JSON.stringify({ entityType: 'investor_document', id: item.replaceDocId }),
+            }).catch(() => {});
+          }
+        }
       }
 
       if (sessionToken) {
@@ -300,7 +388,8 @@ export function ProposalWizardModal({
             referenceNo: propNo,
             investorOrVendor: targetInvName,
             amount: Number(principal),
-            documentName: kycUri ? `${kycUri.docType}: ${kycUri.name}` : undefined,
+            documentName:
+              kycUploads.map((k) => `${k.label}: ${k.name}`).join(', ') || undefined,
             notes: `Submitted via Android App (${pl?.name || 'Custom Plan'})`,
           }),
         }).catch(() => {});
@@ -555,27 +644,196 @@ export function ProposalWizardModal({
                   </Text>
                 </View>
 
-                <View style={{ flexDirection: 'row', gap: 8 }}>
-                  <TouchableOpacity
-                    onPress={() => void captureKycPhoto(true)}
-                    style={{ flex: 1, flexDirection: 'row', gap: 6, backgroundColor: NGZ_THEME.lime, borderRadius: 14, paddingVertical: 12, alignItems: 'center', justifyContent: 'center' }}
-                  >
-                    <Camera size={16} color={NGZ_THEME.forest} />
-                    <Text style={{ fontSize: 12.5, fontWeight: '800', color: NGZ_THEME.forest }}>Camera KYC</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    onPress={() => void captureKycPhoto(false)}
-                    style={{ flex: 1, backgroundColor: NGZ_THEME.creamAlt, borderRadius: 14, paddingVertical: 12, alignItems: 'center', justifyContent: 'center' }}
-                  >
-                    <Text style={{ fontSize: 12.5, fontWeight: '700', color: NGZ_THEME.ink }}>Gallery</Text>
-                  </TouchableOpacity>
-                </View>
+                {investorMode === 'existing' && selectedInvestorId && (
+                  <View style={{ backgroundColor: NGZ_THEME.limeSoft, borderRadius: 14, padding: 12, borderWidth: 1, borderColor: NGZ_THEME.border, gap: 8 }}>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ fontSize: 11, fontWeight: '800', color: NGZ_THEME.forest }}>
+                          {existingInvKycDocs.length > 0
+                            ? `EXISTING KYC ON FILE (${existingInvKycDocs.length}) ✓`
+                            : 'NO KYC ON FILE YET'}
+                        </Text>
+                        <Text style={{ fontSize: 11, color: NGZ_THEME.muted, marginTop: 1 }}>
+                          {existingInvKycDocs.length > 0
+                            ? 'Earliest KYC docs are reused automatically. Only re-do if needed.'
+                            : 'Add KYC or signed agreement below if available.'}
+                        </Text>
+                      </View>
+                      {existingInvKycDocs.length > 0 && (
+                        <TouchableOpacity
+                          onPress={() => setShowRedoExistingKyc((v) => !v)}
+                          style={{ backgroundColor: '#FFFFFF', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 10, borderWidth: 1, borderColor: NGZ_THEME.border }}
+                        >
+                          <Text style={{ fontSize: 11, fontWeight: '800', color: NGZ_THEME.forest }}>
+                            {showRedoExistingKyc ? 'Use Existing' : 'Re-do / Add KYC'}
+                          </Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
 
-                {kycUri && (
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: NGZ_THEME.limeSoft, padding: 10, borderRadius: 12 }}>
-                    <CheckCircle2 size={16} color={NGZ_THEME.forest} />
-                    <Text style={{ fontSize: 12, fontWeight: '700', color: NGZ_THEME.forest }}>Attached: {kycUri.name}</Text>
+                    {existingInvKycDocs.length > 0 && (
+                      <View style={{ gap: 6 }}>
+                        {existingInvKycDocs.map((doc) => {
+                          const label = doc.file_name.startsWith('[DRIVING_LICENSE]')
+                            ? 'Driving License'
+                            : doc.file_name.startsWith('[SIGNATURE]')
+                            ? 'Signature'
+                            : doc.doc_type.replace(/_/g, ' ');
+                          const clean = doc.file_name.replace(/^\[(DRIVING_LICENSE|SIGNATURE)\]\s*/i, '');
+                          const queued = kycUploads.find((k) => k.replaceDocId === doc.id);
+                          const prefix = doc.file_name.startsWith('[DRIVING_LICENSE]')
+                            ? '[DRIVING_LICENSE] '
+                            : doc.file_name.startsWith('[SIGNATURE]')
+                            ? '[SIGNATURE] '
+                            : undefined;
+                          return (
+                            <View
+                              key={doc.id}
+                              style={{
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                backgroundColor: '#FFFFFF',
+                                borderRadius: 10,
+                                paddingHorizontal: 10,
+                                paddingVertical: 7,
+                                gap: 8,
+                              }}
+                            >
+                              <View style={{ flex: 1 }}>
+                                <Text style={{ fontSize: 11.5, fontWeight: '800', color: NGZ_THEME.ink, textTransform: 'capitalize' }}>
+                                  {label}
+                                </Text>
+                                <Text numberOfLines={1} style={{ fontSize: 10.5, color: NGZ_THEME.muted }}>
+                                  {clean}
+                                </Text>
+                              </View>
+                              <TouchableOpacity
+                                onPress={() =>
+                                  promptPickOrRedo(`Re-do ${label}`, {
+                                    overrideKind: { label, docType: doc.doc_type, prefix },
+                                    replaceDocId: doc.id,
+                                  })
+                                }
+                                style={{
+                                  flexDirection: 'row',
+                                  alignItems: 'center',
+                                  gap: 4,
+                                  backgroundColor: queued ? NGZ_THEME.forest : NGZ_THEME.creamAlt,
+                                  paddingHorizontal: 9,
+                                  paddingVertical: 5,
+                                  borderRadius: 8,
+                                }}
+                              >
+                                <RefreshCw size={11} color={queued ? NGZ_THEME.lime : NGZ_THEME.forest} />
+                                <Text style={{ fontSize: 10.5, fontWeight: '800', color: queued ? NGZ_THEME.lime : NGZ_THEME.forest }}>
+                                  {queued ? 'Queued ✓' : 'Re-do'}
+                                </Text>
+                              </TouchableOpacity>
+                            </View>
+                          );
+                        })}
+                      </View>
+                    )}
                   </View>
+                )}
+
+                {(investorMode === 'new' || showRedoExistingKyc || existingInvKycDocs.length === 0 || kycUploads.length > 0) && (
+                  <>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+                      {MOBILE_PROP_KYC_KINDS.map((kind) => {
+                        const active = selectedDocKind.key === kind.key;
+                        return (
+                          <TouchableOpacity
+                            key={kind.key}
+                            onPress={() => setSelectedDocKind(kind)}
+                            style={{
+                              paddingHorizontal: 11,
+                              paddingVertical: 6,
+                              borderRadius: 10,
+                              backgroundColor: active ? NGZ_THEME.forest : NGZ_THEME.creamAlt,
+                            }}
+                          >
+                            <Text style={{ fontSize: 11.5, fontWeight: '800', color: active ? NGZ_THEME.lime : NGZ_THEME.ink }}>
+                              {kind.label}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </ScrollView>
+
+                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                      <TouchableOpacity
+                        onPress={() => void captureKycPhoto(true)}
+                        style={{ flex: 1, flexDirection: 'row', gap: 6, backgroundColor: NGZ_THEME.lime, borderRadius: 14, paddingVertical: 12, alignItems: 'center', justifyContent: 'center' }}
+                      >
+                        <Camera size={16} color={NGZ_THEME.forest} />
+                        <Text style={{ fontSize: 12.5, fontWeight: '800', color: NGZ_THEME.forest }}>Camera ({selectedDocKind.label})</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        onPress={() => void captureKycPhoto(false)}
+                        style={{ flex: 1, backgroundColor: NGZ_THEME.creamAlt, borderRadius: 14, paddingVertical: 12, alignItems: 'center', justifyContent: 'center' }}
+                      >
+                        <Text style={{ fontSize: 12.5, fontWeight: '700', color: NGZ_THEME.ink }}>Gallery</Text>
+                      </TouchableOpacity>
+                    </View>
+
+                    {kycUploads.length > 0 && (
+                      <View style={{ gap: 6 }}>
+                        {kycUploads.map((item, idx) => (
+                          <View
+                            key={`${item.name}-${idx}`}
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              backgroundColor: NGZ_THEME.limeSoft,
+                              padding: 9,
+                              borderRadius: 12,
+                              gap: 8,
+                            }}
+                          >
+                            <Image
+                              source={{ uri: item.uri }}
+                              style={{ width: 38, height: 38, borderRadius: 8, backgroundColor: '#FFFFFF' }}
+                              resizeMode="cover"
+                            />
+                            <View style={{ flex: 1 }}>
+                              <Text numberOfLines={1} style={{ fontSize: 12, fontWeight: '800', color: NGZ_THEME.forest }}>
+                                {item.label}{item.replaceDocId ? ' (Replacing)' : ''}
+                              </Text>
+                              <Text numberOfLines={1} style={{ fontSize: 10.5, color: NGZ_THEME.muted }}>
+                                {item.name}
+                              </Text>
+                            </View>
+                            <TouchableOpacity
+                              onPress={() => promptPickOrRedo(`Re-do ${item.label}`, { replaceIndex: idx })}
+                              style={{
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                gap: 3,
+                                backgroundColor: '#FFFFFF',
+                                borderWidth: 1,
+                                borderColor: NGZ_THEME.border,
+                                paddingHorizontal: 8,
+                                paddingVertical: 5,
+                                borderRadius: 8,
+                              }}
+                            >
+                              <RefreshCw size={12} color={NGZ_THEME.forest} />
+                              <Text style={{ fontSize: 10.5, fontWeight: '800', color: NGZ_THEME.forest }}>Re-do</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              onPress={() => setKycUploads((prev) => prev.filter((_, i) => i !== idx))}
+                              style={{ padding: 4 }}
+                            >
+                              <Trash2 size={15} color={NGZ_THEME.roseInk} />
+                            </TouchableOpacity>
+                          </View>
+                        ))}
+                      </View>
+                    )}
+                  </>
                 )}
               </>
             )}

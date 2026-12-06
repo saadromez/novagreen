@@ -132,46 +132,29 @@ export function DashboardView({
   }, [payouts, proposals, expenses, commissions, isAdminApprover]);
 
   return (
-    <div className="space-y-6">
-      {/* Compact Executive Header Row */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="space-y-4">
+      {/* Compact Executive Header & Action Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">
+          <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
             {isExecutive ? 'Executive Investment & NAC Command' : 'My Portfolio & Field Performance'}
           </h1>
-          <p className="text-sm text-slate-500 mt-0.5">
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
             {searchQuery
               ? `Filtering overview for "${searchQuery}"`
-              : 'Sri Lanka Territory Intelligence Map, NAC Monthly Profitability & Portfolio Metrics'}
+              : 'Sri Lanka Territory Map, NAC Monthly Profitability & Portfolio Overview'}
           </p>
         </div>
-        <div className="flex items-center gap-2.5">
-          {canPerform(permissions, 'proposals', 'create') && (
-            <button
-              onClick={() => onNavigate('proposals')}
-              className="px-4 py-2.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-semibold text-sm shadow-xs transition cursor-pointer"
-            >
-              + New Investment Proposal
-            </button>
-          )}
-        </div>
-      </div>
 
-      {/* Live Payment Reminders & Direct-to-Admin Permission Queue */}
-      <div className="rounded-2xl bg-white border border-slate-200/90 p-3.5 shadow-xs flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#0D4A1F] text-[#C4E344] font-bold">
-            <BellRing className="w-3.5 h-3.5" /> Reminders &amp; Admin Queue
-          </span>
-
+        <div className="flex flex-wrap items-center gap-2">
           {reminders.overdueCount > 0 && (
             <button
               type="button"
               onClick={() => onNavigate('payouts')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 font-bold hover:bg-rose-100 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold hover:bg-rose-100 cursor-pointer transition"
             >
-              <AlertTriangle className="w-3.5 h-3.5 text-rose-600" />
-              {reminders.overdueCount} Overdue Payout(s): {formatLKR(reminders.overdueTotal)} — Pay Now
+              <AlertTriangle className="w-3.5 h-3.5" />
+              {reminders.overdueCount} Overdue ({formatLKR(reminders.overdueTotal, true)})
             </button>
           )}
 
@@ -179,10 +162,10 @@ export function DashboardView({
             <button
               type="button"
               onClick={() => onNavigate('payouts')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 font-semibold hover:bg-amber-100 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold hover:bg-amber-100 cursor-pointer transition"
             >
-              <Clock className="w-3.5 h-3.5 text-amber-600" />
-              {reminders.due7Count} Payment(s) Due in 7 Days: {formatLKR(reminders.due7Total)}
+              <Clock className="w-3.5 h-3.5" />
+              {reminders.due7Count} Due Soon
             </button>
           )}
 
@@ -190,9 +173,10 @@ export function DashboardView({
             <button
               type="button"
               onClick={() => onNavigate('proposals')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 font-bold hover:bg-emerald-100 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-emerald-200 text-[#0D4A1F] text-xs font-semibold hover:bg-emerald-50 cursor-pointer transition shadow-2xs"
             >
-              {reminders.awaitingAdminProposalsCount} Proposal(s) Awaiting Admin Permission
+              <BellRing className="w-3.5 h-3.5 text-[#16A34A]" />
+              {reminders.awaitingAdminProposalsCount} Pending Approval
             </button>
           )}
 
@@ -200,30 +184,42 @@ export function DashboardView({
             <button
               type="button"
               onClick={() => onNavigate('expenses')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-slate-800 font-semibold hover:bg-slate-200 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50 cursor-pointer transition"
             >
-              {reminders.pendingExpCount} Expense(s) Need Approval
+              {reminders.pendingExpCount} Expense(s)
+            </button>
+          )}
+
+          {isAdminApprover && reminders.unpaidCommsCount > 0 && (
+            <button
+              type="button"
+              onClick={() => onNavigate('payouts')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-slate-200 text-slate-600 text-xs font-medium hover:border-emerald-300 hover:text-emerald-800 cursor-pointer transition"
+            >
+              {reminders.unpaidCommsCount} Commission Pending
             </button>
           )}
 
           {reminders.overdueCount === 0 &&
             reminders.due7Count === 0 &&
-            (!isAdminApprover || (reminders.awaitingAdminProposalsCount === 0 && reminders.pendingExpCount === 0)) && (
-              <span className="inline-flex items-center gap-1.5 text-emerald-700 font-semibold">
-                <CheckCircle2 className="w-3.5 h-3.5" /> All due payments &amp; admin permissions are cleared.
+            (!isAdminApprover ||
+              (reminders.awaitingAdminProposalsCount === 0 &&
+                reminders.pendingExpCount === 0 &&
+                reminders.unpaidCommsCount === 0)) && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-slate-200 text-emerald-700 text-xs font-medium">
+                <CheckCircle2 className="w-3.5 h-3.5" /> All Clear
               </span>
             )}
-        </div>
 
-        {isAdminApprover && reminders.unpaidCommsCount > 0 && (
-          <button
-            type="button"
-            onClick={() => onNavigate('payouts')}
-            className="text-[11px] font-semibold text-slate-500 hover:text-emerald-700 cursor-pointer"
-          >
-            {reminders.unpaidCommsCount} staff commission(s) pending settlement →
-          </button>
-        )}
+          {canPerform(permissions, 'proposals', 'create') && (
+            <button
+              onClick={() => onNavigate('proposals')}
+              className="px-4 py-2 rounded-xl bg-[#0D4A1F] hover:bg-[#083615] text-[#C4E344] font-bold text-xs sm:text-sm shadow-xs transition cursor-pointer"
+            >
+              + New Investment Proposal
+            </button>
+          )}
+        </div>
       </div>
 
       {/* 1. MAP FIRST & BIGGER — Interactive Sri Lanka Territory & NAC Command Map */}

@@ -546,38 +546,40 @@ export function SriLankaMapCommandCenter({
   const isZoomed = Boolean(activeZone || activeRegion || activeBranch || manualZoomScale > 1);
 
   return (
-    <div className="bg-white rounded-3xl border border-slate-200/90 shadow-sm overflow-hidden">
-      {/* Top Executive Command Strip — NGZ Forest Emerald */}
-      <div className="px-6 py-4 bg-gradient-to-r from-[#0D4A1F] via-[#115C28] to-[#0D4A1F] text-white flex flex-wrap items-center justify-between gap-3 border-b border-emerald-900/50">
+    <div className="bg-white rounded-3xl border border-slate-200/85 shadow-sm overflow-hidden">
+      {/* Unified Clean Frosted Map Header Toolbar */}
+      <div className="px-5 py-3.5 bg-white/95 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-[#C4E344]/35 flex items-center justify-center text-[#C4E344]">
-            <MapPin className="w-5 h-5" />
+          <div className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-200/70 flex items-center justify-center text-[#0D4A1F]">
+            <MapPin className="w-4 h-4" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h2 className="text-base font-extrabold tracking-tight">Sri Lanka Territory & NAC Command Map</h2>
-              <span className="px-2.5 py-0.5 rounded-full bg-[#16A34A]/30 border border-[#C4E344]/30 text-[#86EFAC] text-[10px] font-bold uppercase tracking-wider">
+              <h2 className="text-sm sm:text-base font-extrabold text-slate-900 tracking-tight">
+                Sri Lanka Territory Map
+              </h2>
+              <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200/80 text-[#0D4A1F] text-[10px] font-bold uppercase tracking-wider">
                 25 Districts · {monthDisplayLabel}
               </span>
             </div>
             {/* Interactive Breadcrumb */}
-            <div className="flex items-center flex-wrap gap-1 text-xs text-emerald-100/70 mt-0.5">
+            <div className="flex items-center flex-wrap gap-1 text-xs text-slate-500 mt-0.5">
               <button
                 onClick={resetToScopeFloor}
                 disabled={Boolean(initialZoneId)}
-                className={`hover:text-[#C4E344] transition ${
-                  !activeZone && !activeRegion && !activeBranch ? 'text-[#C4E344] font-semibold' : ''
+                className={`hover:text-[#0D4A1F] transition ${
+                  !activeZone && !activeRegion && !activeBranch ? 'text-[#0D4A1F] font-semibold' : ''
                 } ${initialZoneId ? 'cursor-default' : 'cursor-pointer'}`}
               >
                 All Island
               </button>
               {activeZone && (
                 <>
-                  <ChevronRight className="w-3 h-3 text-emerald-500/60" />
+                  <ChevronRight className="w-3 h-3 text-slate-400" />
                   <button
                     onClick={() => handleSelectZone(activeZone.id)}
-                    className={`hover:text-[#C4E344] transition cursor-pointer ${
-                      activeZone && !activeRegion ? 'text-[#C4E344] font-semibold' : ''
+                    className={`hover:text-[#0D4A1F] transition cursor-pointer ${
+                      activeZone && !activeRegion ? 'text-[#0D4A1F] font-semibold' : ''
                     }`}
                   >
                     {activeZone.name}
@@ -586,11 +588,11 @@ export function SriLankaMapCommandCenter({
               )}
               {activeRegion && (
                 <>
-                  <ChevronRight className="w-3 h-3 text-emerald-500/60" />
+                  <ChevronRight className="w-3 h-3 text-slate-400" />
                   <button
                     onClick={() => handleSelectRegion(activeRegion)}
-                    className={`hover:text-[#C4E344] transition cursor-pointer ${
-                      activeRegion && !activeBranch ? 'text-[#C4E344] font-semibold' : ''
+                    className={`hover:text-[#0D4A1F] transition cursor-pointer ${
+                      activeRegion && !activeBranch ? 'text-[#0D4A1F] font-semibold' : ''
                     }`}
                   >
                     {activeRegion.name}
@@ -599,261 +601,222 @@ export function SriLankaMapCommandCenter({
               )}
               {activeBranch && (
                 <>
-                  <ChevronRight className="w-3 h-3 text-emerald-500/60" />
-                  <span className="text-[#C4E344] font-semibold">{activeBranch.name}</span>
+                  <ChevronRight className="w-3 h-3 text-slate-400" />
+                  <span className="text-[#0D4A1F] font-semibold">{activeBranch.name}</span>
                 </>
               )}
             </div>
           </div>
         </div>
 
-        {/* Month Selector, Mode Toggle & Quick Reset */}
+        {/* Month Selector, Mode Switcher & Reset */}
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-2.5 py-1.5 border border-white/15">
-            <Calendar className="w-3.5 h-3.5 text-[#C4E344]" />
+          <div className="inline-flex items-center gap-1.5 rounded-xl bg-slate-50 px-2.5 py-1.5 border border-slate-200/80">
+            <Calendar className="w-3.5 h-3.5 text-[#0D4A1F]" />
             <select
               value={activeMonth}
               onChange={(e) => handleMonthChange(e.target.value)}
               aria-label="Filter Map Analytics Month"
-              className="bg-transparent text-xs font-semibold text-white outline-none cursor-pointer"
+              className="bg-transparent text-xs font-semibold text-slate-800 outline-none cursor-pointer"
             >
-              <option value="ALL" className="bg-[#0D4A1F] text-white">
-                All Months
-              </option>
+              <option value="ALL">All Months</option>
               {nacReport.availableMonths.map((m) => (
-                <option key={m} value={m} className="bg-[#0D4A1F] text-white">
+                <option key={m} value={m}>
                   {formatMapMonthLabel(m)}
                 </option>
               ))}
             </select>
           </div>
 
-          <div className="inline-flex rounded-xl bg-white/10 p-1 border border-white/10">
+          <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200/70">
             <button
               onClick={() => setColorMode('zones')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
                 colorMode === 'zones'
-                  ? 'bg-[#16A34A] text-white shadow'
-                  : 'text-emerald-100/80 hover:text-white'
+                  ? 'bg-white text-[#0D4A1F] shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <Layers className="w-3.5 h-3.5" /> Territory Zones
+              <Layers className="w-3.5 h-3.5" /> Zones
             </button>
             <button
               onClick={() => setColorMode('heatmap')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
                 colorMode === 'heatmap'
-                  ? 'bg-[#16A34A] text-white shadow'
-                  : 'text-emerald-100/80 hover:text-white'
+                  ? 'bg-white text-[#0D4A1F] shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <Flame className="w-3.5 h-3.5" /> Capital Heat Map
+              <Flame className="w-3.5 h-3.5" /> Heat Map
             </button>
             <button
               onClick={() => setColorMode('profitability')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
                 colorMode === 'profitability'
-                  ? 'bg-[#16A34A] text-white shadow'
-                  : 'text-emerald-100/80 hover:text-white'
+                  ? 'bg-white text-[#0D4A1F] shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <BarChart3 className="w-3.5 h-3.5" /> Profitability (NAC)
+              <BarChart3 className="w-3.5 h-3.5" /> Profitability
             </button>
           </div>
           {isZoomed && (
             <button
               onClick={resetToScopeFloor}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold text-white transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 transition cursor-pointer"
             >
-              <RotateCcw className="w-3.5 h-3.5" /> Reset View
+              <RotateCcw className="w-3.5 h-3.5" /> Reset
             </button>
           )}
         </div>
       </div>
 
-      {/* NAC Leading Winners Ribbon */}
-      {(nacReport.leadingZone || nacReport.leadingBranch || nacReport.mostProfitableBranch || nacReport.leadingBdo) && (
-        <div className="px-6 py-2.5 bg-emerald-50/70 border-b border-emerald-100 flex flex-wrap items-center gap-3 text-xs">
-          <span className="inline-flex items-center gap-1 text-[11px] font-extrabold uppercase tracking-wider text-emerald-800">
-            <Crown className="w-3.5 h-3.5 text-[#16A34A]" /> Leading Now:
-          </span>
-          {nacReport.leadingZone && nacReport.leadingZone.investmentBrought > 0 && (
-            <button
-              onClick={() => handleSelectZone(nacReport.leadingZone!.id)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-emerald-200 hover:border-emerald-400 text-slate-800 font-semibold transition cursor-pointer"
-            >
-              <span className="w-2 h-2 rounded-full" style={{ backgroundColor: nacReport.leadingZone.color }} />
-              Top Zone: <strong>{nacReport.leadingZone.name}</strong> ({formatLKR(nacReport.leadingZone.investmentBrought, true)})
-            </button>
-          )}
-          {nacReport.leadingBranch && nacReport.leadingBranch.investmentBrought > 0 && (
-            <button
-              onClick={() => {
-                const br = branches.find((b) => b.id === nacReport.leadingBranch?.id);
-                if (br) handleSelectBranch(br);
-              }}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-emerald-200 hover:border-emerald-400 text-slate-800 font-semibold transition cursor-pointer"
-            >
-              Top Branch: <strong>{nacReport.leadingBranch.name}</strong> ({formatLKR(nacReport.leadingBranch.investmentBrought, true)})
-            </button>
-          )}
-          {nacReport.mostProfitableBranch && (
-            <button
-              onClick={() => {
-                const br = branches.find((b) => b.id === nacReport.mostProfitableBranch?.id);
-                if (br) handleSelectBranch(br);
-              }}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0D4A1F] text-[#C4E344] font-semibold transition cursor-pointer"
-            >
-              Most Profitable: <strong>{nacReport.mostProfitableBranch.name}</strong> ({formatLKR(nacReport.mostProfitableBranch.netProfitability, true)} net)
-            </button>
-          )}
-          {nacReport.leadingBdo && (
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white border border-slate-200 text-slate-700 font-medium">
-              Top BDO: <strong>{nacReport.leadingBdo.fullName}</strong> ({formatLKR(nacReport.leadingBdo.investmentBrought, true)})
-            </span>
-          )}
-        </div>
-      )}
+      {/* Single Combined Zones + Top Leader Filter Bar */}
+      {((!initialZoneId && zones.length > 0) || nacReport.leadingBdo || nacReport.mostProfitableBranch) && (
+        <div className="px-5 py-2 bg-slate-50/70 border-b border-slate-200/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-1.5 overflow-x-auto">
+            {!initialZoneId && zones.length > 0 && (
+              <>
+                <button
+                  onClick={() => handleSelectZone(null)}
+                  className={`px-3 py-1 rounded-full text-xs font-semibold transition shrink-0 cursor-pointer ${
+                    !selectedZoneId
+                      ? 'bg-[#0D4A1F] text-[#C4E344]'
+                      : 'bg-white border border-slate-200 text-slate-600 hover:border-emerald-300'
+                  }`}
+                >
+                  All Island ({zones.length})
+                </button>
+                {zones.map((z) => {
+                  const active = selectedZoneId === z.id;
+                  return (
+                    <button
+                      key={z.id}
+                      onClick={() => handleSelectZone(z.id)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold transition shrink-0 cursor-pointer ${
+                        active
+                          ? 'bg-[#0D4A1F] text-white'
+                          : 'bg-white border border-slate-200 text-slate-700 hover:border-emerald-300'
+                      }`}
+                    >
+                      <span className="w-2 h-2 rounded-full" style={{ backgroundColor: z.color }} />
+                      {z.name}
+                    </button>
+                  );
+                })}
+              </>
+            )}
+          </div>
 
-      {/* Quick Zone Filter Pills */}
-      {!initialZoneId && zones.length > 0 && (
-        <div className="px-6 py-2.5 bg-slate-50 border-b border-slate-200/80 flex items-center gap-2 overflow-x-auto">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 shrink-0 mr-1">
-            Zones:
-          </span>
-          <button
-            onClick={() => handleSelectZone(null)}
-            className={`px-3 py-1 rounded-full text-xs font-semibold transition shrink-0 cursor-pointer ${
-              !selectedZoneId
-                ? 'bg-[#0D4A1F] text-[#C4E344] shadow-sm'
-                : 'bg-white border border-slate-200 text-slate-600 hover:border-emerald-300'
-            }`}
-          >
-            National ({zones.length})
-          </button>
-          {zones.map((z) => {
-            const active = selectedZoneId === z.id;
-            return (
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            {nacReport.mostProfitableBranch && (
               <button
-                key={z.id}
-                onClick={() => handleSelectZone(z.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold transition shrink-0 cursor-pointer ${
-                  active
-                    ? 'bg-[#0D4A1F] text-white ring-2 ring-[#22C55E]'
-                    : 'bg-white border border-slate-200 text-slate-700 hover:border-emerald-300'
-                }`}
+                onClick={() => {
+                  const br = branches.find((b) => b.id === nacReport.mostProfitableBranch?.id);
+                  if (br) handleSelectBranch(br);
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200/80 text-emerald-900 font-semibold hover:bg-emerald-100 cursor-pointer transition"
               >
-                <span className="w-2 h-2 rounded-full" style={{ backgroundColor: z.color }} />
-                {z.name}
+                <Crown className="w-3 h-3 text-[#16A34A]" />
+                {nacReport.mostProfitableBranch.name} ({formatLKR(nacReport.mostProfitableBranch.netProfitability, true)} net)
               </button>
-            );
-          })}
+            )}
+            {nacReport.leadingBdo && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white border border-slate-200 text-slate-600 font-medium">
+                Top: <strong className="text-slate-900">{nacReport.leadingBdo.fullName}</strong> ({formatLKR(nacReport.leadingBdo.investmentBrought, true)})
+              </span>
+            )}
+          </div>
         </div>
       )}
 
-      {/* Split-Screen 60 / 40 Grid — Prominent Map Size */}
+      {/* Split-Screen Grid — Full Sri Lanka Map Above Fold + Balanced Telemetry */}
       <div className="grid grid-cols-1 lg:grid-cols-12">
-        {/* LEFT 60% — Interactive High-Resolution Vector Map */}
-        <div className="lg:col-span-7 relative bg-gradient-to-br from-[#061810] via-[#0B291C] to-[#081F15] min-h-[640px] lg:min-h-[700px] flex flex-col justify-between overflow-hidden select-none">
+        {/* LEFT — Interactive Vector Map */}
+        <div className="lg:col-span-7 relative bg-gradient-to-br from-[#0A251A] via-[#0F3123] to-[#0A2218] h-[510px] lg:h-[560px] flex flex-col justify-between overflow-hidden select-none">
           {/* Subtle Ambient Radial Glow */}
           <div
-            className="pointer-events-none absolute inset-0 opacity-45"
+            className="pointer-events-none absolute inset-0 opacity-40"
             style={{
               background:
-                'radial-gradient(circle at 48% 52%, rgba(34, 197, 94, 0.16) 0%, rgba(16, 185, 129, 0.06) 38%, transparent 72%)',
+                'radial-gradient(circle at 48% 50%, rgba(34, 197, 94, 0.16) 0%, rgba(16, 185, 129, 0.05) 42%, transparent 72%)',
             }}
           />
 
-          {/* Top-Left Floating Legend */}
-          <div className="relative z-10 flex items-start justify-between p-4 pointer-events-none">
-            <div className="pointer-events-auto bg-[#061810]/85 backdrop-blur-md border border-white/10 rounded-2xl px-3.5 py-2.5 text-xs text-slate-200 max-w-xs">
+          {/* Top-Left Compact Legend & Zoom Controls */}
+          <div className="relative z-10 flex items-start justify-between p-3.5 pointer-events-none">
+            <div className="pointer-events-auto bg-black/35 backdrop-blur-md border border-white/15 rounded-xl px-3 py-1.5 text-[11px] text-slate-100">
               {colorMode === 'zones' ? (
-                <div className="space-y-1.5">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-300/80">
-                    Active Zone Coverage
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {zones.map((z) => (
-                      <span key={z.id} className="inline-flex items-center gap-1 text-[11px]">
-                        <span className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: z.color }} />
-                        {z.code}
-                      </span>
-                    ))}
-                    <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
-                      <span className="w-2.5 h-2.5 rounded-sm bg-[#123324] border border-white/20" />
-                      Unassigned
+                <div className="flex flex-wrap items-center gap-2.5">
+                  {zones.map((z) => (
+                    <span key={z.id} className="inline-flex items-center gap-1">
+                      <span className="w-2 h-2 rounded-full" style={{ backgroundColor: z.color }} />
+                      {z.code}
                     </span>
-                  </div>
+                  ))}
+                  <span className="inline-flex items-center gap-1 text-slate-300/80">
+                    <span className="w-2 h-2 rounded-full bg-[#123324] border border-white/25" />
+                    Open
+                  </span>
                 </div>
               ) : colorMode === 'profitability' ? (
-                <div className="space-y-1.5">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-300/80">
-                    NAC Net Profitability Scale
+                <div className="flex items-center gap-1.5 text-[10px] text-slate-200">
+                  <span>Loss</span>
+                  <div className="flex h-2 w-24 rounded-full overflow-hidden">
+                    <span className="flex-1 bg-[#991B1B]" />
+                    <span className="flex-1 bg-[#123324]" />
+                    <span className="flex-1 bg-[#047857]" />
+                    <span className="flex-1 bg-[#16A34A]" />
+                    <span className="flex-1 bg-[#C4E344]" />
                   </div>
-                  <div className="flex items-center gap-1.5 text-[10px] text-slate-300">
-                    <span>Loss</span>
-                    <div className="flex h-2 w-28 rounded-full overflow-hidden">
-                      <span className="flex-1 bg-[#991B1B]" />
-                      <span className="flex-1 bg-[#123324]" />
-                      <span className="flex-1 bg-[#047857]" />
-                      <span className="flex-1 bg-[#16A34A]" />
-                      <span className="flex-1 bg-[#C4E344]" />
-                    </div>
-                    <span>{formatLKR(maxDistrictProfit, true)}</span>
-                  </div>
+                  <span>{formatLKR(maxDistrictProfit, true)}</span>
                 </div>
               ) : (
-                <div className="space-y-1.5">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-300/80">
-                    Capital Density Scale
+                <div className="flex items-center gap-1.5 text-[10px] text-slate-200">
+                  <span>Rs. 0</span>
+                  <div className="flex h-2 w-24 rounded-full overflow-hidden">
+                    <span className="flex-1 bg-[#123324]" />
+                    <span className="flex-1 bg-[#0F5132]" />
+                    <span className="flex-1 bg-[#15803D]" />
+                    <span className="flex-1 bg-[#22C55E]" />
+                    <span className="flex-1 bg-[#C4E344]" />
                   </div>
-                  <div className="flex items-center gap-1.5 text-[10px] text-slate-300">
-                    <span>Rs. 0</span>
-                    <div className="flex h-2 w-24 rounded-full overflow-hidden">
-                      <span className="flex-1 bg-[#123324]" />
-                      <span className="flex-1 bg-[#0F5132]" />
-                      <span className="flex-1 bg-[#15803D]" />
-                      <span className="flex-1 bg-[#22C55E]" />
-                      <span className="flex-1 bg-[#C4E344]" />
-                    </div>
-                    <span>{formatLKR(maxDistrictCollected, true)}</span>
-                  </div>
+                  <span>{formatLKR(maxDistrictCollected, true)}</span>
                 </div>
               )}
             </div>
 
             {/* Zoom Controls */}
-            <div className="pointer-events-auto flex flex-col gap-1.5 bg-[#061810]/85 backdrop-blur-md border border-white/10 rounded-2xl p-1.5">
+            <div className="pointer-events-auto flex flex-col gap-1 bg-black/35 backdrop-blur-md border border-white/15 rounded-xl p-1">
               <button
                 onClick={() => setManualZoomScale((s) => Math.min(3.5, Number((s + 0.4).toFixed(1))))}
                 title="Zoom In"
-                className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-200 hover:bg-white/10 hover:text-[#C4E344] transition cursor-pointer"
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-200 hover:bg-white/15 hover:text-[#C4E344] transition cursor-pointer"
               >
-                <ZoomIn className="w-4 h-4" />
+                <ZoomIn className="w-3.5 h-3.5" />
               </button>
               <button
                 onClick={() => setManualZoomScale((s) => Math.max(1, Number((s - 0.4).toFixed(1))))}
                 title="Zoom Out"
-                className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-200 hover:bg-white/10 hover:text-[#C4E344] transition cursor-pointer"
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-200 hover:bg-white/15 hover:text-[#C4E344] transition cursor-pointer"
               >
-                <ZoomOut className="w-4 h-4" />
+                <ZoomOut className="w-3.5 h-3.5" />
               </button>
               <button
                 onClick={resetToScopeFloor}
                 title="Reset Island View"
-                className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-200 hover:bg-white/10 hover:text-[#C4E344] transition cursor-pointer"
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-200 hover:bg-white/15 hover:text-[#C4E344] transition cursor-pointer"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
+                <RotateCcw className="w-3 h-3" />
               </button>
             </div>
           </div>
 
-          {/* Vector SVG Map — Enlarged Prominent Canvas */}
-          <div className="relative flex-1 flex items-center justify-center px-4 pb-4 -mt-4">
+          {/* Vector SVG Map — Scaled cleanly so entire island fits above the fold */}
+          <div className="relative flex-1 flex items-center justify-center px-4 pb-2 -mt-3">
             <svg
               viewBox={`${animatedBox.x} ${animatedBox.y} ${animatedBox.w} ${animatedBox.h}`}
-              className="w-full max-h-[580px] drop-shadow-[0_24px_40px_rgba(0,0,0,0.65)]"
+              className="w-full max-h-[400px] lg:max-h-[430px] drop-shadow-[0_18px_32px_rgba(0,0,0,0.45)]"
               role="img"
               aria-label="Interactive Sri Lanka 25 Districts Vector Map"
             >
@@ -1267,19 +1230,19 @@ export function SriLankaMapCommandCenter({
                 <div className="text-[11px] text-slate-400">{scopedData.approvedCount} deals closed</div>
               </div>
 
-              <div className="bg-[#0D4A1F] text-white rounded-2xl p-3.5 border border-emerald-900/70">
-                <div className="flex items-center justify-between text-emerald-200/80 text-[11px] font-semibold">
+              <div className="bg-white rounded-2xl p-3.5 border border-emerald-200/80 shadow-2xs">
+                <div className="flex items-center justify-between text-slate-500 text-[11px] font-semibold">
                   <span>NAC Net Profit</span>
-                  <Crown className="w-3.5 h-3.5 text-[#C4E344]" />
+                  <Crown className="w-3.5 h-3.5 text-[#16A34A]" />
                 </div>
                 <div
                   className={`text-base font-extrabold mt-1 ${
-                    scopedData.netProfitability >= 0 ? 'text-[#C4E344]' : 'text-rose-400'
+                    scopedData.netProfitability >= 0 ? 'text-[#0D4A1F]' : 'text-rose-600'
                   }`}
                 >
                   {formatLKR(scopedData.netProfitability, true)}
                 </div>
-                <div className="text-[11px] text-emerald-100/70">
+                <div className="text-[11px] text-emerald-700 font-medium">
                   {scopedData.profitMarginPct.toFixed(1)}% net margin
                 </div>
               </div>

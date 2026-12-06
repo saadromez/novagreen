@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { authenticateApiRequest } from '@/lib/supabase';
 import { canPerform } from '@novagreen/shared';
 
-type DeleteEntityType = 'employee' | 'investor' | 'proposal' | 'plan' | 'project';
+type DeleteEntityType = 'employee' | 'investor' | 'proposal' | 'plan' | 'project' | 'investor_document';
 
 async function pruneAgreementSettingsForProposals(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -56,7 +56,8 @@ export async function POST(req: Request) {
       (entityType === 'plan' && canPerform(auth.permissions, 'admin', 'manage_plans')) ||
       (entityType === 'project' &&
         canPerform(auth.permissions, 'proposals', 'approve_admin') &&
-        canPerform(auth.permissions, 'projects', 'create'));
+        canPerform(auth.permissions, 'projects', 'create')) ||
+      (entityType === 'investor_document' && canPerform(auth.permissions, 'investors', 'upload_kyc'));
 
     if (!isAllowed) {
       return NextResponse.json(
@@ -205,6 +206,24 @@ export async function POST(req: Request) {
       const { error: projDelErr } = await admin.from('projects').delete().eq('id', id);
       if (projDelErr) {
         return NextResponse.json({ error: projDelErr.message }, { status: 400 });
+      }
+    } else if (entityType === 'investor_document') {
+      const { data: doc } = await admin
+        .from('investor_documents')
+        .select('id, investor_id, doc_type, file_name')
+        .eq('id', id)
+        .maybeSingle();
+
+      if (!doc) {
+        return NextResponse.json({ error: 'Document not found' }, { status: 404 });
+      }
+
+      deletedLabel = `${doc.doc_type}: ${doc.file_name}`;
+      extraDetails = { investor_id: doc.investor_id };
+
+      const { error: docDelErr } = await admin.from('investor_documents').delete().eq('id', id);
+      if (docDelErr) {
+        return NextResponse.json({ error: docDelErr.message }, { status: 400 });
       }
     } else {
       return NextResponse.json({ error: `Unsupported entityType: ${entityType}` }, { status: 400 });

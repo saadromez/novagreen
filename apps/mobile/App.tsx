@@ -789,6 +789,87 @@ export default function App() {
     );
   };
 
+  const handleMobileRedoOrUploadInvestorDoc = (params: {
+    investorId: string;
+    docType: InvestorDocument['doc_type'];
+    label: string;
+    prefix?: string;
+    proposalId?: string | null;
+    replaceDocId?: string;
+  }) => {
+    if (!sessionToken || !currentUser) return;
+    const runPick = async (useCamera: boolean) => {
+      const perm = useCamera
+        ? await ImagePicker.requestCameraPermissionsAsync()
+        : await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert('Permission Needed', 'Camera or Gallery access is required.');
+        return;
+      }
+      const res = useCamera
+        ? await ImagePicker.launchCameraAsync({ quality: 0.78 })
+        : await ImagePicker.launchImageLibraryAsync({ quality: 0.78 });
+      if (res.canceled || !res.assets[0]) return;
+      const asset = res.assets[0];
+      setActionBusy(true);
+      try {
+        const up = await uploadMobileVaultFile({
+          uri: asset.uri,
+          name: `${params.docType}_${Date.now()}.jpg`,
+          mimeType: asset.mimeType || 'image/jpeg',
+          category: 'kyc',
+          entityId: params.investorId,
+          docType: params.docType,
+          sessionToken,
+        });
+        const storedName = `${params.prefix || ''}${up.originalName}`;
+        const { error } = await supabaseMobile.from('investor_documents').insert({
+          investor_id: params.investorId,
+          proposal_id: params.proposalId ?? null,
+          doc_type: params.docType,
+          file_name: storedName,
+          b2_file_id: up.fileId,
+          b2_file_name: up.fileName,
+          b2_bucket: up.bucketName,
+          mime_type: up.mimeType,
+          file_size: up.contentLength,
+          uploaded_by: currentUser.id,
+        });
+        if (error) throw new Error(error.message);
+
+        if (params.replaceDocId) {
+          await fetch(`${API_BASE_URL}/api/admin/delete`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${sessionToken}`,
+            },
+            body: JSON.stringify({ entityType: 'investor_document', id: params.replaceDocId }),
+          }).catch(() => {});
+        }
+        await loadLiveCloud(currentUser.id);
+        Alert.alert(
+          params.replaceDocId ? 'Document Replaced' : 'Document Saved',
+          `${params.label} updated cleanly.`
+        );
+      } catch (err) {
+        Alert.alert('Upload Failed', err instanceof Error ? err.message : 'Unable to save document.');
+      } finally {
+        setActionBusy(false);
+      }
+    };
+
+    Alert.alert(
+      params.replaceDocId ? `Re-do ${params.label}` : `Upload ${params.label}`,
+      'Select source for this document:',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Gallery', onPress: () => void runPick(false) },
+        { text: 'Camera', onPress: () => void runPick(true) },
+      ]
+    );
+  };
+
   const handlePayCommission = async (comId: string) => {
     if (!currentUser) return;
     const { error } = await supabaseMobile
@@ -3298,28 +3379,128 @@ export default function App() {
 
                     {investor360Tab === 'docs' && (
                       <View style={{ gap: 8 }}>
-                        {kycDocs.map((doc) => (
-                          <View key={doc.id} style={[styles.detailBox, styles.rowBetween]}>
-                            <View style={{ flex: 1 }}>
-                              <Text style={{ fontWeight: '800', color: NGZ_THEME.forest, fontSize: 11.5, textTransform: 'uppercase' }}>
-                                {doc.file_name.startsWith('[DRIVING_LICENSE]')
-                                  ? 'Driving License'
-                                  : doc.file_name.startsWith('[SIGNATURE]')
-                                  ? 'Investor Signature'
-                                  : doc.doc_type.replace(/_/g, ' ')}
-                              </Text>
-                              <Text style={styles.cardSub} numberOfLines={1}>
-                                {doc.file_name.replace(/^\[(DRIVING_LICENSE|SIGNATURE)\]\s*/i, '')}
-                              </Text>
+                        {canPerform(permissions, 'investors', 'upload_kyc') && (
+                          <View style={[styles.detailBox, { gap: 6 }]}>
+                            <Text style={styles.detailHeading}>Add / Attach KYC or Plan Document</Text>
+                            <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+                              {(
+                                [
+                                  { label: '+ NIC Front', docType: 'nic_front' as const, proposalId: null },
+                                  { label: '+ NIC Back', docType: 'nic_back' as const, proposalId: null },
+                                  { label: '+ Signature', docType: 'other' as const, prefix: '[SIGNATURE] ', proposalId: null },
+                                  ...(invProps.length > 0
+                                    ? invProps.map((p, idx) => ({
+                                        label: `+ Signed Agr (Plan ${idx + 1}: ${resolveProposalAgreementNo(p, agreementMap)})`,
+                                        docType: 'signed_agreement' as const,
+                                        proposalId: p.id,
+                                      }))
+                                    : [{ label: '+ Signed Agreement', docType: 'signed_agreement' as const, proposalId: null }]),
+                                ]
+                              ).map((btn) => (
+                                <TouchableOpacity
+                                  key={btn.label}
+                                  disabled={actionBusy}
+                                  onPress={() =>
+                                    handleMobileRedoOrUploadInvestorDoc({
+                                      investorId: selectedInvestor360.id,
+                                      docType: btn.docType,
+                                      label: btn.label.replace(/^\+\s*/, ''),
+                                      prefix: 'prefix' in btn ? btn.prefix : undefined,
+                                      proposalId: btn.proposalId,
+                                    })
+                                  }
+                                  style={{
+                                    backgroundColor: NGZ_THEME.creamAlt,
+                                    borderWidth: 1,
+                                    borderColor: NGZ_THEME.border,
+                                    paddingHorizontal: 9,
+                                    paddingVertical: 6,
+                                    borderRadius: 9,
+                                  }}
+                                >
+                                  <Text style={{ fontSize: 10.5, fontWeight: '800', color: NGZ_THEME.forest }}>{btn.label}</Text>
+                                </TouchableOpacity>
+                              ))}
                             </View>
-                            <TouchableOpacity
-                              onPress={() => void openMobileDocumentUrl(doc.b2_file_name)}
-                              style={{ backgroundColor: NGZ_THEME.forest, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 }}
-                            >
-                              <Text style={{ fontSize: 10.5, fontWeight: '800', color: NGZ_THEME.lime }}>Open</Text>
-                            </TouchableOpacity>
                           </View>
-                        ))}
+                        )}
+
+                        {kycDocs.map((doc) => {
+                          const docLabel = doc.file_name.startsWith('[DRIVING_LICENSE]')
+                            ? 'Driving License'
+                            : doc.file_name.startsWith('[SIGNATURE]')
+                            ? 'Investor Signature'
+                            : doc.doc_type.replace(/_/g, ' ');
+                          const cleanFile = doc.file_name.replace(/^\[(DRIVING_LICENSE|SIGNATURE)\]\s*/i, '');
+                          const docPrefix = doc.file_name.startsWith('[DRIVING_LICENSE]')
+                            ? '[DRIVING_LICENSE] '
+                            : doc.file_name.startsWith('[SIGNATURE]')
+                            ? '[SIGNATURE] '
+                            : undefined;
+                          const linkedProp = doc.proposal_id ? invProps.find((p) => p.id === doc.proposal_id) : null;
+                          const linkedPlan = linkedProp ? plans.find((x) => x.id === linkedProp.plan_id) : null;
+                          const planTag = linkedProp
+                            ? `${resolveProposalAgreementNo(linkedProp, agreementMap)} • ${linkedPlan?.name || linkedProp.proposal_no}`
+                            : 'Master Investor KYC';
+
+                          return (
+                            <View key={doc.id} style={[styles.detailBox, { gap: 6 }]}>
+                              <View style={styles.rowBetween}>
+                                <View style={{ flex: 1, paddingRight: 8 }}>
+                                  <Text style={{ fontWeight: '800', color: NGZ_THEME.forest, fontSize: 11.5, textTransform: 'uppercase' }}>
+                                    {docLabel}
+                                  </Text>
+                                  <Text style={{ fontSize: 10.5, fontWeight: '700', color: linkedProp ? NGZ_THEME.emeraldInk : NGZ_THEME.muted }}>
+                                    {planTag}
+                                  </Text>
+                                  <Text style={styles.cardSub} numberOfLines={1}>
+                                    {cleanFile}
+                                  </Text>
+                                </View>
+                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                                  <TouchableOpacity
+                                    onPress={() =>
+                                      void openMobileDocumentUrl(
+                                        doc.b2_file_name,
+                                        `${docLabel} — ${selectedInvestor360.full_name}`,
+                                        `${planTag} • ${cleanFile}`,
+                                        doc.mime_type || undefined
+                                      )
+                                    }
+                                    style={{ backgroundColor: NGZ_THEME.forest, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 }}
+                                  >
+                                    <Text style={{ fontSize: 10.5, fontWeight: '800', color: NGZ_THEME.lime }}>Open</Text>
+                                  </TouchableOpacity>
+                                  {canPerform(permissions, 'investors', 'upload_kyc') && (
+                                    <TouchableOpacity
+                                      disabled={actionBusy}
+                                      onPress={() =>
+                                        handleMobileRedoOrUploadInvestorDoc({
+                                          investorId: selectedInvestor360.id,
+                                          docType: doc.doc_type,
+                                          label: docLabel,
+                                          prefix: docPrefix,
+                                          proposalId: doc.proposal_id,
+                                          replaceDocId: doc.id,
+                                        })
+                                      }
+                                      style={{
+                                        backgroundColor: NGZ_THEME.creamAlt,
+                                        borderWidth: 1,
+                                        borderColor: NGZ_THEME.border,
+                                        paddingHorizontal: 9,
+                                        paddingVertical: 6,
+                                        borderRadius: 8,
+                                      }}
+                                    >
+                                      <Text style={{ fontSize: 10.5, fontWeight: '800', color: NGZ_THEME.forest }}>Re-do</Text>
+                                    </TouchableOpacity>
+                                  )}
+                                </View>
+                              </View>
+                            </View>
+                          );
+                        })}
                         {kycDocs.length === 0 && <Text style={styles.cardSub}>No KYC or signature documents saved yet.</Text>}
 
                         <View style={styles.detailBox}>
@@ -3354,6 +3535,7 @@ export default function App() {
         }}
         currentUser={currentUser}
         investors={investors}
+        investorDocuments={investorDocuments}
         plans={plans}
         proposals={proposals}
         agreementMap={agreementMap}

@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { Alert, Modal, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { AlertTriangle, Camera, CheckCircle2, Trash2, X } from 'lucide-react-native';
+import { Alert, Image, Modal, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { AlertTriangle, Camera, RefreshCw, Trash2, X } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { findDuplicateInvestor, type DocType, type Investor } from '@novagreen/shared';
 import { API_BASE_URL, supabaseMobile } from '../supabase';
@@ -84,7 +84,7 @@ export function InvestorWizardModal({
     onClose();
   };
 
-  const pickKyc = async (camera: boolean) => {
+  const pickKyc = async (camera: boolean, replaceIndex?: number) => {
     const perm = camera
       ? await ImagePicker.requestCameraPermissionsAsync()
       : await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -96,18 +96,38 @@ export function InvestorWizardModal({
       ? await ImagePicker.launchCameraAsync({ quality: 0.78 })
       : await ImagePicker.launchImageLibraryAsync({ quality: 0.78 });
     if (!res.canceled && res.assets[0]) {
-      const extName = `${selectedDocKind.key}_${Date.now()}.jpg`;
-      setKycFiles((prev) => [
-        ...prev,
-        {
-          uri: res.assets[0].uri,
-          name: extName,
-          label: selectedDocKind.label,
-          docType: selectedDocKind.docType,
-          prefix: selectedDocKind.prefix,
-        },
-      ]);
+      const targetKind =
+        replaceIndex !== undefined && kycFiles[replaceIndex]
+          ? kycFiles[replaceIndex]
+          : selectedDocKind;
+      const extName = `${targetKind.docType}_${Date.now()}.jpg`;
+      if (replaceIndex !== undefined) {
+        setKycFiles((prev) =>
+          prev.map((item, idx) =>
+            idx === replaceIndex ? { ...item, uri: res.assets[0].uri, name: extName } : item
+          )
+        );
+      } else {
+        setKycFiles((prev) => [
+          ...prev,
+          {
+            uri: res.assets[0].uri,
+            name: extName,
+            label: selectedDocKind.label,
+            docType: selectedDocKind.docType,
+            prefix: selectedDocKind.prefix,
+          },
+        ]);
+      }
     }
+  };
+
+  const promptRedoKyc = (idx: number, label: string) => {
+    Alert.alert(`Re-do ${label}`, 'Choose how to capture a new replacement photo:', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Gallery', onPress: () => void pickKyc(false, idx) },
+      { text: 'Camera', onPress: () => void pickKyc(true, idx) },
+    ]);
   };
 
   const handleSaveInvestor = async () => {
@@ -358,16 +378,41 @@ export function InvestorWizardModal({
                           alignItems: 'center',
                           justifyContent: 'space-between',
                           backgroundColor: NGZ_THEME.limeSoft,
-                          padding: 10,
+                          padding: 9,
                           borderRadius: 12,
+                          gap: 8,
                         }}
                       >
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
-                          <CheckCircle2 size={16} color={NGZ_THEME.forest} />
-                          <Text numberOfLines={1} style={{ fontSize: 12, fontWeight: '700', color: NGZ_THEME.forest, flex: 1 }}>
-                            {item.label}: {item.name}
+                        <Image
+                          source={{ uri: item.uri }}
+                          style={{ width: 38, height: 38, borderRadius: 8, backgroundColor: '#FFFFFF' }}
+                          resizeMode="cover"
+                        />
+                        <View style={{ flex: 1 }}>
+                          <Text numberOfLines={1} style={{ fontSize: 12, fontWeight: '800', color: NGZ_THEME.forest }}>
+                            {item.label}
+                          </Text>
+                          <Text numberOfLines={1} style={{ fontSize: 10.5, color: NGZ_THEME.muted }}>
+                            {item.name}
                           </Text>
                         </View>
+                        <TouchableOpacity
+                          onPress={() => promptRedoKyc(idx, item.label)}
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 3,
+                            backgroundColor: '#FFFFFF',
+                            borderWidth: 1,
+                            borderColor: NGZ_THEME.border,
+                            paddingHorizontal: 8,
+                            paddingVertical: 5,
+                            borderRadius: 8,
+                          }}
+                        >
+                          <RefreshCw size={12} color={NGZ_THEME.forest} />
+                          <Text style={{ fontSize: 10.5, fontWeight: '800', color: NGZ_THEME.forest }}>Re-do</Text>
+                        </TouchableOpacity>
                         <TouchableOpacity
                           onPress={() => setKycFiles((prev) => prev.filter((_, i) => i !== idx))}
                           style={{ padding: 4 }}

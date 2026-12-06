@@ -453,8 +453,8 @@ export function NovaGreenShell() {
     <div className="h-screen overflow-hidden bg-transparent flex text-slate-900">
       {/* Fixed Viewport Sidebar — Frosted Deep Forest Glass */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 h-screen ngz-glass-dark text-white flex flex-col justify-between transition-all duration-200 lg:static lg:translate-x-0 shrink-0 border-r border-white/15 shadow-2xl ${
-          sidebarCollapsed ? 'w-60 lg:w-[72px] p-2.5' : 'w-60 p-3.5'
+        className={`fixed inset-y-0 left-0 z-40 h-screen ngz-glass-dark text-white flex flex-col justify-between transition-all duration-200 lg:static lg:translate-x-0 shrink-0 border-r border-white/10 shadow-xl ${
+          sidebarCollapsed ? 'w-60 lg:w-[76px] p-2.5' : 'w-60 p-3.5'
         } ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'}`}
       >
         {/* Top Brand Row */}
@@ -471,14 +471,6 @@ export function NovaGreenShell() {
               <div className="text-[10px] text-[#C4E344] font-medium">PV 00349123</div>
             </div>
           </div>
-          <button
-            onClick={toggleSidebarCollapsed}
-            style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
-            title={sidebarCollapsed ? 'Expand Sidebar' : 'Icon-Only Mode'}
-            className="hidden lg:flex w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 items-center justify-center text-emerald-200/75 hover:text-[#C4E344] cursor-pointer transition"
-          >
-            {sidebarCollapsed ? <PanelLeftOpen className="w-3.5 h-3.5" /> : <PanelLeftClose className="w-3.5 h-3.5" />}
-          </button>
           <button onClick={() => setMobileMenuOpen(false)} className="lg:hidden text-emerald-200">
             <X className="w-5 h-5" />
           </button>

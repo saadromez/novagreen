@@ -1,7 +1,7 @@
 'use client';
 
-import React from 'react';
-import { Download, Printer, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { AlertTriangle, Download, Printer, X } from 'lucide-react';
 
 export interface ReceiptPreviewTarget {
   title: string;
@@ -17,6 +17,12 @@ export function ReceiptPreviewModal({
   target: ReceiptPreviewTarget | null;
   onClose: () => void;
 }) {
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [target?.url]);
+
   if (!target) return null;
 
   const isPdf = target.isPdf ?? /\.pdf(\?|$)/i.test(target.url);
@@ -42,7 +48,7 @@ export function ReceiptPreviewModal({
             {target.subtitle && <p className="text-[11px] text-[#C4E344] truncate">{target.subtitle}</p>}
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            {!isPdf && (
+            {!isPdf && !imgError && (
               <button
                 type="button"
                 onClick={handlePrintImage}
@@ -77,10 +83,27 @@ export function ReceiptPreviewModal({
               title={target.title}
               className="w-full h-[72vh] rounded-xl border border-[#E2E8F0] bg-white"
             />
+          ) : imgError ? (
+            <div className="text-center max-w-md space-y-3 p-6 rounded-2xl bg-white border border-rose-200">
+              <AlertTriangle className="w-8 h-8 text-rose-500 mx-auto" />
+              <div className="text-sm font-bold text-slate-900">Document preview could not be rendered</div>
+              <p className="text-xs text-slate-500">
+                This file may be corrupt or stored in an unsupported format. Try opening it directly or use Re-do to upload a clean copy.
+              </p>
+              <a
+                href={target.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0D4A1F] text-[#C4E344] text-xs font-bold"
+              >
+                <Download className="w-3.5 h-3.5" /> Open Direct Link
+              </a>
+            </div>
           ) : (
             <img
               src={target.url}
               alt={target.title}
+              onError={() => setImgError(true)}
               className="max-w-full max-h-[72vh] rounded-xl border border-[#E2E8F0] shadow-md object-contain bg-white"
             />
           )}

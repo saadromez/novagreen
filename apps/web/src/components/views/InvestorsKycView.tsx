@@ -23,6 +23,7 @@ import {
   ChevronDown,
   ChevronUp,
   Trash2,
+  RotateCcw,
 } from 'lucide-react';
 import {
   canPerform,
@@ -33,6 +34,7 @@ import {
   resolveProposalAgreementNo,
   type DocType,
   type Investor,
+  type InvestorDocument,
 } from '@novagreen/shared';
 import { useApp } from '@/components/AppProvider';
 import { getSupabaseBrowser } from '@/lib/supabase';
@@ -111,6 +113,7 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
   const [uploading, setUploading] = useState(false);
   const [selectedDocOptionId, setSelectedDocOptionId] = useState('nic_front');
   const [stagedDocFile, setStagedDocFile] = useState<File | null>(null);
+  const [stagedDocProposalId, setStagedDocProposalId] = useState<string>('');
   const [docNotice, setDocNotice] = useState<string | null>(null);
   const [previewReceipt, setPreviewReceipt] = useState<ReceiptPreviewTarget | null>(null);
 
@@ -233,6 +236,7 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
     setLedgerFilter('all');
     setLedgerProposalFilter('all');
     setStagedDocFile(null);
+    setStagedDocProposalId('');
     setDocNotice(null);
   };
 
@@ -403,6 +407,7 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
       const sb = getSupabaseBrowser();
       const { error } = await sb.from('investor_documents').insert({
         investor_id: investorId,
+        proposal_id: stagedDocProposalId || null,
         doc_type: opt.docType,
         file_name: storedName,
         b2_file_id: json.fileId,
@@ -428,12 +433,77 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
       }).catch(() => {});
 
       setStagedDocFile(null);
+      setStagedDocProposalId('');
       setDocNotice(`${opt.label} saved cleanly (${json.originalName}).`);
       await refreshAll();
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Unable to save document');
     } finally {
       setUploading(false);
+    }
+  };
+
+  const handleReplaceSavedDoc = async (investorId: string, oldDoc: InvestorDocument, newFile: File) => {
+    setUploading(true);
+    setDocNotice(null);
+    try {
+      const preparedFile = await optimizeUploadFileToWebp(newFile);
+      const fd = new FormData();
+      fd.append('file', preparedFile);
+      fd.append('category', 'kyc');
+      fd.append('entityId', investorId);
+      fd.append('docType', oldDoc.doc_type);
+
+      const res = await apiFetch('/api/storage/upload', { method: 'POST', body: fd });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Could not upload replacement document');
+
+      const tagMatch = oldDoc.file_name.match(/^(\[(DRIVING_LICENSE|SIGNATURE)\])\s*/i);
+      const storedName = tagMatch ? `${tagMatch[1]} ${json.originalName}` : json.originalName;
+
+      const sb = getSupabaseBrowser();
+      const { error: insErr } = await sb.from('investor_documents').insert({
+        investor_id: investorId,
+        proposal_id: oldDoc.proposal_id || null,
+        doc_type: oldDoc.doc_type,
+        file_name: storedName,
+        b2_file_id: json.fileId,
+        b2_file_name: json.fileName,
+        b2_bucket: json.bucketName,
+        mime_type: json.mimeType,
+        file_size: json.contentLength,
+        uploaded_by: currentUser?.id || null,
+      });
+      if (insErr) throw new Error(insErr.message);
+
+      await apiFetch('/api/admin/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ entityType: 'investor_document', id: oldDoc.id }),
+      }).catch(() => {});
+
+      setDocNotice(`Replaced ${resolveDocLabel(oldDoc.doc_type, oldDoc.file_name)} with ${json.originalName}.`);
+      await refreshAll();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Unable to replace document');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleDeleteSavedDoc = async (doc: InvestorDocument) => {
+    const res = await executeAdminDelete(apiFetch, {
+      entityType: 'investor_document',
+      id: doc.id,
+      label: `${resolveDocLabel(doc.doc_type, doc.file_name)} (${cleanDocFileName(doc.file_name)})`,
+    });
+    if (res.error) {
+      alert(res.error);
+      return;
+    }
+    if (res.deleted) {
+      setDocNotice('Document removed.');
+      await refreshAll();
     }
   };
 
@@ -1219,6 +1289,34 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
                             </div>
                           </div>
 
+                          {/* Plan-specific Signed Agreements & Documents */}
+                          {(() => {
+                            const planDocs = invDocs.filter((d) => d.proposal_id === p.id);
+                            if (planDocs.length === 0) return null;
+                            return (
+                              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                                <span className="text-[11px] font-bold text-slate-500">Plan Docs:</span>
+                                {planDocs.map((pd) => (
+                                  <button
+                                    key={pd.id}
+                                    type="button"
+                                    onClick={() =>
+                                      void handleViewDoc(
+                                        pd.b2_file_name,
+                                        `${resolveDocLabel(pd.doc_type, pd.file_name)} — ${agreementNo}`,
+                                        `${plan?.name || 'Custom Plan'} (${p.proposal_no}) • ${cleanDocFileName(pd.file_name)}`
+                                      )
+                                    }
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-[#0D4A1F] text-[11px] font-bold cursor-pointer"
+                                  >
+                                    <FileText className="w-3 h-3" />
+                                    {resolveDocLabel(pd.doc_type, pd.file_name)}: {cleanDocFileName(pd.file_name)}
+                                  </button>
+                                ))}
+                              </div>
+                            );
+                          })()}
+
                           {/* Installment Progress Bar */}
                           <div>
                             <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600 mb-1">
@@ -1501,6 +1599,25 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
                             ))}
                           </select>
 
+                          {invProposals.length > 0 && (
+                            <select
+                              value={stagedDocProposalId}
+                              onChange={(e) => setStagedDocProposalId(e.target.value)}
+                              className="rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-xs font-semibold text-slate-800 max-w-xs"
+                            >
+                              <option value="">Master Investor KYC (All Plans)</option>
+                              {invProposals.map((p, idx) => {
+                                const pl = plans.find((x) => x.id === p.plan_id);
+                                const agrNo = resolveProposalAgreementNo(p, agreementMap);
+                                return (
+                                  <option key={p.id} value={p.id}>
+                                    Plan {idx + 1}: {agrNo} • {pl?.name || 'Custom'} ({formatLKR(p.principal_amount, true)})
+                                  </option>
+                                );
+                              })}
+                            </select>
+                          )}
+
                           <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-dashed border-[#0D4A1F]/40 bg-white text-xs font-semibold text-slate-700 hover:border-[#0D4A1F]">
                             <Upload className="w-3.5 h-3.5 text-[#0D4A1F]" />
                             <span>
@@ -1515,9 +1632,20 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
                                 const f = ev.target.files?.[0] || null;
                                 setStagedDocFile(f);
                                 setDocNotice(null);
+                                ev.target.value = '';
                               }}
                             />
                           </label>
+
+                          {stagedDocFile && !uploading && (
+                            <button
+                              type="button"
+                              onClick={() => setStagedDocFile(null)}
+                              className="px-2.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 text-xs font-bold text-rose-600 cursor-pointer"
+                            >
+                              Clear / Re-do
+                            </button>
+                          )}
 
                           <button
                             type="button"
@@ -1530,38 +1658,89 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
                         </div>
                       )}
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        {invDocs.map((doc) => (
-                          <div
-                            key={doc.id}
-                            className="p-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] flex items-center justify-between gap-2"
-                          >
-                            <div className="min-w-0">
-                              <div className="text-xs font-extrabold text-[#0D4A1F] uppercase">
-                                {resolveDocLabel(doc.doc_type, doc.file_name)}
-                              </div>
-                              <div className="text-xs text-slate-600 truncate">{cleanDocFileName(doc.file_name)}</div>
-                              {doc.created_at && (
-                                <div className="text-[10px] text-slate-400">
-                                  Saved {doc.created_at.slice(0, 10)}
-                                </div>
-                              )}
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void handleViewDoc(
-                                  doc.b2_file_name,
-                                  `${resolveDocLabel(doc.doc_type, doc.file_name)} — ${selectedInvestor.full_name}`,
-                                  cleanDocFileName(doc.file_name)
-                                )
-                              }
-                              className="px-3 py-1.5 rounded-lg bg-[#0D4A1F] text-[#C4E344] text-xs font-bold shrink-0 cursor-pointer"
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        {invDocs.map((doc) => {
+                          const linkedProp = doc.proposal_id
+                            ? invProposals.find((p) => p.id === doc.proposal_id) || null
+                            : null;
+                          const linkedPlan = linkedProp ? plans.find((x) => x.id === linkedProp.plan_id) || null : null;
+                          const linkedAgr = linkedProp ? resolveProposalAgreementNo(linkedProp, agreementMap) : null;
+                          const planTagText = linkedProp
+                            ? `${linkedAgr} • ${linkedPlan?.name || linkedProp.proposal_no} (${formatLKR(linkedProp.principal_amount, true)})`
+                            : 'Master Investor KYC';
+                          return (
+                            <div
+                              key={doc.id}
+                              className="p-3.5 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] flex flex-col justify-between gap-2.5"
                             >
-                              View / Print
-                            </button>
-                          </div>
-                        ))}
+                              <div className="min-w-0 space-y-1">
+                                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                  <span className="text-xs font-extrabold text-[#0D4A1F] uppercase">
+                                    {resolveDocLabel(doc.doc_type, doc.file_name)}
+                                  </span>
+                                  <span
+                                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                      linkedProp
+                                        ? 'bg-emerald-100 text-[#0D4A1F]'
+                                        : 'bg-slate-200/70 text-slate-700'
+                                    }`}
+                                  >
+                                    {planTagText}
+                                  </span>
+                                </div>
+                                <div className="text-xs text-slate-600 truncate">{cleanDocFileName(doc.file_name)}</div>
+                                {doc.created_at && (
+                                  <div className="text-[10px] text-slate-400">
+                                    Saved {doc.created_at.slice(0, 10)}
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1 border-t border-slate-200/70">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleViewDoc(
+                                      doc.b2_file_name,
+                                      `${resolveDocLabel(doc.doc_type, doc.file_name)} — ${selectedInvestor.full_name}`,
+                                      `${planTagText} • ${cleanDocFileName(doc.file_name)}`
+                                    )
+                                  }
+                                  className="px-3 py-1.5 rounded-lg bg-[#0D4A1F] text-[#C4E344] text-xs font-bold cursor-pointer"
+                                >
+                                  View / Print
+                                </button>
+                                {canPerform(permissions, 'investors', 'upload_kyc') && (
+                                  <label className="cursor-pointer inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 text-xs font-bold text-[#0D4A1F]">
+                                    <RotateCcw className="w-3 h-3" /> Re-do
+                                    <input
+                                      type="file"
+                                      accept="image/*,.pdf"
+                                      disabled={uploading}
+                                      className="hidden"
+                                      onChange={(ev) => {
+                                        const f = ev.target.files?.[0];
+                                        if (f) void handleReplaceSavedDoc(selectedInvestor.id, doc, f);
+                                        ev.target.value = '';
+                                      }}
+                                    />
+                                  </label>
+                                )}
+                                {(canDeleteInvestors || canPerform(permissions, 'investors', 'upload_kyc')) && (
+                                  <button
+                                    type="button"
+                                    disabled={uploading}
+                                    onClick={() => void handleDeleteSavedDoc(doc)}
+                                    title="Delete Document"
+                                    className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
                         {invDocs.length === 0 && (
                           <p className="text-xs text-slate-400 col-span-2 py-2">
                             No KYC documents or signatures saved yet for this investor.
@@ -1885,21 +2064,43 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
                     </div>
 
                     {stagedRegDocs.length > 0 && (
-                      <div className="flex flex-wrap gap-2 pt-1">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
                         {stagedRegDocs.map((d, idx) => (
-                          <span
-                            key={idx}
-                            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0D4A1F] text-[#C4E344] text-xs font-bold"
+                          <div
+                            key={`${d.id}-${idx}`}
+                            className="flex items-center justify-between gap-2 rounded-xl bg-white border border-emerald-200 px-3 py-2 text-xs shadow-2xs"
                           >
-                            {d.label}: {d.file.name}
-                            <button
-                              type="button"
-                              onClick={() => setStagedRegDocs((prev) => prev.filter((_, i) => i !== idx))}
-                              className="text-white hover:text-rose-200 cursor-pointer font-bold"
-                            >
-                              ×
-                            </button>
-                          </span>
+                            <div className="min-w-0">
+                              <div className="font-bold text-[#0D4A1F]">{d.label}</div>
+                              <div className="text-[11px] text-slate-500 truncate">{d.file.name}</div>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <label className="cursor-pointer inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 hover:bg-emerald-50 border border-slate-200 text-[11px] font-bold text-[#0D4A1F]">
+                                <RotateCcw className="w-3 h-3" /> Re-do
+                                <input
+                                  type="file"
+                                  accept="image/*,.pdf"
+                                  className="hidden"
+                                  onChange={(ev) => {
+                                    const newFile = ev.target.files?.[0];
+                                    if (newFile) {
+                                      setStagedRegDocs((prev) =>
+                                        prev.map((item, i) => (i === idx ? { ...item, file: newFile } : item))
+                                      );
+                                    }
+                                    ev.target.value = '';
+                                  }}
+                                />
+                              </label>
+                              <button
+                                type="button"
+                                onClick={() => setStagedRegDocs((prev) => prev.filter((_, i) => i !== idx))}
+                                className="p-1 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
                         ))}
                       </div>
                     )}

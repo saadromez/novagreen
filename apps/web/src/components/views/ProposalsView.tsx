@@ -239,8 +239,15 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
     bank_account_holder: '',
   });
   const [kycFiles, setKycFiles] = useState<
-    Array<{ docType: DocType; label?: string; tag?: 'DRIVING_LICENSE' | 'SIGNATURE'; file: File }>
+    Array<{
+      docType: DocType;
+      label?: string;
+      tag?: 'DRIVING_LICENSE' | 'SIGNATURE';
+      file: File;
+      replaceDocId?: string;
+    }>
   >([]);
+  const [showRedoExistingKyc, setShowRedoExistingKyc] = useState(false);
 
   const [planId, setPlanId] = useState<string>(plans[0]?.id || '');
   const [principalAmount, setPrincipalAmount] = useState<number>(1000000);
@@ -252,6 +259,18 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
   const [propApprovalMode, setPropApprovalMode] = useState<'hierarchical' | 'direct_to_admin'>(approvalMode);
 
   const selectedPlan = useMemo(() => plans.find((p) => p.id === planId), [plans, planId]);
+
+  const existingInvestorKycDocs = useMemo(() => {
+    if (investorMode !== 'existing' || !investorId) return [];
+    return investorDocuments
+      .filter((d) => d.investor_id === investorId && !d.file_name.startsWith('[PAYOUT_RECEIPT:'))
+      .sort((a, b) => (a.created_at || '').localeCompare(b.created_at || ''));
+  }, [investorMode, investorId, investorDocuments]);
+
+  useEffect(() => {
+    setShowRedoExistingKyc(false);
+    setKycFiles([]);
+  }, [investorId, investorMode]);
 
   const filteredPickerInvestors = useMemo(() => {
     const q = investorPickerSearch.trim();
@@ -524,6 +543,13 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
         });
         if (docErr) {
           throw new Error(docErr.message || 'Could not record saved document metadata');
+        }
+        if (item.replaceDocId) {
+          await apiFetch('/api/admin/delete', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ entityType: 'investor_document', id: item.replaceDocId }),
+          }).catch(() => {});
         }
       }
 
@@ -1178,71 +1204,192 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                     </div>
                   )}
 
-                  {/* Full KYC & ID Upload Dropzone */}
-                  <div className="p-4 rounded-xl border border-dashed border-[#0D4A1F]/40 bg-[#F8FAFC] space-y-3">
-                    <div>
-                      <span className="text-xs font-extrabold text-[#0D4A1F] flex items-center gap-1.5">
-                        <Upload className="w-4 h-4" /> Attach NIC, Driving License, Passport, Photo, Signature &amp; Agreement (Auto WebP / PDF)
-                      </span>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
-                        Images are automatically optimized to WebP when submitted.
-                      </p>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      {(
-                        [
-                          { docType: 'nic_front' as DocType, label: 'NIC Front' },
-                          { docType: 'nic_back' as DocType, label: 'NIC Back' },
-                          { docType: 'other' as DocType, label: 'Driving License', tag: 'DRIVING_LICENSE' as const },
-                          { docType: 'passport' as DocType, label: 'Passport' },
-                          { docType: 'photo' as DocType, label: 'Investor Photo' },
-                          { docType: 'other' as DocType, label: 'Investor Signature', tag: 'SIGNATURE' as const },
-                          { docType: 'signed_agreement' as DocType, label: 'Signed Agreement' },
-                        ]
-                      ).map((opt) => (
-                        <label
-                          key={opt.label}
-                          className="cursor-pointer px-3 py-1.5 rounded-lg bg-white border border-[#E2E8F0] hover:border-[#0D4A1F] text-xs font-bold text-[#0D4A1F]"
-                        >
-                          + {opt.label}
-                          <input
-                            type="file"
-                            accept="image/*,.pdf"
-                            className="hidden"
-                            onChange={(ev) => {
-                              const file = ev.target.files?.[0];
-                              if (file) {
-                                setKycFiles((prev) => [
-                                  ...prev,
-                                  { docType: opt.docType, label: opt.label, tag: opt.tag, file },
-                                ]);
-                              }
-                              ev.target.value = '';
-                            }}
-                          />
-                        </label>
-                      ))}
-                    </div>
-                    {kycFiles.length > 0 && (
-                      <div className="flex flex-wrap gap-2 pt-1">
-                        {kycFiles.map((k, idx) => (
-                          <span
-                            key={idx}
-                            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0D4A1F] text-[#C4E344] text-xs font-bold"
+                  {/* Existing Investor Auto-Loaded KYC (No re-upload needed unless Re-doing) */}
+                  {investorMode === 'existing' && investorId && (
+                    <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/50 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="text-xs font-extrabold text-[#0D4A1F] flex items-center gap-2">
+                            <span>Existing Investor KYC On File ({existingInvestorKycDocs.length})</span>
+                            {existingInvestorKycDocs.length > 0 && (
+                              <span className="px-2 py-0.5 rounded-full bg-[#0D4A1F] text-[#C4E344] text-[10px] font-bold">
+                                Loaded from Earliest KYC ✓ No re-upload needed
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-slate-600 mt-0.5">
+                            {existingInvestorKycDocs.length > 0
+                              ? 'Existing KYC documents are reused automatically for this deal. Only re-do if a document expired or needs correction.'
+                              : 'No KYC documents are on file yet for this investor. You can upload them below if needed.'}
+                          </p>
+                        </div>
+                        {existingInvestorKycDocs.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setShowRedoExistingKyc((v) => !v)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-300 bg-white hover:bg-emerald-50 text-[#0D4A1F] text-xs font-bold cursor-pointer"
                           >
-                            {k.label || k.docType.replace('_', ' ')}: {k.file.name}
-                            <button
-                              type="button"
-                              onClick={() => setKycFiles((prev) => prev.filter((_, i) => i !== idx))}
-                              className="text-white hover:text-rose-200 cursor-pointer"
-                            >
-                              <X className="w-3.5 h-3.5" />
-                            </button>
-                          </span>
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            {showRedoExistingKyc ? 'Hide KYC Uploader' : 'Re-do / Add KYC'}
+                          </button>
+                        )}
+                      </div>
+
+                      {existingInvestorKycDocs.length > 0 && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {existingInvestorKycDocs.map((doc) => {
+                            const label = doc.file_name.startsWith('[DRIVING_LICENSE]')
+                              ? 'Driving License'
+                              : doc.file_name.startsWith('[SIGNATURE]')
+                              ? 'Investor Signature'
+                              : doc.doc_type.replace(/_/g, ' ');
+                            const cleanName = doc.file_name.replace(/^\[(DRIVING_LICENSE|SIGNATURE)\]\s*/i, '');
+                            const queuedReplace = kycFiles.find((k) => k.replaceDocId === doc.id);
+                            return (
+                              <div
+                                key={doc.id}
+                                className="flex items-center justify-between gap-2 rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs"
+                              >
+                                <div className="min-w-0">
+                                  <div className="font-bold text-slate-900 capitalize">{label}</div>
+                                  <div className="text-[11px] text-slate-500 truncate">{cleanName}</div>
+                                  {doc.created_at && (
+                                    <div className="text-[10px] text-slate-400">On file since {doc.created_at.slice(0, 10)}</div>
+                                  )}
+                                </div>
+                                <label className="cursor-pointer shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 text-[11px] font-bold text-[#0D4A1F]">
+                                  <RotateCcw className="w-3 h-3" />
+                                  {queuedReplace ? 'Redo Queued ✓' : 'Re-do'}
+                                  <input
+                                    type="file"
+                                    accept="image/*,.pdf"
+                                    className="hidden"
+                                    onChange={(ev) => {
+                                      const f = ev.target.files?.[0];
+                                      if (f) {
+                                        const tag = doc.file_name.startsWith('[DRIVING_LICENSE]')
+                                          ? ('DRIVING_LICENSE' as const)
+                                          : doc.file_name.startsWith('[SIGNATURE]')
+                                          ? ('SIGNATURE' as const)
+                                          : undefined;
+                                        setKycFiles((prev) => [
+                                          ...prev.filter((x) => x.replaceDocId !== doc.id),
+                                          { docType: doc.doc_type, label, tag, file: f, replaceDocId: doc.id },
+                                        ]);
+                                        setShowRedoExistingKyc(true);
+                                      }
+                                      ev.target.value = '';
+                                    }}
+                                  />
+                                </label>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Full KYC & ID Upload Dropzone (Always shown for New Investor; shown for Existing when Re-doing or empty) */}
+                  {(investorMode === 'new' || showRedoExistingKyc || existingInvestorKycDocs.length === 0 || kycFiles.length > 0) && (
+                    <div className="p-4 rounded-xl border border-dashed border-[#0D4A1F]/40 bg-[#F8FAFC] space-y-3">
+                      <div>
+                        <span className="text-xs font-extrabold text-[#0D4A1F] flex items-center gap-1.5">
+                          <Upload className="w-4 h-4" />{' '}
+                          {investorMode === 'existing'
+                            ? 'Upload Updated / Replacement KYC or New Signed Agreement (WebP / PDF)'
+                            : 'Attach NIC, Driving License, Passport, Photo, Signature & Agreement (Auto WebP / PDF)'}
+                        </span>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          Images automatically compress to WebP. Need to fix a blurry upload? Click <strong>Re-do</strong> on any file below.
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {(
+                          [
+                            { docType: 'nic_front' as DocType, label: 'NIC Front' },
+                            { docType: 'nic_back' as DocType, label: 'NIC Back' },
+                            { docType: 'other' as DocType, label: 'Driving License', tag: 'DRIVING_LICENSE' as const },
+                            { docType: 'passport' as DocType, label: 'Passport' },
+                            { docType: 'photo' as DocType, label: 'Investor Photo' },
+                            { docType: 'other' as DocType, label: 'Investor Signature', tag: 'SIGNATURE' as const },
+                            { docType: 'signed_agreement' as DocType, label: 'Signed Agreement' },
+                          ]
+                        ).map((opt) => (
+                          <label
+                            key={opt.label}
+                            className="cursor-pointer px-3 py-1.5 rounded-lg bg-white border border-[#E2E8F0] hover:border-[#0D4A1F] text-xs font-bold text-[#0D4A1F]"
+                          >
+                            + {opt.label}
+                            <input
+                              type="file"
+                              accept="image/*,.pdf"
+                              className="hidden"
+                              onChange={(ev) => {
+                                const file = ev.target.files?.[0];
+                                if (file) {
+                                  setKycFiles((prev) => [
+                                    ...prev,
+                                    { docType: opt.docType, label: opt.label, tag: opt.tag, file },
+                                  ]);
+                                }
+                                ev.target.value = '';
+                              }}
+                            />
+                          </label>
                         ))}
                       </div>
-                    )}
-                  </div>
+                      {kycFiles.length > 0 && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                          {kycFiles.map((k, idx) => (
+                            <div
+                              key={`${k.label}-${idx}`}
+                              className="flex items-center justify-between gap-2 rounded-xl bg-white border border-emerald-200 px-3 py-2 text-xs shadow-2xs"
+                            >
+                              <div className="min-w-0">
+                                <div className="font-bold text-[#0D4A1F] flex items-center gap-1.5">
+                                  <span>{k.label || k.docType.replace('_', ' ')}</span>
+                                  {k.replaceDocId && (
+                                    <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px]">
+                                      Replacing
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[11px] text-slate-500 truncate">{k.file.name}</div>
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <label className="cursor-pointer inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 hover:bg-emerald-50 border border-slate-200 text-[11px] font-bold text-[#0D4A1F]">
+                                  <RotateCcw className="w-3 h-3" /> Re-do
+                                  <input
+                                    type="file"
+                                    accept="image/*,.pdf"
+                                    className="hidden"
+                                    onChange={(ev) => {
+                                      const newFile = ev.target.files?.[0];
+                                      if (newFile) {
+                                        setKycFiles((prev) =>
+                                          prev.map((item, i) => (i === idx ? { ...item, file: newFile } : item))
+                                        );
+                                      }
+                                      ev.target.value = '';
+                                    }}
+                                  />
+                                </label>
+                                <button
+                                  type="button"
+                                  title="Remove upload"
+                                  onClick={() => setKycFiles((prev) => prev.filter((_, i) => i !== idx))}
+                                  className="p-1 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 
