@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('novagreenDesktop', {
   appVersion: '1.0.0',
   isDesktop: true,
   getAppVersion: () => ipcRenderer.invoke('desktop:get-app-version'),
+  getUpdateStatus: () => ipcRenderer.invoke('desktop:get-update-status'),
   windowMinimize: () => ipcRenderer.invoke('desktop:window-minimize'),
   windowToggleMaximize: () => ipcRenderer.invoke('desktop:window-toggle-maximize'),
   windowClose: () => ipcRenderer.invoke('desktop:window-close'),

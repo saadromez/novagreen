@@ -64,6 +64,7 @@ interface DesktopBridge {
   platform?: string;
   appVersion?: string;
   getAppVersion?: () => Promise<string>;
+  getUpdateStatus?: () => Promise<{ stage: string; percent?: number; message?: string } | null>;
   getPrinters?: () => Promise<Array<{ name: string; displayName: string; isDefault: boolean }>>;
   openExternal?: (url: string) => Promise<{ ok: boolean }>;
   checkDeltaUpdates?: (p: { apiOrigin: string }) => Promise<{
@@ -219,6 +220,11 @@ export function SettingsView() {
       }).catch(() => {});
     } else if (bridge?.appVersion) {
       setDesktopVersion(bridge.appVersion);
+    }
+    if (bridge?.getUpdateStatus) {
+      void bridge.getUpdateStatus().then((st) => {
+        if (st) setUpdateProgress(st);
+      }).catch(() => {});
     }
     const unsub = bridge?.onUpdateStatus?.((st) => {
       setUpdateProgress(st);
@@ -1077,7 +1083,10 @@ export function SettingsView() {
                 </div>
 
                 <div className="flex flex-wrap gap-2 pt-1">
-                  {updateCheckInfo.updateAvailable && isDesktopApp && (
+                  {updateCheckInfo.updateAvailable &&
+                    isDesktopApp &&
+                    updateProgress?.stage !== 'downloading' &&
+                    updateProgress?.stage !== 'ready' && (
                     <button
                       type="button"
                       onClick={handleInstallDeltaUpdate}

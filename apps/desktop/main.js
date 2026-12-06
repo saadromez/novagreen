@@ -10,6 +10,8 @@ const { autoUpdater } = require('electron-updater');
 let mainWindow = null;
 let serverProc = null;
 let blockmapUpdateDownloaded = false;
+let blockmapDownloading = false;
+let lastUpdateStatus = null;
 
 autoUpdater.autoDownload = true;
 autoUpdater.autoInstallOnAppQuit = true;
@@ -54,6 +56,11 @@ function saveDeltaHashes(hashes) {
 }
 
 function sendUpdateStatus(payload) {
+  lastUpdateStatus = payload;
+  if (payload && payload.stage === 'downloading') blockmapDownloading = true;
+  if (payload && (payload.stage === 'ready' || payload.stage === 'error' || payload.stage === 'none')) {
+    blockmapDownloading = false;
+  }
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('desktop:update-status', payload);
   }
@@ -509,6 +516,7 @@ ipcMain.handle('desktop:open-external', async (_ev, targetUrl) => {
 });
 
 ipcMain.handle('desktop:get-app-version', () => app.getVersion());
+ipcMain.handle('desktop:get-update-status', () => lastUpdateStatus);
 
 // GitHub Releases & Differential Blockmap Update Checker (with Optional Delta Feed)
 ipcMain.handle('desktop:check-delta-updates', async (_ev, payload) => {
@@ -603,7 +611,12 @@ ipcMain.handle('desktop:download-delta-update', async (_ev, payload) => {
       return { ok: true, downloadedBytes: 0, filesApplied: 0 };
     }
 
+    if (blockmapDownloading) {
+      return { ok: true, downloadedBytes: 0, filesApplied: 0 };
+    }
+
     if (payload?.blockmapAvailable && app.isPackaged) {
+      blockmapDownloading = true;
       await autoUpdater.downloadUpdate();
       return { ok: true, downloadedBytes: 0, filesApplied: 1 };
     }

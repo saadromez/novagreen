@@ -55,6 +55,7 @@ jobs:
           npx --workspace=apps/desktop electron-builder --win --publish always
 
   build-android-apk:
+    needs: build-windows-desktop
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
