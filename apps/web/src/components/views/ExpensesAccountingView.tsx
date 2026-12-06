@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { Receipt, Plus, Download, FileText, BookOpen, Upload, X, CheckCircle2, Eye, Printer } from 'lucide-react';
+import { Receipt, Plus, Download, FileText, BookOpen, Upload, X, CheckCircle2, Eye, Printer, Calculator } from 'lucide-react';
 import { calculateCapitalPoolAndPnL, canPerform, formatLKR, type Expense, type ExpenseScope } from '@novagreen/shared';
 import { useApp } from '@/components/AppProvider';
 import { getSupabaseBrowser } from '@/lib/supabase';
@@ -9,9 +9,10 @@ import { exportBrandedPdf, exportExpenseVoucherPdf, exportMultiSheetExcel } from
 import { optimizeUploadFileToWebp } from '@/lib/imageWebp';
 import { ReceiptPreviewModal, useReceiptPreview } from '@/components/ReceiptPreviewModal';
 import { SriLankaAccountingSuitePanel } from '@/components/SriLankaAccountingSuitePanel';
+import { SalarySheetsPanel } from '@/components/SalarySheetsPanel';
 import { InfoTip } from '@/components/InfoTip';
 
-export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab?: 'expenses' | 'accounting' }) {
+export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab?: 'expenses' | 'salary' | 'accounting' }) {
   const {
     currentUser,
     permissions,
@@ -29,7 +30,7 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
     apiFetch,
   } = useApp();
 
-  const [tab, setTab] = useState<'expenses' | 'accounting'>(defaultTab);
+  const [tab, setTab] = useState<'expenses' | 'salary' | 'accounting'>(defaultTab);
   const [scopeFilter, setScopeFilter] = useState<'all' | ExpenseScope>('all');
   const [showAddExp, setShowAddExp] = useState(false);
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
@@ -394,12 +395,14 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <h1 className="text-2xl font-bold text-slate-900">
-            {tab === 'expenses' ? 'Expenses' : 'Accounting'}
+            {tab === 'expenses' ? 'Expenses' : tab === 'salary' ? 'Salary Sheets' : 'Accounting'}
           </h1>
           <InfoTip
             text={
               tab === 'expenses'
                 ? 'Manage general, branch & project operational expenses with receipts and approvals.'
+                : tab === 'salary'
+                ? 'Customizable monthly staff salary sheets with custom allowances, bonuses, deductions, Excel/PDF exports & individual payslips.'
                 : 'Financial statements, ledger entries, investor liabilities & audit trail.'
             }
           />
@@ -414,6 +417,14 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
               }`}
             >
               <Receipt className="w-3.5 h-3.5" /> Expenses
+            </button>
+            <button
+              onClick={() => setTab('salary')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition ${
+                tab === 'salary' ? 'bg-[#16A34A] text-white' : 'text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              <Calculator className="w-3.5 h-3.5" /> Salary Sheets
             </button>
             <button
               onClick={() => setTab('accounting')}
@@ -435,7 +446,9 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
         </div>
       </div>
 
-      {tab === 'expenses' ? (
+      {tab === 'salary' ? (
+        <SalarySheetsPanel />
+      ) : tab === 'expenses' ? (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex gap-2">

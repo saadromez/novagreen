@@ -1492,3 +1492,129 @@ export async function exportExpenseVoucherPdf(params: {
 
   doc.save(`NGZ_Expense_Voucher_${params.expenseCode}.pdf`);
 }
+
+export async function exportEmployeePayslipPdf(params: {
+  payrollMonth: string;
+  monthLabel: string;
+  status: string;
+  employeeName: string;
+  employeeCode: string;
+  designation: string;
+  branchOrTerritory: string;
+  mobile?: string | null;
+  earnings: Array<{ label: string; amount: number }>;
+  deductions: Array<{ label: string; amount: number }>;
+  grossEarnings: number;
+  totalDeductions: number;
+  netSalary: number;
+  notes?: string;
+}) {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+  const pw = doc.internal.pageSize.getWidth();
+  const logoUrl = await fetchNgzLogoDataUrl();
+  drawPdfWatermark(doc, logoUrl, 300);
+
+  doc.setFillColor(13, 74, 31);
+  doc.rect(0, 0, pw, 86, 'F');
+  doc.setFillColor(196, 227, 68);
+  doc.rect(0, 86, pw, 4, 'F');
+
+  if (logoUrl) {
+    doc.setFillColor(255, 255, 255);
+    doc.roundedRect(30, 14, 56, 56, 8, 8, 'F');
+    doc.addImage(logoUrl, 'PNG', 34, 18, 48, 48);
+  }
+
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(15);
+  doc.text('NOVA GREEN ZEST (PVT) LTD', 98, 36);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.text('Official Employee Monthly Payslip & Compensation Statement', 98, 52);
+  doc.text('Head Office: No. 86/C/1/1, Barns Rathwaththa Mawatha, Balangoda', 98, 66);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(12);
+  doc.setTextColor(196, 227, 68);
+  doc.text(params.monthLabel.toUpperCase(), pw - 32, 38, { align: 'right' });
+  doc.setTextColor(255, 255, 255);
+  doc.setFontSize(8.5);
+  doc.text(`Employee ID: ${params.employeeCode}`, pw - 32, 54, { align: 'right' });
+  doc.text(`Status: ${params.status.toUpperCase()}`, pw - 32, 68, { align: 'right' });
+
+  autoTable(doc, {
+    startY: 108,
+    head: [['Employee Details', '']],
+    body: [
+      ['Full Name', params.employeeName],
+      ['Designation / Role', params.designation],
+      ['Territory / Branch', params.branchOrTerritory],
+      ['Mobile Number', params.mobile || '—'],
+    ],
+    theme: 'grid',
+    styles: { fontSize: 9, cellPadding: 5.5 },
+    headStyles: { fillColor: [13, 74, 31], textColor: [255, 255, 255], fontStyle: 'bold' },
+    columnStyles: { 0: { cellWidth: 155, fontStyle: 'bold' } },
+  });
+
+  const afterInfoY = ((doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY || 220) + 14;
+  const maxRows = Math.max(params.earnings.length, params.deductions.length, 1);
+  const compRows: Array<[string, string, string, string]> = [];
+  for (let i = 0; i < maxRows; i++) {
+    const e = params.earnings[i];
+    const d = params.deductions[i];
+    compRows.push([
+      e ? e.label : '',
+      e ? formatLKR(e.amount) : '',
+      d ? d.label : '',
+      d ? formatLKR(d.amount) : '',
+    ]);
+  }
+  compRows.push([
+    'TOTAL GROSS EARNINGS',
+    formatLKR(params.grossEarnings),
+    'TOTAL DEDUCTIONS',
+    formatLKR(params.totalDeductions),
+  ]);
+
+  autoTable(doc, {
+    startY: afterInfoY,
+    head: [['Earnings / Allowances & Bonuses', 'Amount (LKR)', 'Deductions & Recoveries', 'Amount (LKR)']],
+    body: compRows,
+    theme: 'grid',
+    styles: { fontSize: 8.8, cellPadding: 6 },
+    headStyles: { fillColor: [13, 74, 31], textColor: [255, 255, 255], fontStyle: 'bold' },
+    columnStyles: {
+      1: { halign: 'right' },
+      3: { halign: 'right' },
+    },
+  });
+
+  const afterCompY = ((doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY || 420) + 14;
+  autoTable(doc, {
+    startY: afterCompY,
+    head: [['Net Salary Summary', 'Amount / Details']],
+    body: [
+      ['Net Payable Salary (LKR)', formatLKR(params.netSalary)],
+      ['Net Amount in Words', numberToWordsLKR(Math.max(0, params.netSalary))],
+      ...(params.notes ? [['Payroll Notes', params.notes]] : []),
+    ],
+    theme: 'grid',
+    styles: { fontSize: 9.2, cellPadding: 6.5 },
+    headStyles: { fillColor: [22, 163, 74], textColor: [255, 255, 255], fontStyle: 'bold' },
+    columnStyles: { 0: { cellWidth: 165, fontStyle: 'bold' }, 1: { fontStyle: 'bold' } },
+  });
+
+  const sigY = ((doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY || 560) + 52;
+  doc.setDrawColor(148, 163, 184);
+  doc.line(36, sigY, 205, sigY);
+  doc.line(pw - 205, sigY, pw - 36, sigY);
+  doc.setFontSize(8.5);
+  doc.setTextColor(71, 85, 105);
+  doc.text('Authorized Finance / Director', 36, sigY + 14);
+  doc.text('Employee Acknowledgement Signature', pw - 205, sigY + 14);
+
+  const safeName = params.employeeName.replace(/[^a-zA-Z0-9_-]+/g, '_');
+  doc.save(`NGZ_Payslip_${params.payrollMonth}_${safeName}.pdf`);
+}

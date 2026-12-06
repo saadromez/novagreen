@@ -29,6 +29,7 @@ import {
   Minus,
   Square,
   MessageSquare,
+  Calculator,
 } from 'lucide-react';
 import {
   canPerform,
@@ -431,6 +432,15 @@ export function NovaGreenShell() {
         { id: 'payouts', label: 'Payouts & Comm.', icon: Percent, show: canPerform(permissions, 'payouts', 'view') || canPerform(permissions, 'commissions', 'view_own') },
         { id: 'projects', label: 'Projects & Farms', icon: Sprout, show: canPerform(permissions, 'projects', 'view') },
         { id: 'expenses', label: 'Expenses', icon: Receipt, show: canPerform(permissions, 'expenses', 'view') },
+        {
+          id: 'salary',
+          label: 'Salary Sheets',
+          icon: Calculator,
+          show:
+            currentUser.role === 'super_admin' ||
+            canPerform(permissions, 'expenses', 'approve') ||
+            canPerform(permissions, 'accounting', 'export_excel'),
+        },
         { id: 'accounting', label: 'Accounting & Tax', icon: BookOpen, show: canPerform(permissions, 'accounting', 'view_pnl') || canPerform(permissions, 'accounting', 'export_pdf') },
       ],
     },
@@ -934,8 +944,9 @@ export function NovaGreenShell() {
             {activeTab === 'sms' && <SmsCenterView searchQuery={searchQuery} />}
             {activeTab === 'payouts' && <PayoutsCommissionsView searchQuery={searchQuery} />}
             {activeTab === 'projects' && <ProjectsCapitalView />}
-            {activeTab === 'expenses' && <ExpensesAccountingView defaultTab="expenses" />}
-            {activeTab === 'accounting' && <ExpensesAccountingView defaultTab="accounting" />}
+            {activeTab === 'expenses' && <ExpensesAccountingView key="expenses" defaultTab="expenses" />}
+            {activeTab === 'salary' && <ExpensesAccountingView key="salary" defaultTab="salary" />}
+            {activeTab === 'accounting' && <ExpensesAccountingView key="accounting" defaultTab="accounting" />}
             {activeTab === 'admin' && <AdminHierarchyView />}
             {activeTab === 'settings' && <SettingsView />}
           </div>
