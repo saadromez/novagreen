@@ -55,6 +55,25 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
     vendor_name: '',
   });
 
+  const scopedProposals = useMemo(
+    () => proposals.filter((p) => hierarchyScope.canSeeProposal(p)),
+    [proposals, hierarchyScope]
+  );
+  const scopedProposalIds = useMemo(() => new Set(scopedProposals.map((p) => p.id)), [scopedProposals]);
+  const scopedInvestors = useMemo(
+    () => investors.filter((inv) => hierarchyScope.canSeeInvestor(inv, scopedProposals)),
+    [investors, hierarchyScope, scopedProposals]
+  );
+  const scopedInvestorIds = useMemo(() => new Set(scopedInvestors.map((i) => i.id)), [scopedInvestors]);
+  const scopedCommissions = useMemo(
+    () => commissions.filter((c) => hierarchyScope.canSeeCommission(c)),
+    [commissions, hierarchyScope]
+  );
+  const scopedPayouts = useMemo(
+    () => payouts.filter((pay) => hierarchyScope.canSeePayout(pay, scopedProposalIds, scopedInvestorIds)),
+    [payouts, hierarchyScope, scopedProposalIds, scopedInvestorIds]
+  );
+
   const scopedExpenses = useMemo(
     () => expenses.filter((e) => hierarchyScope.canSeeExpense(e)),
     [expenses, hierarchyScope]
@@ -63,15 +82,15 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
   const summary = useMemo(
     () =>
       calculateCapitalPoolAndPnL({
-        proposals,
-        commissions,
-        projects,
-        allocations,
-        revenues,
+        proposals: scopedProposals,
+        commissions: scopedCommissions,
+        projects: isAdmin ? projects : [],
+        allocations: isAdmin ? allocations : [],
+        revenues: isAdmin ? revenues : [],
         expenses: scopedExpenses,
-        payouts,
+        payouts: scopedPayouts,
       }),
-    [proposals, commissions, projects, allocations, revenues, scopedExpenses, payouts]
+    [scopedProposals, scopedCommissions, isAdmin, projects, allocations, revenues, scopedExpenses, scopedPayouts]
   );
 
   const filteredExpenses = useMemo(() => {
@@ -94,10 +113,10 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
     };
     const rows: CashRow[] = [];
 
-    proposals
+    scopedProposals
       .filter((p) => p.status === 'approved')
       .forEach((p) => {
-        const inv = investors.find((i) => i.id === p.investor_id);
+        const inv = scopedInvestors.find((i) => i.id === p.investor_id);
         rows.push({
           date: p.start_date,
           type: 'INFLOW',
@@ -108,19 +127,21 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
         });
       });
 
-    revenues.forEach((r) => {
-      const prj = projects.find((p) => p.id === r.project_id);
-      rows.push({
-        date: r.received_date,
-        type: 'INFLOW',
-        category: `Project Revenue (${r.revenue_type})`,
-        description: `${prj?.name || 'Project'} — ${r.title}`,
-        inflow: Number(r.amount),
-        outflow: 0,
+    if (isAdmin) {
+      revenues.forEach((r) => {
+        const prj = projects.find((p) => p.id === r.project_id);
+        rows.push({
+          date: r.received_date,
+          type: 'INFLOW',
+          category: `Project Revenue (${r.revenue_type})`,
+          description: `${prj?.name || 'Project'} — ${r.title}`,
+          inflow: Number(r.amount),
+          outflow: 0,
+        });
       });
-    });
+    }
 
-    commissions
+    scopedCommissions
       .filter((c) => c.status === 'paid')
       .forEach((c) => {
         rows.push({
@@ -133,10 +154,10 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
         });
       });
 
-    payouts
+    scopedPayouts
       .filter((pay) => pay.status === 'paid')
       .forEach((pay) => {
-        const inv = investors.find((i) => i.id === pay.investor_id);
+        const inv = scopedInvestors.find((i) => i.id === pay.investor_id);
         rows.push({
           date: pay.paid_at?.slice(0, 10) || pay.due_date,
           type: 'OUTFLOW',
@@ -147,7 +168,7 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
         });
       });
 
-    expenses
+    scopedExpenses
       .filter((e) => e.status === 'approved')
       .forEach((e) => {
         rows.push({

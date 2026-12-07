@@ -1,9 +1,14 @@
 import type {
+  AuditLog,
   Branch,
   Commission,
   Expense,
   Investor,
+  InvestorDocument,
   InvestorPayout,
+  Project,
+  ProjectAllocation,
+  ProjectRevenue,
   Proposal,
   Region,
   RoleType,
@@ -79,6 +84,26 @@ export function buildUserHierarchyScope(params: {
     };
   }
 
+  const regionById = new Map(regions.map((r) => [r.id, r]));
+  const branchById = new Map(branches.map((b) => [b.id, b]));
+
+  const resolveEffectiveRegionId = (regionId?: string | null, branchId?: string | null): string | null => {
+    if (regionId) return regionId;
+    if (branchId) return branchById.get(branchId)?.region_id || null;
+    return null;
+  };
+
+  const resolveEffectiveZoneId = (
+    zoneId?: string | null,
+    regionId?: string | null,
+    branchId?: string | null
+  ): string | null => {
+    if (zoneId) return zoneId;
+    const effRegionId = resolveEffectiveRegionId(regionId, branchId);
+    if (effRegionId) return regionById.get(effRegionId)?.zone_id || null;
+    return null;
+  };
+
   const myLevel = ROLE_HIERARCHY_LEVEL[currentUser.role] ?? 5;
   const higherRankUserIds = new Set<string>(
     users
@@ -120,13 +145,51 @@ export function buildUserHierarchyScope(params: {
     });
   }
 
-  // Direct and transitive `reports_to_id` subordinates (same or lower rank only)
+  const isTerritoryWithinScope = (
+    zoneId?: string | null,
+    regionId?: string | null,
+    branchId?: string | null,
+    allowUnassigned = false
+  ): boolean => {
+    const effZoneId = resolveEffectiveZoneId(zoneId, regionId, branchId);
+    const effRegionId = resolveEffectiveRegionId(regionId, branchId);
+    const hasAnyTerritory = Boolean(effZoneId || effRegionId || branchId);
+    if (!hasAnyTerritory) return allowUnassigned;
+
+    if (currentUser.role === 'zonal_manager') {
+      if (effZoneId) return allowedZoneIds.has(effZoneId);
+      if (effRegionId) return allowedRegionIds.has(effRegionId);
+      if (branchId) return allowedBranchIds.has(branchId);
+      return allowUnassigned;
+    }
+    if (currentUser.role === 'regional_manager') {
+      if (effRegionId) return allowedRegionIds.has(effRegionId);
+      if (branchId) return allowedBranchIds.has(branchId);
+      if (effZoneId) return false;
+      return allowUnassigned;
+    }
+    if (currentUser.role === 'branch_manager') {
+      if (branchId) return allowedBranchIds.has(branchId);
+      return false;
+    }
+    if (currentUser.role === 'bdo') {
+      if (!currentUser.branch_id) return allowUnassigned;
+      if (branchId) return branchId === currentUser.branch_id;
+      return false;
+    }
+    return false;
+  };
+
+  // Direct and transitive `reports_to_id` subordinates (same or lower rank only, and never across another territory)
   let added = true;
   while (added) {
     added = false;
     for (const u of users) {
       if (allowedUserIds.has(u.id) || higherRankUserIds.has(u.id)) continue;
       if (u.reports_to_id && allowedUserIds.has(u.reports_to_id)) {
+        if (!isTerritoryWithinScope(u.zone_id, u.region_id, u.branch_id, true)) {
+          continue;
+        }
         allowedUserIds.add(u.id);
         added = true;
       }
@@ -140,18 +203,11 @@ export function buildUserHierarchyScope(params: {
     if (uLevel < myLevel) continue;
 
     if (currentUser.role === 'zonal_manager') {
-      if (
-        (u.zone_id && allowedZoneIds.has(u.zone_id)) ||
-        (u.region_id && allowedRegionIds.has(u.region_id)) ||
-        (u.branch_id && allowedBranchIds.has(u.branch_id))
-      ) {
+      if (isTerritoryWithinScope(u.zone_id, u.region_id, u.branch_id, false)) {
         allowedUserIds.add(u.id);
       }
     } else if (currentUser.role === 'regional_manager') {
-      if (
-        (u.region_id && allowedRegionIds.has(u.region_id)) ||
-        (u.branch_id && allowedBranchIds.has(u.branch_id))
-      ) {
+      if (isTerritoryWithinScope(u.zone_id, u.region_id, u.branch_id, false)) {
         allowedUserIds.add(u.id);
       }
     } else if (currentUser.role === 'branch_manager') {
@@ -167,39 +223,55 @@ export function buildUserHierarchyScope(params: {
   const scopedUsers = users.filter((u) => allowedUserIds.has(u.id));
 
   const canSeeProposal = (p: Proposal): boolean => {
-    if (p.bdo_id === currentUser.id || p.submitted_by === currentUser.id) return true;
+    const isOwnRecord = p.bdo_id === currentUser.id || p.submitted_by === currentUser.id;
+    const hasExplicitTerritory = Boolean(p.zone_id || p.region_id || p.branch_id);
+
+    if (isOwnRecord) {
+      // If a manager has explicit territory scope and the deal carries an explicit territory tag outside it, isolate it
+      if (hasExplicitTerritory && currentUser.role !== 'bdo') {
+        return isTerritoryWithinScope(p.zone_id, p.region_id, p.branch_id, true);
+      }
+      return true;
+    }
+
+    if (currentUser.role === 'bdo') return false;
+
+    // Exclude proposals owned by a superior-ranked manager
+    if (p.bdo_id && higherRankUserIds.has(p.bdo_id)) return false;
+    if (!p.bdo_id && p.submitted_by && higherRankUserIds.has(p.submitted_by)) return false;
+
+    // If deal explicitly belongs to another territory outside this manager's scope, block it even if staff moved
+    if (hasExplicitTerritory && !isTerritoryWithinScope(p.zone_id, p.region_id, p.branch_id, false)) {
+      return false;
+    }
+
     if ((p.bdo_id && allowedUserIds.has(p.bdo_id)) || (p.submitted_by && allowedUserIds.has(p.submitted_by))) {
+      return true;
+    }
+
+    return isTerritoryWithinScope(p.zone_id, p.region_id, p.branch_id, false);
+  };
+
+  const canSeeInvestor = (inv: Investor, visibleProposals?: Proposal[]): boolean => {
+    if (visibleProposals && visibleProposals.some((p) => p.investor_id === inv.id)) {
+      return true;
+    }
+    if (inv.created_by === currentUser.id || inv.assigned_bdo_id === currentUser.id) {
       return true;
     }
     if (currentUser.role === 'bdo') return false;
 
-    // Exclude proposals owned by a superior-ranked manager unless explicitly reporting below
-    if (p.bdo_id && higherRankUserIds.has(p.bdo_id)) return false;
-
-    if (currentUser.role === 'zonal_manager') {
-      return Boolean(
-        (p.zone_id && allowedZoneIds.has(p.zone_id)) ||
-          (p.region_id && allowedRegionIds.has(p.region_id)) ||
-          (p.branch_id && allowedBranchIds.has(p.branch_id))
-      );
+    if (inv.branch_id && !isTerritoryWithinScope(null, null, inv.branch_id, false)) {
+      return false;
     }
-    if (currentUser.role === 'regional_manager') {
-      return Boolean(
-        (p.region_id && allowedRegionIds.has(p.region_id)) ||
-          (p.branch_id && allowedBranchIds.has(p.branch_id))
-      );
+    if (
+      (inv.created_by && allowedUserIds.has(inv.created_by)) ||
+      (inv.assigned_bdo_id && allowedUserIds.has(inv.assigned_bdo_id))
+    ) {
+      return true;
     }
-    if (currentUser.role === 'branch_manager') {
-      return Boolean(p.branch_id && allowedBranchIds.has(p.branch_id));
-    }
-    return false;
-  };
-
-  const canSeeInvestor = (inv: Investor, visibleProposals?: Proposal[]): boolean => {
-    if (inv.created_by === currentUser.id) return true;
-    if (inv.created_by && allowedUserIds.has(inv.created_by)) return true;
-    if (visibleProposals) {
-      return visibleProposals.some((p) => p.investor_id === inv.id);
+    if (inv.branch_id && allowedBranchIds.has(inv.branch_id)) {
+      return true;
     }
     return false;
   };
@@ -242,3 +314,85 @@ export function buildUserHierarchyScope(params: {
     canSeePayout,
   };
 }
+
+export interface ScopedDatasetInput {
+  zones: Zone[];
+  regions: Region[];
+  branches: Branch[];
+  users: UserProfile[];
+  investors: Investor[];
+  investorDocuments?: InvestorDocument[];
+  proposals: Proposal[];
+  commissions: Commission[];
+  payouts: InvestorPayout[];
+  expenses: Expense[];
+  projects?: Project[];
+  allocations?: ProjectAllocation[];
+  revenues?: ProjectRevenue[];
+  auditLogs?: AuditLog[];
+}
+
+export interface ScopedDatasetOutput extends ScopedDatasetInput {
+  proposals: Proposal[];
+  investors: Investor[];
+  investorDocuments: InvestorDocument[];
+  commissions: Commission[];
+  payouts: InvestorPayout[];
+  expenses: Expense[];
+  auditLogs: AuditLog[];
+}
+
+/**
+ * Strips all out-of-scope records from an in-memory dataset for non-admin users.
+ * Ensures Zonal Managers, Regional Managers, Branch Managers, and BDOs never retain
+ * sibling zones', superior managers', or other branches' records in client state.
+ */
+export function filterDatasetByHierarchyScope(
+  scope: HierarchyScope,
+  dataset: ScopedDatasetInput
+): ScopedDatasetOutput {
+  if (scope.isAdmin) {
+    return {
+      ...dataset,
+      investorDocuments: dataset.investorDocuments ?? [],
+      auditLogs: dataset.auditLogs ?? [],
+    };
+  }
+
+  const proposals = dataset.proposals.filter((p) => scope.canSeeProposal(p));
+  const visibleProposalIds = new Set(proposals.map((p) => p.id));
+  const investors = dataset.investors.filter((inv) => scope.canSeeInvestor(inv, proposals));
+  const visibleInvestorIds = new Set(investors.map((inv) => inv.id));
+
+  const investorDocuments = (dataset.investorDocuments ?? []).filter(
+    (doc) =>
+      visibleInvestorIds.has(doc.investor_id) ||
+      (doc.proposal_id ? visibleProposalIds.has(doc.proposal_id) : false)
+  );
+  const commissions = dataset.commissions.filter((c) => scope.canSeeCommission(c));
+  const expenses = dataset.expenses.filter((e) => scope.canSeeExpense(e));
+  const payouts = dataset.payouts.filter((pay) =>
+    scope.canSeePayout(pay, visibleProposalIds, visibleInvestorIds)
+  );
+  const auditLogs = (dataset.auditLogs ?? []).filter(
+    (log) => Boolean(log.actor_id && scope.allowedUserIds.has(log.actor_id))
+  );
+
+  return {
+    zones: scope.scopedZones,
+    regions: scope.scopedRegions,
+    branches: scope.scopedBranches,
+    users: scope.scopedUsers,
+    investors,
+    investorDocuments,
+    proposals,
+    commissions,
+    payouts,
+    expenses,
+    projects: dataset.projects,
+    allocations: dataset.allocations,
+    revenues: dataset.revenues,
+    auditLogs,
+  };
+}
+

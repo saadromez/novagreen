@@ -347,10 +347,25 @@ export function SriLankaNativeMap({
     [focusCodes, selectedPin, zoomLevel, containerRatio]
   );
 
+  const allowedDistrictSet = useMemo(() => {
+    const s = new Set<string>();
+    zones.forEach((z) => (z.assigned_districts || []).forEach((c) => s.add(c.toUpperCase())));
+    regions.forEach((r) => (r.assigned_districts || []).forEach((c) => s.add(c.toUpperCase())));
+    branches.forEach((b) => {
+      if (b.district_code) s.add(b.district_code.toUpperCase());
+    });
+    return s;
+  }, [zones, regions, branches]);
+
   const isFocused = Boolean(
-    selectedZoneId || selectedRegionId || selectedDistrictCode || selectedBranchId || zoomLevel > 1
+    selectedDistrictCode ||
+      zoomLevel > 1 ||
+      (selectedBranchId && (!scopedOnly || selectedBranchId !== initialBranchId)) ||
+      (selectedRegionId && (!scopedOnly || selectedRegionId !== initialRegionId)) ||
+      (selectedZoneId && (!scopedOnly || selectedZoneId !== initialZoneId))
   );
-  const pinScale = isFocused ? 0.72 : 1;
+  const pinScale =
+    selectedZoneId || selectedRegionId || selectedDistrictCode || selectedBranchId || zoomLevel > 1 ? 0.72 : 1;
 
   const resetView = () => {
     setSelectedZoneId(scopedOnly ? initialZoneId : null);
@@ -404,8 +419,8 @@ export function SriLankaNativeMap({
         .forEach((b) => s.add(b.district_code!.toUpperCase()));
       return s;
     }
-    return null;
-  }, [selectedRegion, selectedZone, regions, branches]);
+    return scopedOnly ? allowedDistrictSet : null;
+  }, [selectedRegion, selectedZone, regions, branches, scopedOnly, allowedDistrictSet]);
 
   const branchTargetPct =
     selectedPin && Number(selectedPin.branch.monthly_target) > 0
@@ -449,12 +464,15 @@ export function SriLankaNativeMap({
         <G>
           {SRI_LANKA_DISTRICTS.map((d) => {
             const codeUp = d.code.toUpperCase();
-            const stat = districtStats[codeUp];
-            const isSelDist = selectedDistrictCode?.toUpperCase() === codeUp;
-            const inActiveGroup = !activeDistrictSet || activeDistrictSet.has(codeUp);
+            const isDistrictAllowed = !scopedOnly || allowedDistrictSet.has(codeUp);
+            const stat = isDistrictAllowed ? districtStats[codeUp] : undefined;
+            const isSelDist = isDistrictAllowed && selectedDistrictCode?.toUpperCase() === codeUp;
+            const inActiveGroup = isDistrictAllowed && (!activeDistrictSet || activeDistrictSet.has(codeUp));
 
             let fill = '#153821';
-            if (colorMode === 'zones') {
+            if (!isDistrictAllowed) {
+              fill = '#082012';
+            } else if (colorMode === 'zones') {
               if (stat?.zoneColor) fill = stat.zoneColor;
               else if (stat && stat.volume > 0) fill = '#4A8C38';
             } else if (colorMode === 'heat') {
@@ -472,27 +490,31 @@ export function SriLankaNativeMap({
                 key={d.code}
                 d={d.svgPath}
                 fill={fill}
-                fillOpacity={inActiveGroup ? 0.94 : 0.28}
+                fillOpacity={!isDistrictAllowed ? 0.18 : inActiveGroup ? 0.94 : 0.28}
                 stroke={isSelDist ? '#FFFFFF' : '#05170B'}
                 strokeWidth={(isSelDist ? 2.6 : 1.1) * pinScale}
-                onPress={() => {
-                  const matchedBranch = branches.find(
-                    (b) => (b.district_code || '').toUpperCase() === codeUp
-                  );
-                  const matchedRegion =
-                    regions.find((r) =>
-                      (r.assigned_districts || []).some((dc) => dc.toUpperCase() === codeUp)
-                    ) || (matchedBranch ? regions.find((r) => r.id === matchedBranch.region_id) : undefined);
-                  const matchedZone =
-                    zones.find((z) =>
-                      (z.assigned_districts || []).some((dc) => dc.toUpperCase() === codeUp)
-                    ) || (matchedRegion ? zones.find((z) => z.id === matchedRegion.zone_id) : undefined);
+                onPress={
+                  isDistrictAllowed
+                    ? () => {
+                        const matchedBranch = branches.find(
+                          (b) => (b.district_code || '').toUpperCase() === codeUp
+                        );
+                        const matchedRegion =
+                          regions.find((r) =>
+                            (r.assigned_districts || []).some((dc) => dc.toUpperCase() === codeUp)
+                          ) || (matchedBranch ? regions.find((r) => r.id === matchedBranch.region_id) : undefined);
+                        const matchedZone =
+                          zones.find((z) =>
+                            (z.assigned_districts || []).some((dc) => dc.toUpperCase() === codeUp)
+                          ) || (matchedRegion ? zones.find((z) => z.id === matchedRegion.zone_id) : undefined);
 
-                  setSelectedDistrictCode(d.code);
-                  setSelectedBranchId(null);
-                  setSelectedRegionId(matchedRegion?.id || null);
-                  setSelectedZoneId(matchedZone?.id || null);
-                }}
+                        setSelectedDistrictCode(d.code);
+                        setSelectedBranchId(null);
+                        setSelectedRegionId(matchedRegion?.id || (scopedOnly ? initialRegionId : null));
+                        setSelectedZoneId(matchedZone?.id || (scopedOnly ? initialZoneId : null));
+                      }
+                    : undefined
+                }
               />
             );
           })}
@@ -612,7 +634,9 @@ export function SriLankaNativeMap({
                 }}
               >
                 <RotateCcw size={11} color={NGZ_THEME.forest} />
-                <Text style={{ fontSize: 10, fontWeight: '800', color: NGZ_THEME.forest }}>All</Text>
+                <Text style={{ fontSize: 10, fontWeight: '800', color: NGZ_THEME.forest }}>
+                  {scopedOnly ? 'Reset' : 'All'}
+                </Text>
               </TouchableOpacity>
             )}
           </View>

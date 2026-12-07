@@ -243,10 +243,20 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
     setShowAgrEditor((v) => !v);
   };
 
+  const scopedProposals = useMemo(
+    () => proposals.filter((p) => hierarchyScope.canSeeProposal(p)),
+    [proposals, hierarchyScope]
+  );
+
+  const scopedInvestors = useMemo(
+    () => investors.filter((inv) => hierarchyScope.canSeeInvestor(inv, scopedProposals)),
+    [investors, hierarchyScope, scopedProposals]
+  );
+
   // Create form state
   const [investorMode, setInvestorMode] = useState<'existing' | 'new'>('existing');
   const [investorPickerSearch, setInvestorPickerSearch] = useState('');
-  const [investorId, setInvestorId] = useState<string>(investors[0]?.id || '');
+  const [investorId, setInvestorId] = useState<string>(scopedInvestors[0]?.id || '');
   const [newInv, setNewInv] = useState({
     full_name: '',
     nic_or_passport: '',
@@ -297,26 +307,28 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
 
   const filteredPickerInvestors = useMemo(() => {
     const q = investorPickerSearch.trim();
-    if (!q) return investors.slice(0, 80);
-    return investors
-      .filter((inv) => matchesInvestorQuery(inv, q, { proposals, agreementMap }))
+    if (!q) return scopedInvestors.slice(0, 80);
+    return scopedInvestors
+      .filter((inv) => matchesInvestorQuery(inv, q, { proposals: scopedProposals, agreementMap }))
       .slice(0, 80);
-  }, [investors, investorPickerSearch, proposals, agreementMap]);
+  }, [scopedInvestors, investorPickerSearch, scopedProposals, agreementMap]);
 
   const duplicateInvestorMatch = useMemo(
     () =>
-      findDuplicateInvestor(investors, {
+      findDuplicateInvestor(scopedInvestors, {
         fullName: newInv.full_name,
         nicOrPassport: newInv.nic_or_passport,
       }),
-    [investors, newInv.full_name, newInv.nic_or_passport]
+    [scopedInvestors, newInv.full_name, newInv.nic_or_passport]
   );
 
   useEffect(() => {
-    if (!investorId && investors.length > 0) {
-      setInvestorId(investors[0].id);
+    if ((!investorId || !scopedInvestors.some((i) => i.id === investorId)) && scopedInvestors.length > 0) {
+      setInvestorId(scopedInvestors[0].id);
+    } else if (scopedInvestors.length === 0 && investorId) {
+      setInvestorId('');
     }
-  }, [investorId, investors]);
+  }, [investorId, scopedInvestors]);
 
   useEffect(() => {
     if (!planId && plans.length > 0) {
@@ -1102,7 +1114,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                       <div className="max-h-56 overflow-y-auto grid grid-cols-1 md:grid-cols-2 gap-2 pr-1">
                         {filteredPickerInvestors.map((inv) => {
                           const selected = investorId === inv.id;
-                          const invPlansCount = proposals.filter((pr) => pr.investor_id === inv.id).length;
+                          const invPlansCount = scopedProposals.filter((pr) => pr.investor_id === inv.id).length;
                           return (
                             <button
                               key={inv.id}

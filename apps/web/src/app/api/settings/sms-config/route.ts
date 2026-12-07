@@ -69,6 +69,8 @@ export async function POST(req: Request) {
         body.autoAdminOnApprovalNeeded ?? existing.autoAdminOnApprovalNeeded ?? true,
       autoAdminOnApproved: body.autoAdminOnApproved ?? existing.autoAdminOnApproved ?? true,
       autoAdminOnReminders: body.autoAdminOnReminders ?? existing.autoAdminOnReminders ?? true,
+      forceNonPromotional:
+        body.forceNonPromotional ?? existing.forceNonPromotional ?? true,
     };
 
     const { error } = await auth.supabaseAdmin.from('system_settings').upsert({

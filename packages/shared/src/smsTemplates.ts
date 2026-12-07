@@ -34,6 +34,7 @@ export interface SmsGatewayConfig {
   autoAdminOnApprovalNeeded?: boolean;
   autoAdminOnApproved?: boolean;
   autoAdminOnReminders?: boolean;
+  forceNonPromotional?: boolean;
   purchasedCredits?: number;
   creditResetAt?: string;
 }
@@ -53,6 +54,7 @@ export const DEFAULT_SMS_GATEWAY_CONFIG: SmsGatewayConfig = {
   autoAdminOnApprovalNeeded: true,
   autoAdminOnApproved: true,
   autoAdminOnReminders: true,
+  forceNonPromotional: true,
 };
 
 export interface SmsTemplateDefinition {

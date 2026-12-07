@@ -52,6 +52,7 @@ import {
   buildUserHierarchyScope,
   calculateCapitalPoolAndPnL,
   canPerform,
+  filterDatasetByHierarchyScope,
   formatLKR,
   matchesInvestorQuery,
   matchesProposalQuery,
@@ -390,22 +391,61 @@ export default function App() {
       supabaseMobile.from('system_settings').select('value').eq('key', 'agreement_number_map').maybeSingle(),
     ]);
 
-    if (profRes.data) setCurrentUser(profRes.data as UserProfile);
+    const currentProfile = (profRes.data as UserProfile) || null;
+    if (currentProfile) setCurrentUser(currentProfile);
     if (rolesRes.data) setRoleTemplates(rolesRes.data as RoleTemplate[]);
-    if (zRes.data) setZones(zRes.data as Zone[]);
-    if (rRes.data) setRegions(rRes.data as Region[]);
-    if (bRes.data) setBranches(bRes.data as Branch[]);
-    if (uRes.data) setStaffUsers(uRes.data as UserProfile[]);
+
+    const rawZones = (zRes.data as Zone[]) || [];
+    const rawRegions = (rRes.data as Region[]) || [];
+    const rawBranches = (bRes.data as Branch[]) || [];
+    const rawUsers = (uRes.data as UserProfile[]) || [];
+    const rawInvestors = (invRes.data as Investor[]) || [];
+    const rawProposals = (propRes.data as Proposal[]) || [];
+    const rawCommissions = (comRes.data as Commission[]) || [];
+    const rawPayouts = (payRes.data as InvestorPayout[]) || [];
+    const rawProjects = (prjRes.data as Project[]) || [];
+    const rawAllocations = (allocRes.data as ProjectAllocation[]) || [];
+    const rawRevenues = (revRes.data as ProjectRevenue[]) || [];
+    const rawExpenses = (expRes.data as Expense[]) || [];
+    const rawDocs = (docRes.data as InvestorDocument[]) || [];
+
+    const scope = buildUserHierarchyScope({
+      currentUser: currentProfile,
+      zones: rawZones,
+      regions: rawRegions,
+      branches: rawBranches,
+      users: rawUsers,
+    });
+    const scopedData = filterDatasetByHierarchyScope(scope, {
+      zones: rawZones,
+      regions: rawRegions,
+      branches: rawBranches,
+      users: rawUsers,
+      investors: rawInvestors,
+      investorDocuments: rawDocs,
+      proposals: rawProposals,
+      commissions: rawCommissions,
+      payouts: rawPayouts,
+      expenses: rawExpenses,
+      projects: rawProjects,
+      allocations: rawAllocations,
+      revenues: rawRevenues,
+    });
+
+    setZones(scopedData.zones);
+    setRegions(scopedData.regions);
+    setBranches(scopedData.branches);
+    setStaffUsers(scopedData.users);
     if (plRes.data) setPlans(plRes.data as InvestmentPlan[]);
-    if (invRes.data) setInvestors(invRes.data as Investor[]);
-    if (propRes.data) setProposals(propRes.data as Proposal[]);
-    if (comRes.data) setCommissions(comRes.data as Commission[]);
-    if (payRes.data) setPayouts(payRes.data as InvestorPayout[]);
-    if (prjRes.data) setProjects(prjRes.data as Project[]);
-    if (allocRes.data) setAllocations(allocRes.data as ProjectAllocation[]);
-    if (revRes.data) setRevenues(revRes.data as ProjectRevenue[]);
-    if (expRes.data) setExpenses(expRes.data as Expense[]);
-    if (docRes.data) setInvestorDocuments(docRes.data as InvestorDocument[]);
+    setInvestors(scopedData.investors);
+    setProposals(scopedData.proposals);
+    setCommissions(scopedData.commissions);
+    setPayouts(scopedData.payouts);
+    setProjects(scope.isAdmin ? rawProjects : []);
+    setAllocations(scope.isAdmin ? rawAllocations : []);
+    setRevenues(scope.isAdmin ? rawRevenues : []);
+    setExpenses(scopedData.expenses);
+    setInvestorDocuments(scopedData.investorDocuments);
     if (agrSetRes.data?.value && typeof agrSetRes.data.value === 'object') {
       setAgreementMap(agrSetRes.data.value as Record<string, string>);
     }
@@ -3924,14 +3964,14 @@ export default function App() {
         branchId={currentUser.branch_id}
         sessionToken={sessionToken}
         maxWidth={layout.modalMaxWidth}
-        investors={investors}
+        investors={scopedInvestors}
         onSelectExistingInvestor={(existing) => openInvestorProfile(existing, 'plans')}
         onCreated={() => loadLiveCloud(currentUser.id)}
       />
 
       <StepPayoutModal
         payout={activePayTarget}
-        investor={activePayTarget ? investors.find((i) => i.id === activePayTarget.investor_id) : undefined}
+        investor={activePayTarget ? scopedInvestors.find((i) => i.id === activePayTarget.investor_id) : undefined}
         userId={currentUser.id}
         userName={currentUser.full_name}
         userRole={currentUser.role}

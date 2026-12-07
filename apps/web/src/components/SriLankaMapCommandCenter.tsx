@@ -878,7 +878,9 @@ export function SriLankaMapCommandCenter({
               {/* 25 High-Resolution District Vector Paths */}
               {SRI_LANKA_DISTRICTS.map((dist) => {
                 const st = districtStats[dist.code];
-                const isHovered = hoveredDistrictCode === dist.code;
+                const isDistrictAllowed =
+                  !scopedOnly || Boolean(st?.zone || st?.region || (st?.branches && st.branches.length > 0));
+                const isHovered = isDistrictAllowed && hoveredDistrictCode === dist.code;
 
                 // Focus filtering when drilled into Zone/Region/Branch
                 const inSelectedZone =
@@ -892,12 +894,15 @@ export function SriLankaMapCommandCenter({
                 const inSelectedBranch =
                   !activeBranch || activeBranch.district_code === dist.code;
 
-                const isInFocus = inSelectedZone && inSelectedRegion && inSelectedBranch;
+                const isInFocus = isDistrictAllowed && inSelectedZone && inSelectedRegion && inSelectedBranch;
 
                 let fillColor = '#123324';
                 let fillOpacity = 0.85;
 
-                if (colorMode === 'heatmap') {
+                if (!isDistrictAllowed) {
+                  fillColor = '#0A1E15';
+                  fillOpacity = 0.22;
+                } else if (colorMode === 'heatmap') {
                   fillColor = getHeatColor((st?.collected || 0) / maxDistrictCollected);
                   fillOpacity = isInFocus ? 0.92 : 0.25;
                 } else if (colorMode === 'profitability') {
@@ -915,6 +920,8 @@ export function SriLankaMapCommandCenter({
 
                 const strokeColor = isHovered
                   ? '#C4E344'
+                  : !isDistrictAllowed
+                  ? 'rgba(134,239,172,0.1)'
                   : isInFocus && (activeZone || activeRegion)
                   ? 'rgba(255,255,255,0.68)'
                   : 'rgba(134,239,172,0.28)';
@@ -929,10 +936,18 @@ export function SriLankaMapCommandCenter({
                     strokeWidth={isHovered ? 1.8 : isZoomed ? 0.9 : 0.75}
                     strokeLinejoin="round"
                     filter={isHovered ? 'url(#districtGlow)' : undefined}
-                    className="transition-all duration-200 cursor-pointer"
-                    onMouseEnter={() => setHoveredDistrictCode(dist.code)}
+                    className={
+                      isDistrictAllowed
+                        ? 'transition-all duration-200 cursor-pointer'
+                        : 'transition-all duration-200 cursor-not-allowed'
+                    }
+                    onMouseEnter={() => {
+                      if (isDistrictAllowed) setHoveredDistrictCode(dist.code);
+                    }}
                     onMouseLeave={() => setHoveredDistrictCode(null)}
-                    onClick={() => handleDistrictClick(dist)}
+                    onClick={() => {
+                      if (isDistrictAllowed) handleDistrictClick(dist);
+                    }}
                   />
                 );
               })}
@@ -940,6 +955,10 @@ export function SriLankaMapCommandCenter({
               {/* District Labels (visible when zoomed in or hovered/major districts) */}
               {SRI_LANKA_DISTRICTS.map((dist) => {
                 const st = districtStats[dist.code];
+                const isDistrictAllowed =
+                  !scopedOnly || Boolean(st?.zone || st?.region || (st?.branches && st.branches.length > 0));
+                if (!isDistrictAllowed) return null;
+
                 const isHovered = hoveredDistrictCode === dist.code;
                 const inFocus =
                   (!activeZone ||

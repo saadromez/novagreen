@@ -37,6 +37,7 @@ export async function loadSmsGatewayConfig(supabaseAdmin: SupabaseClient): Promi
     autoAdminOnApprovalNeeded: saved.autoAdminOnApprovalNeeded ?? DEFAULT_SMS_GATEWAY_CONFIG.autoAdminOnApprovalNeeded ?? true,
     autoAdminOnApproved: saved.autoAdminOnApproved ?? DEFAULT_SMS_GATEWAY_CONFIG.autoAdminOnApproved ?? true,
     autoAdminOnReminders: saved.autoAdminOnReminders ?? DEFAULT_SMS_GATEWAY_CONFIG.autoAdminOnReminders ?? true,
+    forceNonPromotional: saved.forceNonPromotional ?? DEFAULT_SMS_GATEWAY_CONFIG.forceNonPromotional ?? true,
   };
 }
 
@@ -92,7 +93,10 @@ export async function sendAndLogSms(params: {
   const phones = Array.from(normalizedMap.keys());
   const names = Array.from(normalizedMap.values());
   const messageText = renderSmsTemplate(params.templateId, params.vars, params.customText).trim();
-  const msgType: 0 | 1 = params.messageType ?? (params.triggerEvent === 'birthday_wish' || params.triggerEvent === 'custom_broadcast' ? 1 : 0);
+  const msgType: 0 | 1 =
+    config.forceNonPromotional !== false
+      ? 0
+      : params.messageType ?? (params.triggerEvent === 'birthday_wish' || params.triggerEvent === 'custom_broadcast' ? 1 : 0);
 
   if (phones.length === 0) {
     return {

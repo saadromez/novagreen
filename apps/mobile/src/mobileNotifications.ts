@@ -93,6 +93,7 @@ export async function sendMobileDirectSms(params: {
       recipients: params.recipients,
       vars: params.vars,
       customText: params.customText,
+      messageType: params.messageType,
       entityId: params.entityId,
       isAutoTrigger: params.isAutoTrigger,
     });
@@ -109,6 +110,8 @@ export async function sendMobileDirectSms(params: {
       ...DEFAULT_SMS_GATEWAY_CONFIG,
       ...saved,
       senderAlias: (saved.senderAlias || DEFAULT_SMS_GATEWAY_CONFIG.senderAlias || 'NovaGreen').slice(0, 11),
+      forceNonPromotional:
+        saved.forceNonPromotional ?? DEFAULT_SMS_GATEWAY_CONFIG.forceNonPromotional ?? true,
     };
 
     if (params.isAutoTrigger) {
@@ -130,8 +133,10 @@ export async function sendMobileDirectSms(params: {
     if (phones.length === 0 || !messageText) return;
 
     const msgType: 0 | 1 =
-      params.messageType ??
-      (params.triggerEvent === 'birthday_wish' || params.triggerEvent === 'custom_broadcast' ? 1 : 0);
+      config.forceNonPromotional !== false
+        ? 0
+        : params.messageType ??
+          (params.triggerEvent === 'birthday_wish' || params.triggerEvent === 'custom_broadcast' ? 1 : 0);
 
     let status: 'sent' | 'failed' | 'unconfigured' = 'unconfigured';
     let gatewayCode: number | undefined;

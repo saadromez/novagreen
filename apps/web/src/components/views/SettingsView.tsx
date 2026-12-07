@@ -205,6 +205,7 @@ export function SettingsView() {
     autoAdminOnApprovalNeeded: true,
     autoAdminOnApproved: true,
     autoAdminOnReminders: true,
+    forceNonPromotional: true,
   });
   const [smsPhoneInput, setSmsPhoneInput] = useState('');
   const [smsBusy, setSmsBusy] = useState(false);
@@ -302,6 +303,7 @@ export function SettingsView() {
             autoAdminOnApprovalNeeded?: boolean;
             autoAdminOnApproved?: boolean;
             autoAdminOnReminders?: boolean;
+            forceNonPromotional?: boolean;
           };
           setAdminSmsCfg({
             enabled: sv.enabled ?? true,
@@ -309,6 +311,7 @@ export function SettingsView() {
             autoAdminOnApprovalNeeded: sv.autoAdminOnApprovalNeeded ?? true,
             autoAdminOnApproved: sv.autoAdminOnApproved ?? true,
             autoAdminOnReminders: sv.autoAdminOnReminders ?? true,
+            forceNonPromotional: sv.forceNonPromotional ?? true,
           });
         } else if (row.key === 'release_manifest_mobile' && row.value) {
           const m = row.value as {
@@ -748,6 +751,7 @@ export function SettingsView() {
         autoAdminOnApprovalNeeded: cfgToSave.autoAdminOnApprovalNeeded,
         autoAdminOnApproved: cfgToSave.autoAdminOnApproved,
         autoAdminOnReminders: cfgToSave.autoAdminOnReminders,
+        forceNonPromotional: cfgToSave.forceNonPromotional,
       }),
     });
     const data = await res.json();
@@ -760,6 +764,7 @@ export function SettingsView() {
       autoAdminOnApprovalNeeded: boolean;
       autoAdminOnApproved: boolean;
       autoAdminOnReminders: boolean;
+      forceNonPromotional: boolean;
     };
   };
 
@@ -799,6 +804,7 @@ export function SettingsView() {
         autoAdminOnApprovalNeeded: saved.autoAdminOnApprovalNeeded,
         autoAdminOnApproved: saved.autoAdminOnApproved,
         autoAdminOnReminders: saved.autoAdminOnReminders,
+        forceNonPromotional: saved.forceNonPromotional ?? true,
       });
       setNotice({
         kind: 'ok',
@@ -838,6 +844,7 @@ export function SettingsView() {
         autoAdminOnApprovalNeeded: saved.autoAdminOnApprovalNeeded,
         autoAdminOnApproved: saved.autoAdminOnApproved,
         autoAdminOnReminders: saved.autoAdminOnReminders,
+        forceNonPromotional: saved.forceNonPromotional ?? true,
       });
       const count = (saved.adminAlertPhones || []).length;
       setNotice({
@@ -864,6 +871,7 @@ export function SettingsView() {
         autoAdminOnApprovalNeeded: saved.autoAdminOnApprovalNeeded,
         autoAdminOnApproved: saved.autoAdminOnApproved,
         autoAdminOnReminders: saved.autoAdminOnReminders,
+        forceNonPromotional: saved.forceNonPromotional ?? true,
       });
 
       const res = await apiFetch('/api/sms/reminders', {
@@ -1867,10 +1875,11 @@ export function SettingsView() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
               {(
                 [
                   { key: 'enabled', label: 'Enable Live Mobitel SMS Sending' },
+                  { key: 'forceNonPromotional', label: 'Non-Promotional Mode (Type 0 — Rs. 0.50/SMS vs Rs. 1.00)' },
                   { key: 'autoAdminOnApprovalNeeded', label: 'SMS Admins on Approval Needed (Proposals / Expenses / KYC / Termination)' },
                   { key: 'autoAdminOnApproved', label: 'SMS Admins When Proposal Approved' },
                   { key: 'autoAdminOnReminders', label: 'Auto Daily Payout & Approval Reminder SMS' },

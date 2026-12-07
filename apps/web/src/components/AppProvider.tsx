@@ -5,6 +5,7 @@ import type { Session } from '@supabase/supabase-js';
 import {
   buildUserHierarchyScope,
   DEFAULT_ROLE_PERMISSIONS,
+  filterDatasetByHierarchyScope,
   resolveEffectivePermissions,
   type AuditLog,
   type Branch,
@@ -139,7 +140,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       sb.from('audit_logs').select('*').order('created_at', { ascending: false }).limit(1000),
     ]);
 
-    if (profileRes.data) setLiveProfile(profileRes.data as UserProfile);
+    const currentProfile = (profileRes.data as UserProfile) || null;
+    if (currentProfile) setLiveProfile(currentProfile);
     if (rolesRes.data?.length) setRoleTemplates(rolesRes.data as RoleTemplate[]);
     if (settingsRes.data) {
       const company = settingsRes.data.find((s) => s.key === 'company_profile');
@@ -147,21 +149,61 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setApprovalMode(company.value.approval_mode);
       }
     }
-    if (zonesRes.data) setZones(zonesRes.data as Zone[]);
-    if (regionsRes.data) setRegions(regionsRes.data as Region[]);
-    if (branchesRes.data) setBranches(branchesRes.data as Branch[]);
-    if (usersRes.data) setUsers(usersRes.data as UserProfile[]);
+
+    const rawZones = (zonesRes.data as Zone[]) || [];
+    const rawRegions = (regionsRes.data as Region[]) || [];
+    const rawBranches = (branchesRes.data as Branch[]) || [];
+    const rawUsers = (usersRes.data as UserProfile[]) || [];
+    const rawInvestors = (investorsRes.data as Investor[]) || [];
+    const rawDocs = (docsRes.data as InvestorDocument[]) || [];
+    const rawProposals = (proposalsRes.data as Proposal[]) || [];
+    const rawCommissions = (commissionsRes.data as Commission[]) || [];
+    const rawPayouts = (payoutsRes.data as InvestorPayout[]) || [];
+    const rawProjects = (projectsRes.data as Project[]) || [];
+    const rawAllocations = (allocRes.data as ProjectAllocation[]) || [];
+    const rawRevenues = (revRes.data as ProjectRevenue[]) || [];
+    const rawExpenses = (expRes.data as Expense[]) || [];
+    const rawAuditLogs = (auditRes.data as AuditLog[]) || [];
+
+    const scope = buildUserHierarchyScope({
+      currentUser: currentProfile,
+      zones: rawZones,
+      regions: rawRegions,
+      branches: rawBranches,
+      users: rawUsers,
+    });
+    const scopedData = filterDatasetByHierarchyScope(scope, {
+      zones: rawZones,
+      regions: rawRegions,
+      branches: rawBranches,
+      users: rawUsers,
+      investors: rawInvestors,
+      investorDocuments: rawDocs,
+      proposals: rawProposals,
+      commissions: rawCommissions,
+      payouts: rawPayouts,
+      expenses: rawExpenses,
+      projects: rawProjects,
+      allocations: rawAllocations,
+      revenues: rawRevenues,
+      auditLogs: rawAuditLogs,
+    });
+
+    setZones(scopedData.zones);
+    setRegions(scopedData.regions);
+    setBranches(scopedData.branches);
+    setUsers(scopedData.users);
     if (plansRes.data) setPlans(plansRes.data as InvestmentPlan[]);
-    if (investorsRes.data) setInvestors(investorsRes.data as Investor[]);
-    if (docsRes.data) setInvestorDocuments(docsRes.data as InvestorDocument[]);
-    if (proposalsRes.data) setProposals(proposalsRes.data as Proposal[]);
-    if (commissionsRes.data) setCommissions(commissionsRes.data as Commission[]);
-    if (payoutsRes.data) setPayouts(payoutsRes.data as InvestorPayout[]);
-    if (projectsRes.data) setProjects(projectsRes.data as Project[]);
-    if (allocRes.data) setAllocations(allocRes.data as ProjectAllocation[]);
-    if (revRes.data) setRevenues(revRes.data as ProjectRevenue[]);
-    if (expRes.data) setExpenses(expRes.data as Expense[]);
-    if (auditRes.data) setAuditLogs(auditRes.data as AuditLog[]);
+    setInvestors(scopedData.investors);
+    setInvestorDocuments(scopedData.investorDocuments);
+    setProposals(scopedData.proposals);
+    setCommissions(scopedData.commissions);
+    setPayouts(scopedData.payouts);
+    setProjects(scope.isAdmin ? rawProjects : []);
+    setAllocations(scope.isAdmin ? rawAllocations : []);
+    setRevenues(scope.isAdmin ? rawRevenues : []);
+    setExpenses(scopedData.expenses);
+    setAuditLogs(scopedData.auditLogs);
   }, []);
 
   useEffect(() => {
@@ -266,17 +308,41 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const refreshUsers = useCallback(async () => {
     if (!isSupabaseConfigured()) return;
     const sb = getSupabaseBrowser();
-    const [usersRes, zonesRes, regionsRes, branchesRes] = await Promise.all([
+    const {
+      data: { session: activeSession },
+    } = await sb.auth.getSession();
+
+    const [profileRes, usersRes, zonesRes, regionsRes, branchesRes] = await Promise.all([
+      activeSession?.user
+        ? sb.from('user_profiles').select('*').eq('id', activeSession.user.id).single()
+        : Promise.resolve({ data: null }),
       sb.from('user_profiles').select('*').order('full_name'),
       sb.from('zones').select('*').order('name'),
       sb.from('regions').select('*').order('name'),
       sb.from('branches').select('*').order('name'),
     ]);
-    if (usersRes.data) setUsers(usersRes.data as UserProfile[]);
-    if (zonesRes.data) setZones(zonesRes.data as Zone[]);
-    if (regionsRes.data) setRegions(regionsRes.data as Region[]);
-    if (branchesRes.data) setBranches(branchesRes.data as Branch[]);
-  }, []);
+
+    const currentProfile = (profileRes.data as UserProfile) || liveProfile;
+    if (profileRes.data) setLiveProfile(profileRes.data as UserProfile);
+
+    const rawUsers = (usersRes.data as UserProfile[]) || [];
+    const rawZones = (zonesRes.data as Zone[]) || [];
+    const rawRegions = (regionsRes.data as Region[]) || [];
+    const rawBranches = (branchesRes.data as Branch[]) || [];
+
+    const scope = buildUserHierarchyScope({
+      currentUser: currentProfile,
+      zones: rawZones,
+      regions: rawRegions,
+      branches: rawBranches,
+      users: rawUsers,
+    });
+
+    setUsers(scope.scopedUsers);
+    setZones(scope.scopedZones);
+    setRegions(scope.scopedRegions);
+    setBranches(scope.scopedBranches);
+  }, [liveProfile]);
 
   const permissions = useMemo(
     () => resolveEffectivePermissions(liveProfile, roleTemplates),

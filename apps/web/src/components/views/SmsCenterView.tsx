@@ -93,7 +93,7 @@ export function SmsCenterView({ searchQuery = '' }: { searchQuery?: string }) {
 
   const [templateId, setTemplateId] = useState<SmsTemplateId>('custom');
   const [messageText, setMessageText] = useState('');
-  const [messageType, setMessageType] = useState<0 | 1>(1);
+  const [messageType, setMessageType] = useState<0 | 1>(0);
   const [perRecipientRender, setPerRecipientRender] = useState(true);
   const [varAmount, setVarAmount] = useState('2500.00');
   const [varPlanName, setVarPlanName] = useState(plans[0]?.name || 'Short term crop cultivation');
@@ -232,7 +232,7 @@ export function SmsCenterView({ searchQuery = '' }: { searchQuery?: string }) {
     setTemplateId(id);
     const tpl = OFFICIAL_NGZ_SMS_TEMPLATES.find((t) => t.id === id);
     if (tpl) {
-      setMessageType(tpl.messageType);
+      setMessageType(gatewayCfg.forceNonPromotional !== false ? 0 : tpl.messageType);
       if (id !== 'custom') {
         setMessageText(tpl.body);
       }
@@ -271,7 +271,7 @@ export function SmsCenterView({ searchQuery = '' }: { searchQuery?: string }) {
           triggerEvent: templateId === 'customer_birthday' || templateId === 'staff_birthday' || templateId === 'thero_birthday' ? 'birthday_wish' : 'custom_broadcast',
           templateId: 'custom',
           customText: messageText,
-          messageType,
+          messageType: gatewayCfg.forceNonPromotional !== false ? 0 : messageType,
           perRecipientRender: shouldPerRecipient,
           vars: {
             amount: varAmount,
@@ -350,7 +350,7 @@ export function SmsCenterView({ searchQuery = '' }: { searchQuery?: string }) {
         body: JSON.stringify({
           triggerEvent: 'birthday_wish',
           templateId: params.tplId,
-          messageType: 1,
+          messageType: gatewayCfg.forceNonPromotional !== false ? 0 : messageType,
           recipients: [{ phone: params.phone, name: params.name }],
           vars: { fullName: params.name },
           entityId: params.entityId || null,
@@ -905,12 +905,18 @@ export function SmsCenterView({ searchQuery = '' }: { searchQuery?: string }) {
                     Personalize per recipient
                   </label>
                   <select
-                    value={messageType}
+                    value={gatewayCfg.forceNonPromotional !== false ? 0 : messageType}
+                    disabled={gatewayCfg.forceNonPromotional !== false}
                     onChange={(e) => setMessageType(Number(e.target.value) as 0 | 1)}
-                    className="rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-semibold"
+                    title={
+                      gatewayCfg.forceNonPromotional !== false
+                        ? 'Non-Promotional Mode (Type 0 / Rs. 0.50) is locked ON in Gateway Settings to save SMS costs'
+                        : 'Select Mobitel messageType'
+                    }
+                    className="rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-semibold disabled:bg-emerald-50 disabled:text-emerald-800 disabled:border-emerald-200"
                   >
-                    <option value={0}>Transactional (Type 0)</option>
-                    <option value={1}>Promotional (Type 1)</option>
+                    <option value={0}>Non-Promotional (Type 0 · Rs. 0.50 rate)</option>
+                    <option value={1}>Promotional (Type 1 · Rs. 1.00 rate)</option>
                   </select>
                 </div>
               </div>
@@ -1345,6 +1351,7 @@ export function SmsCenterView({ searchQuery = '' }: { searchQuery?: string }) {
               </h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
                 {[
+                  { key: 'forceNonPromotional' as const, label: 'Send as Non-Promotional (Type 0 — Rs. 0.50/SMS rate instead of Promotional Rs. 1.00)' },
                   { key: 'autoOnBenefitPaid' as const, label: 'Auto-SMS when Customer Benefit Credited' },
                   { key: 'autoOnInvestmentCreate' as const, label: 'Auto-SMS when Investment Created' },
                   { key: 'autoOnInvestmentApprove' as const, label: 'Auto-SMS when Proposal Approved' },
@@ -1356,7 +1363,7 @@ export function SmsCenterView({ searchQuery = '' }: { searchQuery?: string }) {
                   >
                     <input
                       type="checkbox"
-                      checked={Boolean(gatewayCfg[tog.key])}
+                      checked={tog.key === 'forceNonPromotional' ? gatewayCfg.forceNonPromotional !== false : Boolean(gatewayCfg[tog.key])}
                       onChange={(e) => setGatewayCfg({ ...gatewayCfg, [tog.key]: e.target.checked })}
                       className="accent-[#16A34A]"
                     />
