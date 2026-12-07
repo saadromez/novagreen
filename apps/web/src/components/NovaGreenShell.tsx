@@ -66,6 +66,7 @@ export function NovaGreenShell() {
     expenses,
     investors,
     plans,
+    apiFetch,
     signIn,
     signOut,
   } = useApp();
@@ -80,6 +81,8 @@ export function NovaGreenShell() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [isDesktopShell, setIsDesktopShell] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [smsRemBusy, setSmsRemBusy] = useState(false);
+  const [smsRemMsg, setSmsRemMsg] = useState<string | null>(null);
 
   // Reset navigation & transient UI cleanly whenever the authenticated user changes (prevents stale admin tab across signOut -> signIn)
   useEffect(() => {
@@ -912,6 +915,38 @@ export function NovaGreenShell() {
                       </div>
                     )}
                   </div>
+                  {isAdminApprover && (
+                    <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-200 flex flex-col gap-1.5">
+                      <button
+                        type="button"
+                        disabled={smsRemBusy}
+                        onClick={async () => {
+                          setSmsRemBusy(true);
+                          setSmsRemMsg(null);
+                          try {
+                            const r = await apiFetch('/api/sms/reminders', {
+                              method: 'POST',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({ mode: 'digest' }),
+                            });
+                            const j = await r.json();
+                            if (!r.ok || !j.ok) throw new Error(j.error || j.gatewayMessage || 'SMS failed');
+                            setSmsRemMsg(`Sent to ${(j.recipients || []).join(', ')}`);
+                          } catch (e) {
+                            setSmsRemMsg(e instanceof Error ? e.message : 'Unable to send SMS');
+                          } finally {
+                            setSmsRemBusy(false);
+                          }
+                        }}
+                        className="w-full py-1.5 px-3 rounded-lg bg-[#0D4A1F] hover:bg-[#083615] text-[#C4E344] text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        {smsRemBusy ? 'Sending Reminder SMS...' : 'SMS Reminders to Admin Phones'}
+                      </button>
+                      {smsRemMsg && (
+                        <div className="text-[10px] font-semibold text-slate-600 truncate">{smsRemMsg}</div>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

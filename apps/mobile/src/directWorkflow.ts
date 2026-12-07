@@ -11,7 +11,7 @@ import {
 } from '@novagreen/shared';
 import { supabaseMobile } from './supabase';
 import { getConfiguredPortalUrl } from './vaultStorage';
-import { sendMobileDirectEmail, sendMobileDirectSms } from './mobileNotifications';
+import { sendMobileAdminSmsAlert, sendMobileDirectEmail, sendMobileDirectSms } from './mobileNotifications';
 
 async function postApiIfReachable(
   path: string,
@@ -332,6 +332,15 @@ export async function executeMobileProposalWorkflow(params: {
       });
     }
 
+    void sendMobileAdminSmsAlert({
+      eventType: 'proposal_approved',
+      referenceNo: proposal.proposal_no,
+      investorOrVendor: inv?.full_name || 'Investor',
+      amount: principalNum,
+      submittedByName: currentUser.full_name,
+      entityId: proposal.id,
+    });
+
     return { ok: true, status: 'approved' };
   }
 
@@ -354,6 +363,23 @@ export async function executeMobileProposalWorkflow(params: {
     actor_role: currentUser.role,
     remarks: remarks || `Verified at ${currentStatus}`,
   });
+
+  if (nextStatus === 'pending_admin') {
+    const { data: inv } = await supabaseMobile
+      .from('investors')
+      .select('full_name')
+      .eq('id', proposal.investor_id)
+      .maybeSingle();
+
+    void sendMobileAdminSmsAlert({
+      eventType: 'stage_advanced',
+      referenceNo: proposal.proposal_no,
+      investorOrVendor: inv?.full_name || 'Investor',
+      amount: proposal.principal_amount,
+      submittedByName: currentUser.full_name,
+      entityId: proposal.id,
+    });
+  }
 
   return { ok: true, status: nextStatus };
 }

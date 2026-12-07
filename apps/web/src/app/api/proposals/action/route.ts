@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { authenticateApiRequest } from '@/lib/supabase';
-import { sendAndLogSms } from '@/lib/smsServer';
+import { sendAdminSmsAlert, sendAndLogSms } from '@/lib/smsServer';
 import { sendAdminApprovalEmail } from '@/lib/emailServer';
 import {
   canPerform,
@@ -85,6 +85,18 @@ export async function POST(req: Request) {
         investorOrVendor: inv?.full_name || 'Investor',
         amount: proposal.principal_amount,
         notes: remarks || 'Sent to Admins for Approval',
+      });
+
+      void sendAdminSmsAlert({
+        supabaseAdmin: auth.supabaseAdmin,
+        eventType: 'proposal_submitted',
+        referenceNo: proposal.proposal_no,
+        investorOrVendor: inv?.full_name || 'Investor',
+        amount: proposal.principal_amount,
+        submittedByName: auth.profile.full_name,
+        actorId: auth.userId,
+        actorRole: auth.profile.role,
+        entityId: proposalId,
       });
 
       return NextResponse.json({ ok: true, status: nextStatus });
@@ -338,6 +350,17 @@ export async function POST(req: Request) {
               isAutoTrigger: true,
             });
           }
+          void sendAdminSmsAlert({
+            supabaseAdmin: auth.supabaseAdmin,
+            eventType: 'proposal_approved',
+            referenceNo: proposal.proposal_no,
+            investorOrVendor: inv?.full_name || 'Investor',
+            amount: proposal.principal_amount,
+            submittedByName: auth.profile.full_name,
+            actorId: auth.userId,
+            actorRole: auth.profile.role,
+            entityId: proposalId,
+          });
         } catch {
           // Non-blocking SMS dispatch
         }
@@ -412,6 +435,18 @@ export async function POST(req: Request) {
           investorOrVendor: inv?.full_name || 'Investor',
           amount: proposal.principal_amount,
           notes: remarks || `Verified at ${currentStatus}`,
+        });
+
+        void sendAdminSmsAlert({
+          supabaseAdmin: auth.supabaseAdmin,
+          eventType: 'stage_advanced',
+          referenceNo: proposal.proposal_no,
+          investorOrVendor: inv?.full_name || 'Investor',
+          amount: proposal.principal_amount,
+          submittedByName: auth.profile.full_name,
+          actorId: auth.userId,
+          actorRole: auth.profile.role,
+          entityId: proposalId,
         });
       }
 
@@ -511,6 +546,18 @@ export async function POST(req: Request) {
         title: `Agreement Terminated / Refunded (${agreementNo})`,
         notes: `Penalty ${termRecord.penaltyPct}% (${termRecord.penaltyAmount}), Net Refundable: LKR ${termRecord.netRefundable}. Reason: ${remarks.trim()}`,
         smsText: `NovaGreen: Agreement ${agreementNo} (${proposal.proposal_no}) was TERMINATED / REFUNDED by ${auth.profile.full_name}. Net Refund: LKR ${termRecord.netRefundable}. Reason: ${remarks.trim()}`,
+      });
+
+      void sendAdminSmsAlert({
+        supabaseAdmin: auth.supabaseAdmin,
+        eventType: 'termination_requested',
+        referenceNo: agreementNo || proposal.proposal_no,
+        investorOrVendor: `Refund Rs.${Math.round(termRecord.netRefundable)}`,
+        amount: termRecord.netRefundable,
+        submittedByName: auth.profile.full_name,
+        actorId: auth.userId,
+        actorRole: auth.profile.role,
+        entityId: proposalId,
       });
 
       return NextResponse.json({ ok: true, status: 'terminated', termRecord });

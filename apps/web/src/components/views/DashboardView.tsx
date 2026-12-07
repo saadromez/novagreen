@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
-import { ArrowUpRight, ArrowDownRight, Wallet, Sprout, Users, Clock, BellRing, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ArrowUpRight, ArrowDownRight, Wallet, Sprout, Users, Clock, BellRing, AlertTriangle, CheckCircle2, MessageSquare } from 'lucide-react';
 import { calculateCapitalPoolAndPnL, canPerform, formatLKR } from '@novagreen/shared';
 import { useApp } from '@/components/AppProvider';
 import { CapitalDonutChart, MiniSparkline, PortfolioAreaChart } from '@/components/Charts';
@@ -32,9 +32,12 @@ export function DashboardView({
     revenues,
     expenses,
     payouts,
+    apiFetch,
   } = useApp();
 
   const [nacMonth, setNacMonth] = useState<string>('ALL');
+  const [sendingReminderSms, setSendingReminderSms] = useState(false);
+  const [reminderSmsNotice, setReminderSmsNotice] = useState<string | null>(null);
   const isAdmin = hierarchyScope.isAdmin;
 
   const scopedProposals = useMemo(
@@ -161,6 +164,36 @@ export function DashboardView({
     };
   }, [scopedPayouts, scopedProposals, scopedExpenses, scopedCommissions, isAdminApprover, currentUser]);
 
+  useEffect(() => {
+    if (!isAdminApprover || !currentUser?.id) return;
+    const totalActionable =
+      reminders.overdueCount +
+      reminders.due7Count +
+      reminders.awaitingAdminProposalsCount +
+      reminders.pendingExpCount;
+    if (totalActionable === 0) return;
+
+    const todayKey = `ngz_admin_sms_${new Date().toISOString().slice(0, 10)}`;
+    try {
+      if (typeof sessionStorage !== 'undefined' && sessionStorage.getItem(todayKey) === '1') return;
+      if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(todayKey, '1');
+    } catch {}
+
+    void apiFetch('/api/sms/reminders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'auto_daily' }),
+    }).catch(() => {});
+  }, [
+    isAdminApprover,
+    currentUser?.id,
+    reminders.overdueCount,
+    reminders.due7Count,
+    reminders.awaitingAdminProposalsCount,
+    reminders.pendingExpCount,
+    apiFetch,
+  ]);
+
   return (
     <div className="space-y-4">
       {/* Compact Executive Header & Action Strip */}
@@ -262,6 +295,40 @@ export function DashboardView({
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-slate-200 text-emerald-700 text-xs font-medium">
                 <CheckCircle2 className="w-3.5 h-3.5" /> All Clear
               </span>
+            )}
+
+          {isAdminApprover &&
+            reminders.overdueCount +
+              reminders.due7Count +
+              reminders.awaitingAdminProposalsCount +
+              reminders.pendingExpCount >
+              0 && (
+              <button
+                type="button"
+                disabled={sendingReminderSms}
+                onClick={async () => {
+                  setSendingReminderSms(true);
+                  setReminderSmsNotice(null);
+                  try {
+                    const r = await apiFetch('/api/sms/reminders', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ mode: 'digest' }),
+                    });
+                    const j = await r.json();
+                    if (!r.ok || !j.ok) throw new Error(j.error || j.gatewayMessage || 'SMS failed');
+                    setReminderSmsNotice(`SMS sent to ${(j.recipients || []).join(', ')}`);
+                  } catch (e) {
+                    setReminderSmsNotice(e instanceof Error ? e.message : 'SMS failed');
+                  } finally {
+                    setSendingReminderSms(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-300 text-[#0D4A1F] text-xs font-bold hover:bg-emerald-100 cursor-pointer disabled:opacity-50 transition"
+              >
+                <MessageSquare className="w-3.5 h-3.5 text-[#16A34A]" />
+                {sendingReminderSms ? 'Sending...' : reminderSmsNotice || 'SMS Admin Reminder'}
+              </button>
             )}
 
           {canPerform(permissions, 'proposals', 'create') && (

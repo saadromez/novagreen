@@ -2,9 +2,13 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   DEFAULT_SMS_GATEWAY_CONFIG,
   MOBITEL_SMS_STATUS_CODES,
+  buildAdminAlertSmsText,
+  buildAdminReminderDigestSmsText,
   containsNonAscii,
   normalizeSriLankaPhone,
+  parsePhoneList,
   renderSmsTemplate,
+  type AdminSmsAlertEventType,
   type SmsDispatchResult,
   type SmsGatewayConfig,
   type SmsLogRecord,
@@ -27,6 +31,12 @@ export async function loadSmsGatewayConfig(supabaseAdmin: SupabaseClient): Promi
     username: saved.username || process.env.MOBITEL_SMS_USERNAME || '',
     password: saved.password || process.env.MOBITEL_SMS_PASSWORD || '',
     senderAlias: (saved.senderAlias || process.env.MOBITEL_SMS_ALIAS || 'NovaGreen').slice(0, 11),
+    adminAlertPhones: parsePhoneList(
+      Array.isArray(saved.adminAlertPhones) ? saved.adminAlertPhones.join(',') : ''
+    ),
+    autoAdminOnApprovalNeeded: saved.autoAdminOnApprovalNeeded ?? DEFAULT_SMS_GATEWAY_CONFIG.autoAdminOnApprovalNeeded ?? true,
+    autoAdminOnApproved: saved.autoAdminOnApproved ?? DEFAULT_SMS_GATEWAY_CONFIG.autoAdminOnApproved ?? true,
+    autoAdminOnReminders: saved.autoAdminOnReminders ?? DEFAULT_SMS_GATEWAY_CONFIG.autoAdminOnReminders ?? true,
   };
 }
 
@@ -238,4 +248,231 @@ export async function fetchSmsHistory(
       entityId: row.entity_id,
     };
   });
+}
+
+export async function sendAdminSmsAlert(params: {
+  supabaseAdmin: SupabaseClient;
+  eventType: AdminSmsAlertEventType;
+  referenceNo?: string | null;
+  investorOrVendor?: string | null;
+  amount?: number | string | null;
+  submittedByName?: string | null;
+  notes?: string | null;
+  actorId?: string | null;
+  actorRole?: string | null;
+  entityId?: string | null;
+  overridePhones?: string[];
+  forceSend?: boolean;
+}): Promise<SmsDispatchResult & { skippedReason?: string }> {
+  const cfg = await loadSmsGatewayConfig(params.supabaseAdmin);
+
+  if (!params.forceSend) {
+    if (!cfg.enabled) {
+      return {
+        ok: false,
+        status: 'unconfigured',
+        gatewayMessage: 'Mobitel SMS Gateway is disabled in Settings.',
+        skippedReason: 'SMS Gateway is disabled.',
+        recipients: [],
+        renderedMessage: '',
+      };
+    }
+    if (params.eventType === 'proposal_approved' && cfg.autoAdminOnApproved === false) {
+      return {
+        ok: false,
+        status: 'unconfigured',
+        gatewayMessage: 'Admin approval confirmation SMS toggle is disabled.',
+        skippedReason: 'Admin final approval SMS toggle is disabled.',
+        recipients: [],
+        renderedMessage: '',
+      };
+    }
+    if (
+      params.eventType !== 'proposal_approved' &&
+      params.eventType !== 'reminder_digest' &&
+      params.eventType !== 'test' &&
+      cfg.autoAdminOnApprovalNeeded === false
+    ) {
+      return {
+        ok: false,
+        status: 'unconfigured',
+        gatewayMessage: 'Admin approval alert SMS toggle is disabled.',
+        skippedReason: 'Admin approval alert SMS toggle is disabled.',
+        recipients: [],
+        renderedMessage: '',
+      };
+    }
+    if (params.eventType === 'reminder_digest' && cfg.autoAdminOnReminders === false) {
+      return {
+        ok: false,
+        status: 'unconfigured',
+        gatewayMessage: 'Admin reminder SMS toggle is disabled.',
+        skippedReason: 'Admin reminder SMS toggle is disabled.',
+        recipients: [],
+        renderedMessage: '',
+      };
+    }
+  }
+
+  const targetPhones = parsePhoneList(
+    (params.overridePhones && params.overridePhones.length > 0
+      ? params.overridePhones
+      : cfg.adminAlertPhones || []
+    ).join(',')
+  );
+
+  if (targetPhones.length === 0) {
+    return {
+      ok: false,
+      status: 'unconfigured',
+      gatewayMessage: 'No Admin alert phone numbers configured in Settings > Admin Alerts.',
+      skippedReason: 'No Admin alert phone numbers configured in Settings.',
+      recipients: [],
+      renderedMessage: '',
+    };
+  }
+
+  const customText = buildAdminAlertSmsText({
+    eventType: params.eventType,
+    referenceNo: params.referenceNo,
+    investorOrVendor: params.investorOrVendor,
+    amount: params.amount,
+    submittedByName: params.submittedByName,
+    notes: params.notes,
+  });
+
+  return sendAndLogSms({
+    supabaseAdmin: params.supabaseAdmin,
+    triggerEvent: params.eventType === 'reminder_digest' ? 'admin_reminder' : 'admin_approval_alert',
+    templateId: 'custom',
+    recipients: targetPhones.map((phone, idx) => ({ phone, name: `Admin #${idx + 1}` })),
+    customText,
+    messageType: 0,
+    triggeredBy: params.submittedByName || 'System',
+    actorId: params.actorId,
+    actorRole: params.actorRole,
+    entityId: params.entityId,
+    isAutoTrigger: false,
+  });
+}
+
+export async function sendAdminReminderDigestSms(params: {
+  supabaseAdmin: SupabaseClient;
+  triggeredBy?: string;
+  actorId?: string | null;
+  actorRole?: string | null;
+  autoDaily?: boolean;
+}): Promise<
+  SmsDispatchResult & {
+    alreadySentToday?: boolean;
+    skippedReason?: string;
+    counts?: {
+      pendingProposals: number;
+      pendingExpenses: number;
+      overduePayouts: number;
+      dueSoonPayouts: number;
+    };
+  }
+> {
+  const cfg = await loadSmsGatewayConfig(params.supabaseAdmin);
+  const phones = parsePhoneList((cfg.adminAlertPhones || []).join(','));
+
+  if (!cfg.enabled || (params.autoDaily && cfg.autoAdminOnReminders === false) || phones.length === 0) {
+    return {
+      ok: false,
+      status: 'unconfigured',
+      gatewayMessage: phones.length === 0 ? 'No Admin alert phone numbers configured.' : 'Admin reminder SMS disabled.',
+      skippedReason: phones.length === 0 ? 'No Admin alert phone numbers configured.' : 'Admin reminder SMS disabled.',
+      recipients: [],
+      renderedMessage: '',
+    };
+  }
+
+  const nowMs = Date.now();
+  const slDateFormatter = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Colombo' });
+  const todayColombo = slDateFormatter.format(new Date(nowMs));
+  const plus7Colombo = slDateFormatter.format(new Date(nowMs + 7 * 86400000));
+
+  if (params.autoDaily) {
+    const startOfSlDayUtc = new Date(`${todayColombo}T00:00:00+05:30`).toISOString();
+    const { data: recentLogs } = await params.supabaseAdmin
+      .from('audit_logs')
+      .select('details')
+      .eq('entity_type', 'sms_gateway')
+      .eq('action', 'SMS_SENT')
+      .gte('created_at', startOfSlDayUtc)
+      .limit(50);
+
+    const alreadySent = (recentLogs || []).some(
+      (r) => (r.details as Record<string, unknown> | null)?.triggerEvent === 'admin_reminder'
+    );
+    if (alreadySent) {
+      return {
+        ok: true,
+        alreadySentToday: true,
+        status: 'sent',
+        gatewayMessage: 'Daily Admin reminder SMS already sent today.',
+        recipients: phones,
+        renderedMessage: '',
+      };
+    }
+  }
+
+  const [{ data: pendingProps }, { data: pendingExps }, { data: unpaidPayouts }] = await Promise.all([
+    params.supabaseAdmin
+      .from('proposals')
+      .select('id, status')
+      .in('status', ['pending_admin', 'pending_branch', 'pending_region', 'pending_zone']),
+    params.supabaseAdmin.from('expenses').select('id').eq('status', 'pending'),
+    params.supabaseAdmin.from('investor_payouts').select('id, due_date, amount, status').neq('status', 'paid'),
+  ]);
+
+  const overdue = (unpaidPayouts || []).filter((p) => String(p.due_date || '') < todayColombo);
+  const dueSoon = (unpaidPayouts || []).filter((p) => {
+    const d = String(p.due_date || '');
+    return d >= todayColombo && d <= plus7Colombo;
+  });
+
+  const counts = {
+    pendingProposals: (pendingProps || []).length,
+    pendingExpenses: (pendingExps || []).length,
+    overduePayouts: overdue.length,
+    overdueAmount: overdue.reduce((s, p) => s + Number(p.amount || 0), 0),
+    dueSoonPayouts: dueSoon.length,
+    dueSoonAmount: dueSoon.reduce((s, p) => s + Number(p.amount || 0), 0),
+  };
+
+  if (
+    params.autoDaily &&
+    counts.pendingProposals === 0 &&
+    counts.pendingExpenses === 0 &&
+    counts.overduePayouts === 0 &&
+    counts.dueSoonPayouts === 0
+  ) {
+    return {
+      ok: true,
+      status: 'sent',
+      skippedReason: 'No pending approvals or due/overdue payouts today.',
+      gatewayMessage: 'All approvals & payouts up to date.',
+      recipients: [],
+      renderedMessage: '',
+      counts,
+    };
+  }
+
+  const digestText = buildAdminReminderDigestSmsText(counts);
+  const result = await sendAndLogSms({
+    supabaseAdmin: params.supabaseAdmin,
+    triggerEvent: 'admin_reminder',
+    templateId: 'custom',
+    recipients: phones.map((phone, idx) => ({ phone, name: `Admin #${idx + 1}` })),
+    customText: digestText,
+    messageType: 0,
+    triggeredBy: params.triggeredBy || 'Daily Auto Reminder',
+    actorId: params.actorId,
+    actorRole: params.actorRole,
+    isAutoTrigger: false,
+  });
+
+  return { ...result, counts };
 }

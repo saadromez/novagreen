@@ -57,6 +57,8 @@ const TRIGGER_LABELS: Record<string, string> = {
   birthday_wish: 'Birthday Wish',
   custom_broadcast: 'Custom / Bulk SMS',
   gateway_test: 'Gateway Test',
+  admin_approval_alert: 'Admin Approval Alert',
+  admin_reminder: 'Admin Reminder Digest',
 };
 
 export function SmsCenterView({ searchQuery = '' }: { searchQuery?: string }) {
@@ -71,6 +73,7 @@ export function SmsCenterView({ searchQuery = '' }: { searchQuery?: string }) {
 
   // Gateway configuration state
   const [gatewayCfg, setGatewayCfg] = useState<SmsGatewayConfig>(DEFAULT_SMS_GATEWAY_CONFIG);
+  const [adminPhoneInput, setAdminPhoneInput] = useState('');
   const [cfgSaving, setCfgSaving] = useState(false);
   const [testPhone, setTestPhone] = useState('');
 
@@ -372,7 +375,16 @@ export function SmsCenterView({ searchQuery = '' }: { searchQuery?: string }) {
     setNotice(null);
     try {
       const cleanedAlias = (gatewayCfg.senderAlias || 'NovaGreen').slice(0, 11);
-      const nextCfg = { ...gatewayCfg, senderAlias: cleanedAlias };
+      const pendingAdmin = adminPhoneInput.trim() ? parsePhoneList(adminPhoneInput) : [];
+      const mergedAdminPhones = Array.from(
+        new Set([...(gatewayCfg.adminAlertPhones || []), ...pendingAdmin])
+      );
+      if (pendingAdmin.length > 0) setAdminPhoneInput('');
+      const nextCfg: SmsGatewayConfig = {
+        ...gatewayCfg,
+        senderAlias: cleanedAlias,
+        adminAlertPhones: mergedAdminPhones,
+      };
       const { error } = await getSupabaseBrowser()
         .from('system_settings')
         .upsert({ key: 'sms_gateway_config', value: nextCfg });
@@ -1347,6 +1359,97 @@ export function SmsCenterView({ searchQuery = '' }: { searchQuery?: string }) {
                       checked={Boolean(gatewayCfg[tog.key])}
                       onChange={(e) => setGatewayCfg({ ...gatewayCfg, [tog.key]: e.target.checked })}
                       className="accent-[#16A34A]"
+                    />
+                    <span className="font-semibold text-slate-800">{tog.label}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            <div className="pt-3 border-t border-slate-100 space-y-2.5">
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#0D4A1F]">
+                Admin Approval &amp; Reminder SMS Phone Numbers
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                Add one or more Admin numbers (e.g. <span className="font-mono font-semibold">076 976 2129</span>) to get instant SMS alerts for approvals and reminders.
+              </p>
+              <div className="flex flex-wrap gap-2 text-xs">
+                <input
+                  type="text"
+                  value={adminPhoneInput}
+                  onChange={(e) => setAdminPhoneInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      const added = parsePhoneList(adminPhoneInput);
+                      if (added.length > 0) {
+                        setGatewayCfg({
+                          ...gatewayCfg,
+                          adminAlertPhones: Array.from(new Set([...(gatewayCfg.adminAlertPhones || []), ...added])),
+                        });
+                        setAdminPhoneInput('');
+                      }
+                    }
+                  }}
+                  placeholder="e.g. 076 976 2129, 077..."
+                  className="flex-1 min-w-[200px] rounded-xl border border-slate-200 px-3 py-2 font-mono"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const added = parsePhoneList(adminPhoneInput);
+                    if (added.length === 0) return;
+                    setGatewayCfg({
+                      ...gatewayCfg,
+                      adminAlertPhones: Array.from(new Set([...(gatewayCfg.adminAlertPhones || []), ...added])),
+                    });
+                    setAdminPhoneInput('');
+                  }}
+                  className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-[#0D4A1F] text-[#C4E344] text-xs font-bold cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Add
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {(gatewayCfg.adminAlertPhones || []).map((ph) => (
+                  <span
+                    key={ph}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0D4A1F] text-white text-[11px] font-mono font-semibold"
+                  >
+                    {ph}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setGatewayCfg({
+                          ...gatewayCfg,
+                          adminAlertPhones: (gatewayCfg.adminAlertPhones || []).filter((p) => p !== ph),
+                        })
+                      }
+                      className="text-emerald-200 hover:text-white font-bold cursor-pointer"
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+                {(!gatewayCfg.adminAlertPhones || gatewayCfg.adminAlertPhones.length === 0) && (
+                  <span className="text-[11px] text-amber-700">No Admin phone numbers added yet.</span>
+                )}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs pt-1">
+                {[
+                  { key: 'autoAdminOnApprovalNeeded' as const, label: 'Approval Needed Alerts' },
+                  { key: 'autoAdminOnApproved' as const, label: 'When Deal Approved' },
+                  { key: 'autoAdminOnReminders' as const, label: 'Auto Daily Reminders' },
+                ].map((tog) => (
+                  <label
+                    key={tog.key}
+                    className="flex items-center gap-2 rounded-xl border border-slate-200 p-2 bg-slate-50/70 cursor-pointer"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={gatewayCfg[tog.key] ?? true}
+                      onChange={(e) => setGatewayCfg({ ...gatewayCfg, [tog.key]: e.target.checked })}
+                      className="accent-[#0D4A1F]"
                     />
                     <span className="font-semibold text-slate-800">{tog.label}</span>
                   </label>

@@ -1,10 +1,14 @@
 import {
   DEFAULT_SMS_GATEWAY_CONFIG,
   MOBITEL_SMS_STATUS_CODES,
+  buildAdminAlertSmsText,
+  buildAdminReminderDigestSmsText,
   containsNonAscii,
   formatLKR,
   normalizeSriLankaPhone,
+  parsePhoneList,
   renderSmsTemplate,
+  type AdminSmsAlertEventType,
   type SmsGatewayConfig,
   type SmsTemplateId,
   type SmsTemplateVars,
@@ -240,6 +244,25 @@ export async function sendMobileDirectEmail(params: {
         }
       );
       if (handledByPortal) return;
+
+      const smsMap: Partial<Record<MobileEmailEventType, AdminSmsAlertEventType>> = {
+        proposal_submitted: 'proposal_submitted',
+        stage_advanced: 'stage_advanced',
+        expense_submitted: 'expense_submitted',
+        document_uploaded: 'document_uploaded',
+        termination_requested: 'termination_requested',
+      };
+      const smsEv = smsMap[params.eventType];
+      if (smsEv) {
+        void sendMobileAdminSmsAlert({
+          eventType: smsEv,
+          referenceNo: params.referenceNo,
+          investorOrVendor: params.investorOrVendor || params.title,
+          amount: params.amount,
+          submittedByName: params.submittedByName,
+          notes: params.notes,
+        });
+      }
     }
 
     const { data } = await supabaseMobile
@@ -342,4 +365,155 @@ export async function sendMobileDirectEmail(params: {
   } catch {
     // Non-blocking background email dispatch
   }
+}
+
+export async function sendMobileAdminSmsAlert(params: {
+  eventType: AdminSmsAlertEventType;
+  referenceNo?: string | null;
+  investorOrVendor?: string | null;
+  amount?: number | string | null;
+  submittedByName?: string | null;
+  notes?: string | null;
+  entityId?: string | null;
+  customTextOverride?: string;
+}): Promise<{ ok: boolean; recipients: string[]; message: string }> {
+  try {
+    const { data } = await supabaseMobile
+      .from('system_settings')
+      .select('value')
+      .eq('key', 'sms_gateway_config')
+      .maybeSingle();
+
+    const saved = (data?.value || {}) as Partial<SmsGatewayConfig>;
+    if (saved.enabled === false) {
+      return { ok: false, recipients: [], message: 'SMS Gateway disabled in Settings.' };
+    }
+    if (params.eventType === 'proposal_approved' && saved.autoAdminOnApproved === false) {
+      return { ok: false, recipients: [], message: 'Admin approval confirmation SMS disabled.' };
+    }
+    if (
+      params.eventType !== 'proposal_approved' &&
+      params.eventType !== 'reminder_digest' &&
+      params.eventType !== 'test' &&
+      saved.autoAdminOnApprovalNeeded === false
+    ) {
+      return { ok: false, recipients: [], message: 'Admin approval alert SMS disabled.' };
+    }
+
+    const phones = parsePhoneList(Array.isArray(saved.adminAlertPhones) ? saved.adminAlertPhones.join(',') : '');
+    if (phones.length === 0 || !saved.username || !saved.password) {
+      return {
+        ok: false,
+        recipients: [],
+        message: phones.length === 0 ? 'No Admin SMS phone numbers configured.' : 'Mobitel credentials missing.',
+      };
+    }
+
+    const msgText =
+      params.customTextOverride ||
+      buildAdminAlertSmsText({
+        eventType: params.eventType,
+        referenceNo: params.referenceNo,
+        investorOrVendor: params.investorOrVendor,
+        amount: params.amount,
+        submittedByName: params.submittedByName,
+        notes: params.notes,
+      });
+
+    const endpoint = containsNonAscii(msgText)
+      ? saved.multilangApiUrl || DEFAULT_SMS_GATEWAY_CONFIG.multilangApiUrl
+      : saved.apiUrl || DEFAULT_SMS_GATEWAY_CONFIG.apiUrl;
+
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: saved.username,
+        password: saved.password,
+        from: (saved.senderAlias || DEFAULT_SMS_GATEWAY_CONFIG.senderAlias || 'NovaGreen').slice(0, 11),
+        to: phones.join(','),
+        text: msgText,
+        mesageType: 0,
+        messageType: 0,
+      }),
+    });
+    const rawText = (await res.text()).trim();
+    const match = rawText.match(/\b(\d{3})\b/);
+    const code = match ? Number(match[1]) : res.ok ? 200 : res.status;
+    const ok = code === 200;
+
+    await supabaseMobile.from('audit_logs').insert({
+      actor_name: params.submittedByName || 'Mobile System',
+      actor_role: 'mobile',
+      action: ok ? 'SMS_SENT' : 'SMS_FAILED',
+      entity_type: 'sms_gateway',
+      entity_id: params.entityId || null,
+      details: {
+        triggerEvent: params.eventType === 'reminder_digest' ? 'admin_reminder' : 'admin_approval_alert',
+        templateId: 'custom',
+        recipients: phones,
+        recipientNames: phones.map((_, i) => `Admin #${i + 1}`),
+        messageText: msgText,
+        senderAlias: (saved.senderAlias || 'NovaGreen').slice(0, 11),
+        messageType: 0,
+        status: ok ? 'sent' : 'failed',
+        gatewayCode: code,
+        gatewayMessage: MOBITEL_SMS_STATUS_CODES[code] || rawText,
+        triggeredBy: params.submittedByName || 'Mobile App',
+      },
+    });
+
+    return {
+      ok,
+      recipients: phones,
+      message: ok ? `Sent to ${phones.join(', ')}` : MOBITEL_SMS_STATUS_CODES[code] || rawText,
+    };
+  } catch (err) {
+    return { ok: false, recipients: [], message: err instanceof Error ? err.message : 'SMS send failed' };
+  }
+}
+
+export async function sendMobileAdminReminderDigestSms(params: {
+  sessionToken?: string | null;
+  triggeredBy?: string;
+}): Promise<{ ok: boolean; recipients: string[]; message: string }> {
+  const handled = await postOptionalPortal('/api/sms/reminders', params.sessionToken, { mode: 'digest' });
+  if (handled) {
+    return { ok: true, recipients: ['Configured Admin Numbers'], message: 'Reminder SMS dispatched via server.' };
+  }
+
+  const nowMs = Date.now();
+  const slDateFormatter = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Colombo' });
+  const todayColombo = slDateFormatter.format(new Date(nowMs));
+  const plus7Colombo = slDateFormatter.format(new Date(nowMs + 7 * 86400000));
+
+  const [{ data: pendingProps }, { data: pendingExps }, { data: unpaidPayouts }] = await Promise.all([
+    supabaseMobile
+      .from('proposals')
+      .select('id')
+      .in('status', ['pending_admin', 'pending_branch', 'pending_region', 'pending_zone']),
+    supabaseMobile.from('expenses').select('id').eq('status', 'pending'),
+    supabaseMobile.from('investor_payouts').select('id, due_date, amount, status').neq('status', 'paid'),
+  ]);
+
+  const overdue = (unpaidPayouts || []).filter((p) => String(p.due_date || '') < todayColombo);
+  const dueSoon = (unpaidPayouts || []).filter((p) => {
+    const d = String(p.due_date || '');
+    return d >= todayColombo && d <= plus7Colombo;
+  });
+
+  const digestText = buildAdminReminderDigestSmsText({
+    pendingProposals: (pendingProps || []).length,
+    pendingExpenses: (pendingExps || []).length,
+    overduePayouts: overdue.length,
+    overdueAmount: overdue.reduce((s, p) => s + Number(p.amount || 0), 0),
+    dueSoonPayouts: dueSoon.length,
+    dueSoonAmount: dueSoon.reduce((s, p) => s + Number(p.amount || 0), 0),
+  });
+
+  return sendMobileAdminSmsAlert({
+    eventType: 'reminder_digest',
+    submittedByName: params.triggeredBy || 'Mobile Admin',
+    customTextOverride: digestText,
+  });
 }

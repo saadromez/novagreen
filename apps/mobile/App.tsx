@@ -80,6 +80,7 @@ import {
 import { API_BASE_URL, isMobileSupabaseReady, supabaseMobile } from './src/supabase';
 import { resolveMobileDocumentSignedUrl, uploadMobileVaultFile } from './src/vaultStorage';
 import { executeMobileDirectDelete, executeMobileProposalWorkflow } from './src/directWorkflow';
+import { sendMobileAdminReminderDigestSms } from './src/mobileNotifications';
 import { useResponsiveLayout } from './src/responsive';
 import { NGZ_THEME } from './src/theme';
 import { SriLankaNativeMap } from './src/components/SriLankaNativeMap';
@@ -2601,6 +2602,29 @@ export default function App() {
                 </View>
               )}
             </ScrollView>
+            {reminders.isAdminApprover && (
+              <View style={{ padding: 14, borderTopWidth: 1, borderTopColor: '#E2E8F0', backgroundColor: '#F8FAFC' }}>
+                <TouchableOpacity
+                  onPress={async () => {
+                    const res = await sendMobileAdminReminderDigestSms({
+                      sessionToken,
+                      triggeredBy: currentUser?.full_name || 'Mobile Admin',
+                    });
+                    Alert.alert(res.ok ? 'Reminder SMS Sent' : 'Reminder SMS', res.message);
+                  }}
+                  style={{
+                    backgroundColor: NGZ_THEME.forest,
+                    paddingVertical: 11,
+                    borderRadius: 12,
+                    alignItems: 'center',
+                  }}
+                >
+                  <Text style={{ color: NGZ_THEME.lime, fontWeight: '800', fontSize: 12.5 }}>
+                    Send Reminder SMS to Admin Phones
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
           </View>
         </View>
       </Modal>

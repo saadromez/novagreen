@@ -7,6 +7,7 @@ import {
   DEFAULT_TERMINATION_POLICY,
   canPerform,
   formatAgreementNumber,
+  parsePhoneList,
   type AgreementNumberConfig,
   type ChartOfAccountItem,
   type TerminationPolicyConfig,
@@ -41,6 +42,9 @@ import {
   ArrowUpCircle,
   Save,
   Mail,
+  MessageSquare,
+  Phone,
+  Bell,
   Plus,
   Send,
 } from 'lucide-react';
@@ -194,6 +198,17 @@ export function SettingsView() {
   const [emailInput, setEmailInput] = useState('');
   const [emailBusy, setEmailBusy] = useState(false);
 
+  // 5B. ADMIN APPROVAL & REMINDER SMS SETTINGS
+  const [adminSmsCfg, setAdminSmsCfg] = useState({
+    enabled: true,
+    adminAlertPhones: [] as string[],
+    autoAdminOnApprovalNeeded: true,
+    autoAdminOnApproved: true,
+    autoAdminOnReminders: true,
+  });
+  const [smsPhoneInput, setSmsPhoneInput] = useState('');
+  const [smsBusy, setSmsBusy] = useState(false);
+
   const getDesktopBridge = (): DesktopBridge | undefined =>
     typeof window !== 'undefined'
       ? (window as unknown as { novagreenDesktop?: DesktopBridge }).novagreenDesktop
@@ -246,6 +261,7 @@ export function SettingsView() {
           'agreement_numbering_config',
           'termination_policy_config',
           'email_notification_config',
+          'sms_gateway_config',
         ]);
       if (!data) return;
       for (const row of data) {
@@ -279,6 +295,21 @@ export function SettingsView() {
             senderEmail: loadedSender,
             recipientEmails: Array.isArray(ev.recipientEmails) ? ev.recipientEmails : prev.recipientEmails,
           }));
+        } else if (row.key === 'sms_gateway_config' && row.value) {
+          const sv = row.value as {
+            enabled?: boolean;
+            adminAlertPhones?: string[];
+            autoAdminOnApprovalNeeded?: boolean;
+            autoAdminOnApproved?: boolean;
+            autoAdminOnReminders?: boolean;
+          };
+          setAdminSmsCfg({
+            enabled: sv.enabled ?? true,
+            adminAlertPhones: parsePhoneList(Array.isArray(sv.adminAlertPhones) ? sv.adminAlertPhones.join(',') : ''),
+            autoAdminOnApprovalNeeded: sv.autoAdminOnApprovalNeeded ?? true,
+            autoAdminOnApproved: sv.autoAdminOnApproved ?? true,
+            autoAdminOnReminders: sv.autoAdminOnReminders ?? true,
+          });
         } else if (row.key === 'release_manifest_mobile' && row.value) {
           const m = row.value as {
             version?: string;
@@ -707,11 +738,187 @@ export function SettingsView() {
     }
   };
 
+  const persistAdminSmsConfig = async (cfgToSave: typeof adminSmsCfg) => {
+    const res = await apiFetch('/api/settings/sms-config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        enabled: cfgToSave.enabled,
+        adminAlertPhones: cfgToSave.adminAlertPhones,
+        autoAdminOnApprovalNeeded: cfgToSave.autoAdminOnApprovalNeeded,
+        autoAdminOnApproved: cfgToSave.autoAdminOnApproved,
+        autoAdminOnReminders: cfgToSave.autoAdminOnReminders,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      throw new Error(data.error || 'Unable to save Admin SMS alert numbers');
+    }
+    return data.config as {
+      enabled: boolean;
+      adminAlertPhones: string[];
+      autoAdminOnApprovalNeeded: boolean;
+      autoAdminOnApproved: boolean;
+      autoAdminOnReminders: boolean;
+    };
+  };
+
+  const buildAdminSmsWithPendingInput = () => {
+    const pending = parsePhoneList(smsPhoneInput);
+    const mergedPhones = Array.from(new Set([...adminSmsCfg.adminAlertPhones, ...pending]));
+    return {
+      cfg: {
+        ...adminSmsCfg,
+        adminAlertPhones: mergedPhones,
+      },
+      addedPending: pending.length > 0,
+    };
+  };
+
+  const handleAddAdminPhone = async () => {
+    const raw = smsPhoneInput.trim();
+    if (!raw) return;
+    const parts = parsePhoneList(raw);
+    if (parts.length === 0) {
+      setNotice({ kind: 'err', text: 'Enter a valid Sri Lanka mobile number (e.g. 076 976 2129).' });
+      return;
+    }
+    const nextCfg = {
+      ...adminSmsCfg,
+      adminAlertPhones: Array.from(new Set([...adminSmsCfg.adminAlertPhones, ...parts])),
+    };
+    setAdminSmsCfg(nextCfg);
+    setSmsPhoneInput('');
+    setSmsBusy(true);
+    setNotice(null);
+    try {
+      const saved = await persistAdminSmsConfig(nextCfg);
+      setAdminSmsCfg({
+        enabled: saved.enabled,
+        adminAlertPhones: saved.adminAlertPhones || [],
+        autoAdminOnApprovalNeeded: saved.autoAdminOnApprovalNeeded,
+        autoAdminOnApproved: saved.autoAdminOnApproved,
+        autoAdminOnReminders: saved.autoAdminOnReminders,
+      });
+      setNotice({
+        kind: 'ok',
+        text: `Added & saved Admin SMS phone: ${parts.join(', ')} (${(saved.adminAlertPhones || []).length} active total).`,
+      });
+    } catch (err) {
+      setNotice({ kind: 'err', text: err instanceof Error ? err.message : 'Unable to save Admin phone number' });
+    } finally {
+      setSmsBusy(false);
+    }
+  };
+
+  const handleRemoveAdminPhone = async (targetPhone: string) => {
+    const nextCfg = {
+      ...adminSmsCfg,
+      adminAlertPhones: adminSmsCfg.adminAlertPhones.filter((p) => p !== targetPhone),
+    };
+    setAdminSmsCfg(nextCfg);
+    try {
+      await persistAdminSmsConfig(nextCfg);
+      setNotice({ kind: 'ok', text: `Removed ${targetPhone} from Admin SMS alerts & reminders.` });
+    } catch {
+      // Keep local update visible; Save button can retry
+    }
+  };
+
+  const handleSaveAdminSmsSettings = async () => {
+    setSmsBusy(true);
+    setNotice(null);
+    try {
+      const { cfg, addedPending } = buildAdminSmsWithPendingInput();
+      if (addedPending) setSmsPhoneInput('');
+      const saved = await persistAdminSmsConfig(cfg);
+      setAdminSmsCfg({
+        enabled: saved.enabled,
+        adminAlertPhones: saved.adminAlertPhones || [],
+        autoAdminOnApprovalNeeded: saved.autoAdminOnApprovalNeeded,
+        autoAdminOnApproved: saved.autoAdminOnApproved,
+        autoAdminOnReminders: saved.autoAdminOnReminders,
+      });
+      const count = (saved.adminAlertPhones || []).length;
+      setNotice({
+        kind: 'ok',
+        text: `Admin SMS alert settings saved (${count} number${count === 1 ? '' : 's'}${count > 0 ? `: ${saved.adminAlertPhones.join(', ')}` : ''}).`,
+      });
+    } catch (err) {
+      setNotice({ kind: 'err', text: err instanceof Error ? err.message : 'Unable to save Admin SMS settings' });
+    } finally {
+      setSmsBusy(false);
+    }
+  };
+
+  const handleSendTestAdminSms = async () => {
+    setSmsBusy(true);
+    setNotice(null);
+    try {
+      const { cfg, addedPending } = buildAdminSmsWithPendingInput();
+      if (addedPending) setSmsPhoneInput('');
+      const saved = await persistAdminSmsConfig(cfg);
+      setAdminSmsCfg({
+        enabled: saved.enabled,
+        adminAlertPhones: saved.adminAlertPhones || [],
+        autoAdminOnApprovalNeeded: saved.autoAdminOnApprovalNeeded,
+        autoAdminOnApproved: saved.autoAdminOnApproved,
+        autoAdminOnReminders: saved.autoAdminOnReminders,
+      });
+
+      const res = await apiFetch('/api/sms/reminders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'test' }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || data.gatewayMessage || 'Admin test SMS failed');
+      }
+      setNotice({
+        kind: 'ok',
+        text: `Test Admin alert SMS sent (Code ${data.gatewayCode || 200}) to: ${(data.recipients || []).join(', ')}`,
+      });
+    } catch (err) {
+      setNotice({ kind: 'err', text: err instanceof Error ? err.message : 'Admin test SMS failed' });
+    } finally {
+      setSmsBusy(false);
+    }
+  };
+
+  const handleSendReminderDigestSms = async () => {
+    setSmsBusy(true);
+    setNotice(null);
+    try {
+      const { cfg, addedPending } = buildAdminSmsWithPendingInput();
+      if (addedPending) setSmsPhoneInput('');
+      await persistAdminSmsConfig(cfg);
+
+      const res = await apiFetch('/api/sms/reminders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'digest' }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || data.gatewayMessage || 'Reminder SMS failed');
+      }
+      setNotice({
+        kind: 'ok',
+        text: `Reminder digest SMS sent to ${(data.recipients || []).join(', ')}: "${data.renderedMessage}"`,
+      });
+    } catch (err) {
+      setNotice({ kind: 'err', text: err instanceof Error ? err.message : 'Unable to send reminder digest SMS' });
+    } finally {
+      setSmsBusy(false);
+    }
+  };
+
   const tabs = [
     { id: 'backup', label: 'Backup & Restore', icon: Database, show: isAdmin },
     { id: 'printer', label: 'Printer & Devices', icon: Printer, show: true },
     { id: 'updates', label: 'Updates (Desktop & Mobile)', icon: RefreshCw, show: true },
-    { id: 'emails', label: 'Admin Email Alerts', icon: Mail, show: isAdmin },
+    { id: 'emails', label: 'Admin Alerts (Email & SMS)', icon: Bell, show: isAdmin },
     { id: 'fiscal', label: 'Agreement No, Fiscal & CoA', icon: BookOpen, show: isAdmin },
   ].filter((t) => t.show);
 
@@ -719,7 +926,7 @@ export function SettingsView() {
     <div className="space-y-6">
       <div className="flex items-center gap-2">
         <h1 className="text-2xl font-bold text-slate-900">Settings</h1>
-        <InfoTip text="Backups, printer setup, updates, email alerts, and fiscal accounts." />
+        <InfoTip text="Backups, printer setup, updates, admin SMS & email alerts, and fiscal accounts." />
       </div>
 
       {notice && (
@@ -1564,9 +1771,127 @@ export function SettingsView() {
         </div>
       )}
 
-      {/* TAB 5: ADMIN APPROVAL EMAIL NOTIFICATIONS (BREVO SMTP + API) */}
+      {/* TAB 5: ADMIN ALERTS (APPROVAL & REMINDER SMS + EMAIL) */}
       {tab === 'emails' && isAdmin && (
         <div className="space-y-6">
+          <div className="bg-white rounded-2xl border border-[#E2E8F0] p-6 shadow-xs space-y-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h3 className="font-bold text-[#0D4A1F] text-base flex items-center gap-2">
+                  <MessageSquare className="w-4 h-4 text-[#16A34A]" />
+                  Admin Approval &amp; Reminder SMS Numbers
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Add one or multiple Admin mobile numbers (e.g. <span className="font-mono font-semibold">076 976 2129</span>). All listed Admin numbers receive instant Mobitel SMS alerts whenever approvals are needed, proposals are approved, or payment/approval reminders trigger.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={smsBusy}
+                  onClick={() => void handleSendReminderDigestSms()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                >
+                  <Bell className="w-3.5 h-3.5" /> Send Reminder Digest Now
+                </button>
+                <button
+                  type="button"
+                  disabled={smsBusy}
+                  onClick={() => void handleSendTestAdminSms()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] hover:border-[#0D4A1F] text-[#0D4A1F] text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                >
+                  <Send className="w-3.5 h-3.5" /> Send Test Admin SMS
+                </button>
+                <button
+                  type="button"
+                  disabled={smsBusy}
+                  onClick={() => void handleSaveAdminSmsSettings()}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0D4A1F] hover:bg-[#083615] text-[#C4E344] text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                >
+                  <Save className="w-3.5 h-3.5" /> {smsBusy ? 'Saving...' : 'Save Admin SMS'}
+                </button>
+              </div>
+            </div>
+
+            <div className="p-4 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] space-y-3">
+              <label className="block text-xs font-bold text-[#0D4A1F]">
+                Add Admin Phone Number(s) (Supports Sri Lanka format e.g. 076 976 2129, +94769762129, or comma-separated)
+              </label>
+              <div className="flex flex-wrap gap-2">
+                <input
+                  type="text"
+                  placeholder="e.g. 076 976 2129, 077 123 4567"
+                  value={smsPhoneInput}
+                  onChange={(e) => setSmsPhoneInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void handleAddAdminPhone();
+                    }
+                  }}
+                  className="flex-1 min-w-[240px] rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-2 text-xs font-mono text-slate-900"
+                />
+                <button
+                  type="button"
+                  disabled={smsBusy}
+                  onClick={() => void handleAddAdminPhone()}
+                  className="inline-flex items-center gap-1 px-4 py-2 rounded-xl bg-[#0D4A1F] text-[#C4E344] text-xs font-bold cursor-pointer disabled:opacity-50"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Add Phone
+                </button>
+              </div>
+
+              <div className="flex flex-wrap gap-2 pt-1">
+                {adminSmsCfg.adminAlertPhones.map((ph) => (
+                  <span
+                    key={ph}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#0D4A1F] text-white text-xs font-mono font-semibold"
+                  >
+                    <Phone className="w-3 h-3 text-[#C4E344]" />
+                    {ph}
+                    <button
+                      type="button"
+                      onClick={() => void handleRemoveAdminPhone(ph)}
+                      title={`Remove ${ph}`}
+                      className="ml-1 text-emerald-200 hover:text-white font-bold cursor-pointer"
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+                {adminSmsCfg.adminAlertPhones.length === 0 && (
+                  <span className="text-xs text-amber-700 font-medium">
+                    No Admin SMS phone numbers configured yet — add a number above to receive instant approval &amp; reminder SMS alerts.
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              {(
+                [
+                  { key: 'enabled', label: 'Enable Live Mobitel SMS Sending' },
+                  { key: 'autoAdminOnApprovalNeeded', label: 'SMS Admins on Approval Needed (Proposals / Expenses / KYC / Termination)' },
+                  { key: 'autoAdminOnApproved', label: 'SMS Admins When Proposal Approved' },
+                  { key: 'autoAdminOnReminders', label: 'Auto Daily Payout & Approval Reminder SMS' },
+                ] as const
+              ).map((item) => (
+                <label
+                  key={item.key}
+                  className="flex items-start gap-2.5 p-3 rounded-xl border border-[#E2E8F0] bg-white cursor-pointer"
+                >
+                  <input
+                    type="checkbox"
+                    checked={Boolean(adminSmsCfg[item.key])}
+                    onChange={(e) => setAdminSmsCfg({ ...adminSmsCfg, [item.key]: e.target.checked })}
+                    className="accent-[#0D4A1F] mt-0.5"
+                  />
+                  <span className="font-semibold text-slate-800">{item.label}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+
           <div className="bg-white rounded-2xl border border-[#E2E8F0] p-6 shadow-xs space-y-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>

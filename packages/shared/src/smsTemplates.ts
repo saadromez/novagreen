@@ -15,7 +15,9 @@ export type SmsTriggerEvent =
   | 'client_created'
   | 'birthday_wish'
   | 'custom_broadcast'
-  | 'gateway_test';
+  | 'gateway_test'
+  | 'admin_approval_alert'
+  | 'admin_reminder';
 
 export interface SmsGatewayConfig {
   enabled: boolean;
@@ -28,6 +30,10 @@ export interface SmsGatewayConfig {
   autoOnInvestmentCreate: boolean;
   autoOnInvestmentApprove: boolean;
   autoOnBenefitPaid: boolean;
+  adminAlertPhones?: string[];
+  autoAdminOnApprovalNeeded?: boolean;
+  autoAdminOnApproved?: boolean;
+  autoAdminOnReminders?: boolean;
   purchasedCredits?: number;
   creditResetAt?: string;
 }
@@ -43,6 +49,10 @@ export const DEFAULT_SMS_GATEWAY_CONFIG: SmsGatewayConfig = {
   autoOnInvestmentCreate: true,
   autoOnInvestmentApprove: true,
   autoOnBenefitPaid: true,
+  adminAlertPhones: [],
+  autoAdminOnApprovalNeeded: true,
+  autoAdminOnApproved: true,
+  autoAdminOnReminders: true,
 };
 
 export interface SmsTemplateDefinition {
@@ -228,11 +238,40 @@ export function normalizeSriLankaPhone(input?: string | null): string | null {
 }
 
 export function parsePhoneList(raw: string): string[] {
-  const parts = raw
-    .split(/[\s,;|\n\r]+/)
-    .map((p) => normalizeSriLankaPhone(p))
-    .filter((p): p is string => Boolean(p));
-  return Array.from(new Set(parts));
+  const chunks = raw
+    .split(/[,;|\n\r]+/)
+    .map((c) => c.trim())
+    .filter(Boolean);
+
+  const collected: string[] = [];
+  for (const chunk of chunks) {
+    const digits = chunk.replace(/[^\d]/g, '');
+    if (digits.length <= 12) {
+      const single = normalizeSriLankaPhone(chunk);
+      if (single) collected.push(single);
+      continue;
+    }
+
+    const spaceTokens = chunk
+      .split(/\s+/)
+      .map((t) => normalizeSriLankaPhone(t))
+      .filter((t): t is string => Boolean(t));
+    if (spaceTokens.length >= 2) {
+      collected.push(...spaceTokens);
+      continue;
+    }
+
+    const patternMatches =
+      chunk.match(/(?:\+?94[\s-]*|0)7(?:[\s-]*\d){8}/g) ||
+      chunk.match(/(?:\+?94[\s-]*|0)?\d(?:[\s-]*\d){8,9}/g) ||
+      [];
+    for (const m of patternMatches) {
+      const norm = normalizeSriLankaPhone(m);
+      if (norm) collected.push(norm);
+    }
+  }
+
+  return Array.from(new Set(collected));
 }
 
 export function containsNonAscii(text: string): boolean {
@@ -264,4 +303,79 @@ export interface SmsLogRecord {
   gatewayMessage: string;
   triggeredBy: string;
   entityId?: string | null;
+}
+
+export type AdminSmsAlertEventType =
+  | 'proposal_submitted'
+  | 'stage_advanced'
+  | 'proposal_approved'
+  | 'expense_submitted'
+  | 'document_uploaded'
+  | 'termination_requested'
+  | 'reminder_digest'
+  | 'test';
+
+function clampSms160(text: string): string {
+  const ascii = text.replace(/[^\x20-\x7E]/g, ' ').replace(/\s+/g, ' ').trim();
+  return ascii.length <= 160 ? ascii : `${ascii.slice(0, 157).trimEnd()}...`;
+}
+
+export function buildAdminAlertSmsText(params: {
+  eventType: AdminSmsAlertEventType;
+  referenceNo?: string | null;
+  investorOrVendor?: string | null;
+  amount?: number | string | null;
+  submittedByName?: string | null;
+  notes?: string | null;
+}): string {
+  const ref = (params.referenceNo || '').trim();
+  const party = (params.investorOrVendor || '').trim();
+  const by = (params.submittedByName || '').trim();
+  const amtNum = params.amount !== undefined && params.amount !== null && params.amount !== '' ? Number(params.amount) : NaN;
+  const amt = Number.isFinite(amtNum) && amtNum > 0 ? `Rs.${amtNum.toLocaleString('en-US', { maximumFractionDigits: 0 })}` : '';
+
+  const labelMap: Record<AdminSmsAlertEventType, string> = {
+    proposal_submitted: 'NGZ APPROVAL NEEDED',
+    stage_advanced: 'NGZ READY FOR ADMIN',
+    proposal_approved: 'NGZ DEAL APPROVED',
+    expense_submitted: 'NGZ EXPENSE APPROVAL',
+    document_uploaded: 'NGZ KYC/DOC REVIEW',
+    termination_requested: 'NGZ TERMINATION ALERT',
+    reminder_digest: 'NGZ ADMIN REMINDER',
+    test: 'NGZ ADMIN SMS TEST',
+  };
+
+  const parts = [labelMap[params.eventType] || 'NGZ ADMIN ALERT'];
+  if (ref) parts.push(ref);
+  if (party) parts.push(party);
+  if (amt) parts.push(amt);
+  if (by) parts.push(`By:${by}`);
+  if (!ref && !party && params.notes) parts.push(params.notes.trim());
+
+  return clampSms160(parts.join(' | '));
+}
+
+export function buildAdminReminderDigestSmsText(counts: {
+  pendingProposals: number;
+  pendingExpenses: number;
+  overduePayouts: number;
+  overdueAmount?: number;
+  dueSoonPayouts: number;
+  dueSoonAmount?: number;
+}): string {
+  const segments: string[] = [];
+  if (counts.pendingProposals > 0) segments.push(`${counts.pendingProposals} Proposal`);
+  if (counts.pendingExpenses > 0) segments.push(`${counts.pendingExpenses} Expense`);
+  if (counts.overduePayouts > 0) {
+    const amt = counts.overdueAmount ? ` Rs.${Math.round(counts.overdueAmount).toLocaleString('en-US')}` : '';
+    segments.push(`${counts.overduePayouts} Overdue${amt}`);
+  }
+  if (counts.dueSoonPayouts > 0) {
+    const amt = counts.dueSoonAmount ? ` Rs.${Math.round(counts.dueSoonAmount).toLocaleString('en-US')}` : '';
+    segments.push(`${counts.dueSoonPayouts} Due7d${amt}`);
+  }
+  if (segments.length === 0) {
+    return 'NGZ REMINDER: All admin approvals & payouts are up to date.';
+  }
+  return clampSms160(`NGZ REMINDER: ${segments.join(', ')}. Please review in Nova Green Zest.`);
 }

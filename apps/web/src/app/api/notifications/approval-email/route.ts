@@ -5,6 +5,8 @@ import {
   sendAdminApprovalEmail,
   type ApprovalEmailEventType,
 } from '@/lib/emailServer';
+import { sendAdminSmsAlert } from '@/lib/smsServer';
+import type { AdminSmsAlertEventType } from '@novagreen/shared';
 
 export async function POST(req: Request) {
   try {
@@ -43,6 +45,28 @@ export async function POST(req: Request) {
       overrideRecipients,
       forceSend: eventType === 'test',
     });
+
+    const smsEventMap: Partial<Record<ApprovalEmailEventType, AdminSmsAlertEventType>> = {
+      proposal_submitted: 'proposal_submitted',
+      stage_advanced: 'stage_advanced',
+      expense_submitted: 'expense_submitted',
+      document_uploaded: 'document_uploaded',
+      termination_requested: 'termination_requested',
+    };
+    const smsEvent = !body.testRecipient ? smsEventMap[eventType] : undefined;
+    if (smsEvent) {
+      void sendAdminSmsAlert({
+        supabaseAdmin: auth.supabaseAdmin,
+        eventType: smsEvent,
+        referenceNo: body.referenceNo,
+        investorOrVendor: body.investorOrVendor || body.title,
+        amount: body.amount,
+        submittedByName: auth.profile.full_name,
+        notes: body.notes,
+        actorId: auth.userId,
+        actorRole: auth.profile.role,
+      });
+    }
 
     if (!result.ok && eventType === 'test') {
       return NextResponse.json(
