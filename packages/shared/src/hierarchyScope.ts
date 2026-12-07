@@ -236,9 +236,11 @@ export function buildUserHierarchyScope(params: {
 
     if (currentUser.role === 'bdo') return false;
 
-    // Exclude proposals owned by a superior-ranked manager
+    // Exclude proposals owned by a superior-ranked user (even if tagged inside this manager's zone/branch)
     if (p.bdo_id && higherRankUserIds.has(p.bdo_id)) return false;
-    if (!p.bdo_id && p.submitted_by && higherRankUserIds.has(p.submitted_by)) return false;
+    if (p.submitted_by && higherRankUserIds.has(p.submitted_by) && (!p.bdo_id || !allowedUserIds.has(p.bdo_id))) {
+      return false;
+    }
 
     // If deal explicitly belongs to another territory outside this manager's scope, block it even if staff moved
     if (hasExplicitTerritory && !isTerritoryWithinScope(p.zone_id, p.region_id, p.branch_id, false)) {
@@ -249,7 +251,11 @@ export function buildUserHierarchyScope(params: {
       return true;
     }
 
-    return isTerritoryWithinScope(p.zone_id, p.region_id, p.branch_id, false);
+    // Only allow unowned legacy territory deals (both bdo_id and submitted_by empty)
+    if (!p.bdo_id && !p.submitted_by) {
+      return isTerritoryWithinScope(p.zone_id, p.region_id, p.branch_id, false);
+    }
+    return false;
   };
 
   const canSeeInvestor = (inv: Investor, visibleProposals?: Proposal[]): boolean => {
@@ -261,6 +267,12 @@ export function buildUserHierarchyScope(params: {
     }
     if (currentUser.role === 'bdo') return false;
 
+    // Never expose investors owned by a superior rank (e.g. Super Admin) even if tagged to a branch in this zone
+    if (inv.assigned_bdo_id && higherRankUserIds.has(inv.assigned_bdo_id)) return false;
+    if (inv.created_by && higherRankUserIds.has(inv.created_by) && (!inv.assigned_bdo_id || !allowedUserIds.has(inv.assigned_bdo_id))) {
+      return false;
+    }
+
     if (inv.branch_id && !isTerritoryWithinScope(null, null, inv.branch_id, false)) {
       return false;
     }
@@ -270,7 +282,8 @@ export function buildUserHierarchyScope(params: {
     ) {
       return true;
     }
-    if (inv.branch_id && allowedBranchIds.has(inv.branch_id)) {
+    // Only allow unowned legacy branch investors when neither creator nor assigned officer is recorded
+    if (!inv.created_by && !inv.assigned_bdo_id && inv.branch_id && allowedBranchIds.has(inv.branch_id)) {
       return true;
     }
     return false;
