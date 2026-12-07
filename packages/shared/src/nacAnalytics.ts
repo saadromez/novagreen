@@ -298,9 +298,12 @@ export function buildNacMonthlyReport(input: {
       const rProps = approvedProps.filter(
         (p) => p.region_id === r.id || (p.branch_id && rBrIds.has(p.branch_id))
       );
-      const rExps = approvedExps.filter(
-        (e) => e.scope === 'branch' && e.branch_id && rBrIds.has(e.branch_id)
-      );
+      const rExps = approvedExps.filter((e) => {
+        if (e.scope !== 'branch') return false;
+        if (e.branch_id) return rBrIds.has(e.branch_id);
+        const match = (e.description || '').match(/^\[TERRITORY:region:([^\]]+)\]/i);
+        return Boolean(match && match[1].trim() === r.id);
+      });
       const comm = rProps.reduce((s, p) => s + (proposalCommMap[p.id] || 0), 0);
       const inv = rProps.reduce((s, p) => s + Number(p.principal_amount || 0), 0);
       const costs = sumExpensesByBucket(rExps, comm);
@@ -340,9 +343,14 @@ export function buildNacMonthlyReport(input: {
           (p.region_id && zRegIds.has(p.region_id)) ||
           (p.branch_id && zBrIds.has(p.branch_id))
       );
-      const zExps = approvedExps.filter(
-        (e) => e.scope === 'branch' && e.branch_id && zBrIds.has(e.branch_id)
-      );
+      const zExps = approvedExps.filter((e) => {
+        if (e.scope !== 'branch') return false;
+        if (e.branch_id) return zBrIds.has(e.branch_id);
+        const rMatch = (e.description || '').match(/^\[TERRITORY:region:([^\]]+)\]/i);
+        if (rMatch && zRegIds.has(rMatch[1].trim())) return true;
+        const zMatch = (e.description || '').match(/^\[TERRITORY:zone:([^\]]+)\]/i);
+        return Boolean(zMatch && zMatch[1].trim() === z.id);
+      });
       const comm = zProps.reduce((s, p) => s + (proposalCommMap[p.id] || 0), 0);
       const inv = zProps.reduce((s, p) => s + Number(p.principal_amount || 0), 0);
       const costs = sumExpensesByBucket(zExps, comm);

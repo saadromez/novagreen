@@ -297,40 +297,6 @@ export function DashboardView({
               </span>
             )}
 
-          {isAdminApprover &&
-            reminders.overdueCount +
-              reminders.due7Count +
-              reminders.awaitingAdminProposalsCount +
-              reminders.pendingExpCount >
-              0 && (
-              <button
-                type="button"
-                disabled={sendingReminderSms}
-                onClick={async () => {
-                  setSendingReminderSms(true);
-                  setReminderSmsNotice(null);
-                  try {
-                    const r = await apiFetch('/api/sms/reminders', {
-                      method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({ mode: 'digest' }),
-                    });
-                    const j = await r.json();
-                    if (!r.ok || !j.ok) throw new Error(j.error || j.gatewayMessage || 'SMS failed');
-                    setReminderSmsNotice(`SMS sent to ${(j.recipients || []).join(', ')}`);
-                  } catch (e) {
-                    setReminderSmsNotice(e instanceof Error ? e.message : 'SMS failed');
-                  } finally {
-                    setSendingReminderSms(false);
-                  }
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-300 text-[#0D4A1F] text-xs font-bold hover:bg-emerald-100 cursor-pointer disabled:opacity-50 transition"
-              >
-                <MessageSquare className="w-3.5 h-3.5 text-[#16A34A]" />
-                {sendingReminderSms ? 'Sending...' : reminderSmsNotice || 'SMS Admin Reminder'}
-              </button>
-            )}
-
           {canPerform(permissions, 'proposals', 'create') && (
             <button
               onClick={() => onNavigate('proposals')}

@@ -9,3 +9,4 @@ export * from './agreementNumbering';
 export * from './investorSearch';
 export * from './commissionTiers';
 export * from './hierarchyScope';
+export * from './expenseTerritory';

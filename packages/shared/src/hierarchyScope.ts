@@ -16,6 +16,7 @@ import type {
   Zone,
 } from './types';
 import { ROLE_HIERARCHY_LEVEL } from './permissions';
+import { parseExpenseTerritory } from './expenseTerritory';
 
 export interface HierarchyScope {
   isAdmin: boolean;
@@ -292,7 +293,18 @@ export function buildUserHierarchyScope(params: {
   const canSeeExpense = (exp: Expense): boolean => {
     if (exp.submitted_by === currentUser.id) return true;
     if (exp.scope !== 'branch') return false;
-    return Boolean(exp.branch_id && allowedBranchIds.has(exp.branch_id));
+    const parsed = parseExpenseTerritory(exp, branches, regions);
+    if (parsed.branchId) return allowedBranchIds.has(parsed.branchId);
+    if (parsed.regionId) {
+      return (
+        (currentUser.role === 'zonal_manager' || currentUser.role === 'regional_manager') &&
+        allowedRegionIds.has(parsed.regionId)
+      );
+    }
+    if (parsed.zoneId) {
+      return currentUser.role === 'zonal_manager' && allowedZoneIds.has(parsed.zoneId);
+    }
+    return false;
   };
 
   const canSeeCommission = (c: Commission): boolean => allowedUserIds.has(c.staff_id);

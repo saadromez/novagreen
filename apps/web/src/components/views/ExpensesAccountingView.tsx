@@ -2,7 +2,16 @@
 
 import React, { useMemo, useState } from 'react';
 import { Receipt, Plus, Download, FileText, BookOpen, Upload, X, CheckCircle2, Eye, Printer, Calculator, Pencil, Trash2 } from 'lucide-react';
-import { calculateCapitalPoolAndPnL, canPerform, formatLKR, type Expense, type ExpenseScope } from '@novagreen/shared';
+import {
+  calculateCapitalPoolAndPnL,
+  canPerform,
+  encodeExpenseTerritoryDescription,
+  formatExpenseTerritoryLabel,
+  formatLKR,
+  parseExpenseTerritory,
+  type Expense,
+  type ExpenseScope,
+} from '@novagreen/shared';
 import { useApp } from '@/components/AppProvider';
 import { getSupabaseBrowser } from '@/lib/supabase';
 import { executeAdminDelete } from '@/lib/adminDelete';
@@ -25,6 +34,8 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
     revenues,
     expenses,
     payouts,
+    zones,
+    regions,
     branches,
     investors,
     users,
@@ -33,7 +44,12 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
   } = useApp();
 
   const isAdmin = hierarchyScope.isAdmin;
+  const availableZones = isAdmin ? zones : hierarchyScope.scopedZones;
+  const availableRegions = isAdmin ? regions : hierarchyScope.scopedRegions;
   const availableBranches = isAdmin ? branches : hierarchyScope.scopedBranches;
+  const canPickZoneLevel = isAdmin || currentUser?.role === 'zonal_manager';
+  const canPickRegionLevel =
+    isAdmin || currentUser?.role === 'zonal_manager' || currentUser?.role === 'regional_manager';
   const [tab, setTab] = useState<'expenses' | 'salary' | 'accounting'>(isAdmin ? defaultTab : 'expenses');
   const activeTab = isAdmin ? tab : 'expenses';
   const [scopeFilter, setScopeFilter] = useState<'all' | ExpenseScope>('all');
@@ -45,9 +61,11 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
   const { previewTarget, openPreview, closePreview } = useReceiptPreview();
   const [expForm, setExpForm] = useState({
     scope: (isAdmin ? 'general' : 'branch') as ExpenseScope,
+    zone_id: availableZones[0]?.id || '',
+    region_id: availableRegions[0]?.id || '',
     branch_id: availableBranches[0]?.id || '',
     project_id: projects[0]?.id || '',
-    category: 'Operations & Utilities',
+    category: 'Electricity / Light Bill',
     title: '',
     description: '',
     amount: 50000,
@@ -189,15 +207,32 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
     });
   }, [proposals, investors, revenues, projects, commissions, payouts, expenses]);
 
+  const formRegions = useMemo(
+    () => (expForm.zone_id ? availableRegions.filter((r) => r.zone_id === expForm.zone_id) : availableRegions),
+    [availableRegions, expForm.zone_id]
+  );
+
+  const formBranches = useMemo(() => {
+    if (expForm.region_id) return availableBranches.filter((b) => b.region_id === expForm.region_id);
+    if (expForm.zone_id) {
+      const rIds = new Set(availableRegions.filter((r) => r.zone_id === expForm.zone_id).map((r) => r.id));
+      return availableBranches.filter((b) => rIds.has(b.region_id));
+    }
+    return availableBranches;
+  }, [availableBranches, availableRegions, expForm.region_id, expForm.zone_id]);
+
   const openEditExpense = (e: Expense) => {
+    const parsed = parseExpenseTerritory(e, branches, regions);
     setEditingExpId(e.id);
     setExpForm({
       scope: e.scope,
-      branch_id: e.branch_id || branches[0]?.id || '',
+      zone_id: parsed.zoneId || availableZones[0]?.id || '',
+      region_id: parsed.regionId || '',
+      branch_id: parsed.branchId || '',
       project_id: e.project_id || projects[0]?.id || '',
       category: e.category,
       title: e.title,
-      description: e.description || '',
+      description: parsed.cleanDescription,
       amount: Number(e.amount),
       expense_date: e.expense_date,
       vendor_name: e.vendor_name || '',
@@ -223,6 +258,10 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
 
   const handleAddExpense = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (expForm.scope === 'branch' && !expForm.branch_id && !expForm.region_id && !expForm.zone_id) {
+      alert('Please select a Zone, Region, or Branch for this expense.');
+      return;
+    }
     setSavingExp(true);
     try {
       const code = `EXP-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`;
@@ -243,15 +282,23 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
         receiptMeta = upJson;
       }
 
+      const targetBranchId = expForm.scope === 'branch' ? expForm.branch_id || null : null;
+      const encodedDescription = encodeExpenseTerritoryDescription(expForm.description, {
+        scope: expForm.scope,
+        zoneId: expForm.zone_id || null,
+        regionId: expForm.region_id || null,
+        branchId: targetBranchId,
+      });
+
       const sb = getSupabaseBrowser();
       if (editingExpId) {
         const updatePayload: Record<string, unknown> = {
           scope: expForm.scope,
-          branch_id: expForm.scope === 'branch' ? expForm.branch_id : null,
+          branch_id: targetBranchId,
           project_id: expForm.scope === 'project' ? expForm.project_id : null,
           category: expForm.category,
           title: expForm.title,
-          description: expForm.description || null,
+          description: encodedDescription,
           amount: Number(expForm.amount),
           expense_date: expForm.expense_date,
           vendor_name: expForm.vendor_name || null,
@@ -268,11 +315,11 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
         const { error } = await sb.from('expenses').insert({
           expense_code: code,
           scope: expForm.scope,
-          branch_id: expForm.scope === 'branch' ? expForm.branch_id : null,
+          branch_id: targetBranchId,
           project_id: expForm.scope === 'project' ? expForm.project_id : null,
           category: expForm.category,
           title: expForm.title,
-          description: expForm.description || null,
+          description: encodedDescription,
           amount: Number(expForm.amount),
           expense_date: expForm.expense_date,
           vendor_name: expForm.vendor_name || null,
@@ -592,15 +639,34 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
                 </button>
               )}
               {(isAdmin ||
-                (availableBranches.length > 0 && canPerform(permissions, 'expenses', 'create_branch'))) && (
+                ((availableZones.length > 0 || availableRegions.length > 0 || availableBranches.length > 0) &&
+                  canPerform(permissions, 'expenses', 'create_branch'))) && (
                 <button
                   onClick={() => {
+                    const defBranch =
+                      (currentUser?.branch_id &&
+                        availableBranches.find((b) => b.id === currentUser.branch_id)) ||
+                      (currentUser?.role === 'branch_manager' || currentUser?.role === 'bdo'
+                        ? availableBranches[0]
+                        : undefined);
+                    const defReg =
+                      (defBranch && availableRegions.find((r) => r.id === defBranch.region_id)) ||
+                      (currentUser?.region_id &&
+                        availableRegions.find((r) => r.id === currentUser.region_id)) ||
+                      (currentUser?.role === 'regional_manager' ? availableRegions[0] : undefined);
+                    const defZone =
+                      (defReg && availableZones.find((z) => z.id === defReg.zone_id)) ||
+                      (currentUser?.zone_id &&
+                        availableZones.find((z) => z.id === currentUser.zone_id)) ||
+                      availableZones[0];
                     setEditingExpId(null);
                     setExpForm({
                       scope: isAdmin ? 'general' : 'branch',
-                      branch_id: availableBranches[0]?.id || '',
+                      zone_id: defZone?.id || '',
+                      region_id: defReg?.id || '',
+                      branch_id: defBranch?.id || '',
                       project_id: projects[0]?.id || '',
-                      category: 'Operations & Utilities',
+                      category: 'Electricity / Light Bill',
                       title: '',
                       description: '',
                       amount: 50000,
@@ -633,12 +699,8 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filteredExpenses.map((e) => {
-                  const target =
-                    (e.scope === 'branch'
-                      ? branches.find((b) => b.id === e.branch_id)?.name
-                      : e.scope === 'project'
-                      ? projects.find((p) => p.id === e.project_id)?.name
-                      : 'Head Office / General') || 'General';
+                  const parsed = parseExpenseTerritory(e, branches, regions);
+                  const target = formatExpenseTerritoryLabel(parsed, zones, regions, branches, projects, e.project_id);
                   return (
                     <tr key={e.id} className="hover:bg-slate-50/60">
                       <td className="py-3 px-4">
@@ -647,7 +709,9 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
                       </td>
                       <td className="py-3 px-4">
                         <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-semibold uppercase">
-                          {e.scope}
+                          {parsed.level === 'branch' || parsed.level === 'region' || parsed.level === 'zone'
+                            ? parsed.level
+                            : e.scope}
                         </span>
                         <div className="text-xs text-slate-500 mt-0.5">{target}</div>
                       </td>
@@ -835,23 +899,91 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
               <button onClick={() => { setShowAddExp(false); setEditingExpId(null); }}><X className="w-5 h-5" /></button>
             </div>
             <form onSubmit={handleAddExpense} className="p-5 space-y-3 text-sm">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <select value={expForm.scope} onChange={(e) => setExpForm({ ...expForm, scope: e.target.value as ExpenseScope })} className="rounded-xl border border-slate-200 px-3 py-2">
                   {isAdmin && canPerform(permissions, 'expenses', 'create_general') && <option value="general">General / Head Office</option>}
-                  {(isAdmin || canPerform(permissions, 'expenses', 'create_branch')) && <option value="branch">Branch Expense</option>}
+                  {(isAdmin || canPerform(permissions, 'expenses', 'create_branch')) && <option value="branch">Territory (Zone / Region / Branch)</option>}
                   {isAdmin && canPerform(permissions, 'expenses', 'create_project') && <option value="project">Project Expense</option>}
                 </select>
-                {expForm.scope === 'branch' && (
-                  <select required value={expForm.branch_id} onChange={(e) => setExpForm({ ...expForm, branch_id: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2">
-                    {availableBranches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-                  </select>
-                )}
                 {isAdmin && expForm.scope === 'project' && (
                   <select value={expForm.project_id} onChange={(e) => setExpForm({ ...expForm, project_id: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2">
                     {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                   </select>
                 )}
               </div>
+              {expForm.scope === 'branch' && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 bg-slate-50 p-3 rounded-xl border border-slate-200">
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Zone</label>
+                    <select
+                      value={expForm.zone_id}
+                      disabled={!isAdmin && availableZones.length <= 1}
+                      onChange={(e) =>
+                        setExpForm({
+                          ...expForm,
+                          zone_id: e.target.value,
+                          region_id: '',
+                          branch_id: '',
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold disabled:bg-slate-100"
+                    >
+                      {availableZones.map((z) => (
+                        <option key={z.id} value={z.id}>{z.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Region</label>
+                    <select
+                      value={expForm.region_id}
+                      disabled={!canPickZoneLevel && formRegions.length <= 1}
+                      onChange={(e) =>
+                        setExpForm({
+                          ...expForm,
+                          region_id: e.target.value,
+                          branch_id: '',
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold disabled:bg-slate-100"
+                    >
+                      {canPickZoneLevel && <option value="">Entire Zone (Zone-Level)</option>}
+                      {formRegions.map((r) => (
+                        <option key={r.id} value={r.id}>{r.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Branch</label>
+                    <select
+                      value={expForm.branch_id}
+                      disabled={!canPickRegionLevel && formBranches.length <= 1}
+                      onChange={(e) => {
+                        const bId = e.target.value;
+                        const br = branches.find((b) => b.id === bId);
+                        const reg = br ? regions.find((r) => r.id === br.region_id) : undefined;
+                        setExpForm({
+                          ...expForm,
+                          branch_id: bId,
+                          region_id: br?.region_id || expForm.region_id,
+                          zone_id: reg?.zone_id || expForm.zone_id,
+                        });
+                      }}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold disabled:bg-slate-100"
+                    >
+                      {canPickRegionLevel && expForm.region_id && (
+                        <option value="">Entire Region (Region-Level)</option>
+                      )}
+                      {!expForm.region_id && canPickZoneLevel && (
+                        <option value="">All Zone Branches</option>
+                      )}
+                      {formBranches.map((b) => (
+                        <option key={b.id} value={b.id}>{b.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              )}
               <input required placeholder="Expense Title *" value={expForm.title} onChange={(e) => setExpForm({ ...expForm, title: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2" />
               <div className="grid grid-cols-2 gap-3">
                 <select

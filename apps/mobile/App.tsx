@@ -2669,29 +2669,6 @@ export default function App() {
                 </View>
               )}
             </ScrollView>
-            {reminders.isAdminApprover && (
-              <View style={{ padding: 14, borderTopWidth: 1, borderTopColor: '#E2E8F0', backgroundColor: '#F8FAFC' }}>
-                <TouchableOpacity
-                  onPress={async () => {
-                    const res = await sendMobileAdminReminderDigestSms({
-                      sessionToken,
-                      triggeredBy: currentUser?.full_name || 'Mobile Admin',
-                    });
-                    Alert.alert(res.ok ? 'Reminder SMS Sent' : 'Reminder SMS', res.message);
-                  }}
-                  style={{
-                    backgroundColor: NGZ_THEME.forest,
-                    paddingVertical: 11,
-                    borderRadius: 12,
-                    alignItems: 'center',
-                  }}
-                >
-                  <Text style={{ color: NGZ_THEME.lime, fontWeight: '800', fontSize: 12.5 }}>
-                    Send Reminder SMS to Admin Phones
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            )}
           </View>
         </View>
       </Modal>
@@ -3997,11 +3974,15 @@ export default function App() {
         userId={currentUser.id}
         userName={currentUser.full_name}
         userRole={currentUser.role}
+        userZoneId={currentUser.zone_id}
+        userRegionId={currentUser.region_id}
         userBranchId={currentUser.branch_id}
         canApprove={isMobileAdmin && canPerform(permissions, 'expenses', 'approve')}
         canCreateGeneral={isMobileAdmin && canPerform(permissions, 'expenses', 'create_general')}
         canCreateProject={isMobileAdmin && canPerform(permissions, 'expenses', 'create_project')}
         canCreateBranch={isMobileAdmin || canPerform(permissions, 'expenses', 'create_branch')}
+        zones={isMobileAdmin ? zones : hierarchyScope.scopedZones}
+        regions={isMobileAdmin ? regions : hierarchyScope.scopedRegions}
         branches={isMobileAdmin ? branches : hierarchyScope.scopedBranches}
         projects={isMobileAdmin ? projects : []}
         sessionToken={sessionToken}
