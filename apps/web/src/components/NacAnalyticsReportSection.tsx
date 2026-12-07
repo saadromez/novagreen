@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   buildNacMonthlyReport,
   formatLKR,
@@ -8,6 +8,9 @@ import {
   type Commission,
   type Expense,
   type InvestmentPlan,
+  type NacBdmTeamRow,
+  type NacStaffOverheadOverride,
+  type NacStaffSalaryOverride,
   type NacTerritoryRow,
   type Proposal,
   type Region,
@@ -15,11 +18,13 @@ import {
   type Zone,
 } from '@novagreen/shared';
 import { exportBrandedPdf, exportMultiSheetExcel } from '@/lib/exports';
+import { getSupabaseBrowser } from '@/lib/supabase';
 import {
   Award,
   BarChart3,
   Building2,
   Calendar,
+  CheckCircle2,
   Crown,
   Download,
   FileSpreadsheet,
@@ -27,6 +32,8 @@ import {
   Lightbulb,
   Droplets,
   Home,
+  Save,
+  Sliders,
   Users,
   TrendingUp,
   Briefcase,
@@ -59,6 +66,156 @@ function formatMonthLabel(ym: string): string {
   return d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 }
 
+interface StoredSheetLite {
+  month?: string;
+  columns?: Array<{ id: string; kind: 'earning' | 'deduction' }>;
+  entries?: Record<
+    string,
+    {
+      basicSalary?: number;
+      commission25th?: number;
+      columnAmounts?: Record<string, number>;
+      extraItems?: Array<{ kind: 'earning' | 'deduction'; amount: number }>;
+    }
+  >;
+}
+
+function accumulateSalaryOverrides(
+  sheets: StoredSheetLite[],
+  targetMonth: string
+): Record<string, NacStaffSalaryOverride> {
+  const out: Record<string, NacStaffSalaryOverride> = {};
+  for (const sh of sheets) {
+    if (!sh?.entries) continue;
+    if (targetMonth !== 'ALL' && sh.month && sh.month !== targetMonth) continue;
+    const colKindMap = new Map((sh.columns || []).map((c) => [c.id, c.kind]));
+    for (const [staffId, ent] of Object.entries(sh.entries)) {
+      let earn = Number(ent.basicSalary || 0);
+      let ded = 0;
+      for (const [colId, val] of Object.entries(ent.columnAmounts || {})) {
+        const amt = Number(val || 0);
+        if (colKindMap.get(colId) === 'deduction') ded += amt;
+        else earn += amt;
+      }
+      for (const extra of ent.extraItems || []) {
+        const amt = Number(extra.amount || 0);
+        if (extra.kind === 'deduction') ded += amt;
+        else earn += amt;
+      }
+      const salary10th = Math.max(0, earn - ded);
+      const comm25th = Number(ent.commission25th || 0);
+      const prev = out[staffId] || { salary10th: 0, commission25th: 0 };
+      out[staffId] = {
+        salary10th: (prev.salary10th || 0) + salary10th,
+        commission25th: (prev.commission25th || 0) + comm25th,
+      };
+    }
+  }
+  return out;
+}
+
+function ManagerTeamRankingCard({
+  title,
+  subtitle,
+  leaderColLabel,
+  packageColLabel,
+  emptyMessage,
+  rows,
+}: {
+  title: string;
+  subtitle: string;
+  leaderColLabel: string;
+  packageColLabel: string;
+  emptyMessage: string;
+  rows: NacBdmTeamRow[];
+}) {
+  return (
+    <div className="rounded-2xl border border-slate-200 overflow-hidden">
+      <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
+            <Award className="w-4 h-4 text-[#16A34A]" /> {title}
+          </h3>
+          <p className="text-[11px] text-slate-500 mt-0.5">{subtitle}</p>
+        </div>
+        <span className="text-[11px] font-bold text-[#0D4A1F] bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200">
+          {rows.length} Ranked by Profitability
+        </span>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-xs text-left">
+          <thead className="bg-slate-50 text-[10px] uppercase text-slate-500 border-b border-slate-200">
+            <tr>
+              <th className="py-2.5 px-3">Rank</th>
+              <th className="py-2.5 px-3">{leaderColLabel} &amp; Territory</th>
+              <th className="py-2.5 px-2.5 text-right">Team</th>
+              <th className="py-2.5 px-2.5 text-right">Biz Count</th>
+              <th className="py-2.5 px-3 text-right">Performance / Amount</th>
+              <th className="py-2.5 px-2.5 text-right">10th Salary</th>
+              <th className="py-2.5 px-2.5 text-right">25th Comm &amp; Inc.</th>
+              <th className="py-2.5 px-2.5 text-right">{packageColLabel}</th>
+              <th className="py-2.5 px-2.5 text-right">Water+Elec+Rent</th>
+              <th className="py-2.5 px-3 text-right">Total Expenses</th>
+              <th className="py-2.5 px-3 text-right">Net Profit</th>
+              <th className="py-2.5 px-2.5 text-right">Profit %</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {rows.map((b, i) => {
+              const teamCount = b.subordinateRmCount + b.subordinateBdmCount + b.subordinateBdoCount;
+              return (
+                <tr
+                  key={b.bdmId}
+                  className={`hover:bg-emerald-50/40 transition ${i === 0 && b.netProfit > 0 ? 'bg-emerald-50/30' : ''}`}
+                >
+                  <td className="py-2.5 px-3 font-bold text-slate-500">{i === 0 ? '🏆 1' : i + 1}</td>
+                  <td className="py-2.5 px-3">
+                    <div className="font-bold text-slate-900">{b.bdmName}</div>
+                    <div className="text-[10px] text-slate-500">
+                      {b.zoneName} · {b.regionOrDirectLabel} · {b.branchName}
+                    </div>
+                  </td>
+                  <td className="py-2.5 px-2.5 text-right font-semibold">{teamCount}</td>
+                  <td className="py-2.5 px-2.5 text-right font-semibold">{b.teamBusinessCount}</td>
+                  <td className="py-2.5 px-3 text-right font-extrabold text-slate-900">{formatLKR(b.teamPerformanceAmount)}</td>
+                  <td className="py-2.5 px-2.5 text-right text-slate-600">{formatLKR(b.team10thSalary)}</td>
+                  <td className="py-2.5 px-2.5 text-right text-amber-700">{formatLKR(b.team25thCommission)}</td>
+                  <td className="py-2.5 px-2.5 text-right font-bold text-slate-800">{formatLKR(b.teamTotalPackage)}</td>
+                  <td className="py-2.5 px-2.5 text-right text-slate-600">{formatLKR(b.utilitiesAndRent)}</td>
+                  <td className="py-2.5 px-3 text-right font-bold text-rose-700">{formatLKR(b.totalExpenses)}</td>
+                  <td className={`py-2.5 px-3 text-right font-extrabold ${b.netProfit >= 0 ? 'text-[#15803D]' : 'text-rose-600'}`}>
+                    {formatLKR(b.netProfit)}
+                  </td>
+                  <td className="py-2.5 px-2.5 text-right">
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                        b.profitabilityPct >= 50
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : b.profitabilityPct >= 0
+                          ? 'bg-lime-100 text-lime-800'
+                          : 'bg-rose-100 text-rose-700'
+                      }`}
+                    >
+                      {b.profitabilityPct.toFixed(1)}%
+                    </span>
+                  </td>
+                </tr>
+              );
+            })}
+            {rows.length === 0 && (
+              <tr>
+                <td colSpan={12} className="py-8 text-center text-slate-400">
+                  {emptyMessage}
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 export function NacAnalyticsReportSection({
   selectedMonth,
   onMonthChange,
@@ -75,6 +232,70 @@ export function NacAnalyticsReportSection({
   onInspectBranch,
 }: NacAnalyticsReportSectionProps) {
   const [activeTab, setActiveTab] = useState<NacTab>('zones');
+  const [overheadMapByMonth, setOverheadMapByMonth] = useState<
+    Record<string, Record<string, Partial<NacStaffOverheadOverride>>>
+  >({});
+  const [salarySheetsCache, setSalarySheetsCache] = useState<StoredSheetLite[]>([]);
+  const [showOverheadEditor, setShowOverheadEditor] = useState(false);
+  const [draftOverheads, setDraftOverheads] = useState<Record<string, NacStaffOverheadOverride>>({});
+  const [savingOverheads, setSavingOverheads] = useState(false);
+  const [overheadNotice, setOverheadNotice] = useState<string | null>(null);
+
+  const loadCustomNacInputs = useCallback(async () => {
+    try {
+      const sb = getSupabaseBrowser();
+      const [{ data: ohRow }, { data: sheetRows }] = await Promise.all([
+        sb
+          .from('system_settings')
+          .select('value')
+          .eq('key', 'nac_overhead_overrides_v1')
+          .maybeSingle(),
+        sb.from('system_settings').select('key, value').like('key', 'salary_sheet_%'),
+      ]);
+      if (ohRow?.value && typeof ohRow.value === 'object') {
+        setOverheadMapByMonth(
+          ohRow.value as Record<string, Record<string, Partial<NacStaffOverheadOverride>>>
+        );
+      }
+      const parsedSheets: StoredSheetLite[] = (sheetRows || []).map((r) => {
+        const val = (r.value || {}) as StoredSheetLite;
+        return {
+          ...val,
+          month: val.month || String(r.key || '').replace(/^salary_sheet_/, ''),
+        };
+      });
+      setSalarySheetsCache(parsedSheets);
+    } catch {
+      // Non-fatal: falls back gracefully to expenses + commissions
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadCustomNacInputs();
+  }, [loadCustomNacInputs]);
+
+  const activeOverheadOverrides = useMemo(() => {
+    if (selectedMonth !== 'ALL') {
+      return overheadMapByMonth[selectedMonth] || {};
+    }
+    const merged: Record<string, NacStaffOverheadOverride> = {};
+    for (const monthMap of Object.values(overheadMapByMonth)) {
+      for (const [staffId, val] of Object.entries(monthMap || {})) {
+        const prev = merged[staffId] || { water: 0, electricity: 0, rent: 0 };
+        merged[staffId] = {
+          water: prev.water + Number(val?.water || 0),
+          electricity: prev.electricity + Number(val?.electricity || 0),
+          rent: prev.rent + Number(val?.rent || 0),
+        };
+      }
+    }
+    return merged;
+  }, [overheadMapByMonth, selectedMonth]);
+
+  const salaryOverridesByStaffId = useMemo(
+    () => accumulateSalaryOverrides(salarySheetsCache, selectedMonth),
+    [salarySheetsCache, selectedMonth]
+  );
 
   const report = useMemo(
     () =>
@@ -88,9 +309,84 @@ export function NacAnalyticsReportSection({
         proposals,
         commissions,
         expenses,
+        overheadOverrides: activeOverheadOverrides,
+        salaryOverridesByStaffId,
       }),
-    [selectedMonth, zones, regions, branches, users, plans, proposals, commissions, expenses]
+    [
+      selectedMonth,
+      zones,
+      regions,
+      branches,
+      users,
+      plans,
+      proposals,
+      commissions,
+      expenses,
+      activeOverheadOverrides,
+      salaryOverridesByStaffId,
+    ]
   );
+
+  const openOverheadCalculator = () => {
+    const initial: Record<string, NacStaffOverheadOverride> = {};
+    for (const s of report.staffPayrollRows) {
+      initial[s.staffId] = {
+        water: s.waterAmount,
+        electricity: s.electricityAmount,
+        rent: s.rentAmount,
+      };
+    }
+    setDraftOverheads(initial);
+    setOverheadNotice(null);
+    setShowOverheadEditor(true);
+  };
+
+  const handleSaveOverheads = async () => {
+    setSavingOverheads(true);
+    setOverheadNotice(null);
+    try {
+      const monthKey = selectedMonth;
+      const nextAll = {
+        ...overheadMapByMonth,
+        [monthKey]: draftOverheads,
+      };
+      const sb = getSupabaseBrowser();
+      const { error } = await sb.from('system_settings').upsert({
+        key: 'nac_overhead_overrides_v1',
+        value: nextAll,
+        updated_at: new Date().toISOString(),
+      });
+      if (error) throw new Error(error.message);
+      setOverheadMapByMonth(nextAll);
+      setOverheadNotice(`Saved Water, Electricity & Rent allocations for ${formatMonthLabel(monthKey)}.`);
+    } catch (err) {
+      setOverheadNotice(err instanceof Error ? err.message : 'Unable to save overheads');
+    } finally {
+      setSavingOverheads(false);
+    }
+  };
+
+  const handleClearMonthOverheads = async () => {
+    setSavingOverheads(true);
+    setOverheadNotice(null);
+    try {
+      const nextAll = { ...overheadMapByMonth };
+      delete nextAll[selectedMonth];
+      const sb = getSupabaseBrowser();
+      const { error } = await sb.from('system_settings').upsert({
+        key: 'nac_overhead_overrides_v1',
+        value: nextAll,
+        updated_at: new Date().toISOString(),
+      });
+      if (error) throw new Error(error.message);
+      setOverheadMapByMonth(nextAll);
+      setShowOverheadEditor(false);
+    } catch (err) {
+      setOverheadNotice(err instanceof Error ? err.message : 'Unable to reset overheads');
+    } finally {
+      setSavingOverheads(false);
+    }
+  };
 
   const activeRows: NacTerritoryRow[] = useMemo(() => {
     if (activeTab === 'regions') return report.regions;
@@ -127,27 +423,30 @@ export function NacAnalyticsReportSection({
     const total10th = report.staffPayrollRows.reduce((s, r) => s + r.salary10th, 0);
     const total25th = report.staffPayrollRows.reduce((s, r) => s + r.commission25th, 0);
     const grandTotal = report.staffPayrollRows.reduce((s, r) => s + r.totalPackage, 0);
+    const totalUtilities = report.staffPayrollRows.reduce((s, r) => s + r.utilitiesAndRent, 0);
     const totalBiz = report.staffPayrollRows.reduce((s, r) => s + r.businessCount, 0);
 
     void exportBrandedPdf({
       title: `NAC Format Staff Payroll & Performance Report — ${formatMonthLabel(report.selectedMonth)}`,
-      subtitle: `Nova Green Zest (Pvt) Ltd. | Hierarchical ZM → RM → (Z Direct) → BDM → BDO Business, 10th Salary & 25th Commission Schedule`,
+      subtitle: `Nova Green Zest (Pvt) Ltd. | Hierarchical ZM -> RM -> (Z Direct) -> BDM -> BDO Business, 10th Salary, 25th Commission & Water/Light/Rent`,
       orientation: 'landscape',
       summaryCards: [
         { label: 'Total Performance / Volume', value: formatLKR(totalPerf) },
-        { label: '10th Salary Total', value: formatLKR(total10th) },
-        { label: '25th Comm. & Incentives', value: formatLKR(total25th) },
-        { label: 'Grand Total Package', value: formatLKR(grandTotal) },
+        { label: '10th Salary + 25th Comm', value: formatLKR(grandTotal) },
+        { label: 'Water / Light / Rent', value: formatLKR(totalUtilities) },
+        { label: 'Top Profitable ZM / RM / BDM', value: `${report.mostProfitableZm?.bdmName || '-'} / ${report.mostProfitableRm?.bdmName || '-'} / ${report.mostProfitableBdm?.bdmName || '-'}` },
       ],
       columns: [
         'Designation',
         'Name',
         'Mobile',
-        'Business Count',
+        'Biz Count',
         'Performance / Amount',
         '10th Salary',
-        '25th Commision & Incentives',
-        'Total',
+        '25th Comm & Inc.',
+        'Package Total',
+        'Water+Light+Rent',
+        'Total Cost',
       ],
       rows: [
         ...report.staffPayrollRows.map((s) => [
@@ -159,6 +458,8 @@ export function NacAnalyticsReportSection({
           formatLKR(s.salary10th),
           formatLKR(s.commission25th),
           formatLKR(s.totalPackage),
+          formatLKR(s.utilitiesAndRent),
+          formatLKR(s.totalMemberExpenses),
         ]),
         [
           'TOTAL',
@@ -169,6 +470,8 @@ export function NacAnalyticsReportSection({
           formatLKR(total10th),
           formatLKR(total25th),
           formatLKR(grandTotal),
+          formatLKR(totalUtilities),
+          formatLKR(grandTotal + totalUtilities),
         ],
       ],
       filename: `NGZ-NAC-Format-${report.selectedMonth}.pdf`,
@@ -302,7 +605,34 @@ export function NacAnalyticsReportSection({
       '10th Salary': s.salary10th,
       '25th Commision & Incentives': s.commission25th,
       Total: s.totalPackage,
+      'Water (LKR)': s.waterAmount,
+      'Electricity (LKR)': s.electricityAmount,
+      'Building Rent (LKR)': s.rentAmount,
+      'Total Member Expenses (LKR)': s.totalMemberExpenses,
     }));
+
+    const buildTeamExcelRows = (rows: NacBdmTeamRow[], leaderLabel: string) =>
+      rows.map((b, idx) => ({
+        Rank: idx + 1,
+        [leaderLabel]: b.bdmName,
+        Mobile: b.mobile,
+        Zone: b.zoneName,
+        'Region / Reporting': b.regionOrDirectLabel,
+        Branch: b.branchName,
+        'Team Members': b.subordinateRmCount + b.subordinateBdmCount + b.subordinateBdoCount,
+        'Team Business Count': b.teamBusinessCount,
+        'Performance / Amount (LKR)': b.teamPerformanceAmount,
+        'Team 10th Salary (LKR)': b.team10thSalary,
+        'Team 25th Comm & Inc (LKR)': b.team25thCommission,
+        'Total Package (LKR)': b.teamTotalPackage,
+        'Water (LKR)': b.waterAmount,
+        'Electricity (LKR)': b.electricityAmount,
+        'Building Rent (LKR)': b.rentAmount,
+        'Water + Light + Rent (LKR)': b.utilitiesAndRent,
+        'Total Expenses (LKR)': b.totalExpenses,
+        'Net Profit (LKR)': b.netProfit,
+        'Profitability %': Number(b.profitabilityPct.toFixed(1)),
+      }));
 
     exportMultiSheetExcel(
       [
@@ -319,24 +649,16 @@ export function NacAnalyticsReportSection({
           }),
         },
         {
+          sheetName: 'ZM Team Ranking',
+          rows: buildTeamExcelRows(report.zmRankings, 'Zonal Manager (ZM)'),
+        },
+        {
+          sheetName: 'RM Team Ranking',
+          rows: buildTeamExcelRows(report.rmRankings, 'Regional Manager (RM)'),
+        },
+        {
           sheetName: 'BDM Team Ranking',
-          rows: report.bdmRankings.map((b, idx) => ({
-            Rank: idx + 1,
-            BDM: b.bdmName,
-            Mobile: b.mobile,
-            Zone: b.zoneName,
-            'Region / Reporting': b.regionOrDirectLabel,
-            Branch: b.branchName,
-            'Subordinate BDOs': b.subordinateBdoCount,
-            'Team Business Count': b.teamBusinessCount,
-            'Performance / Amount (LKR)': b.teamPerformanceAmount,
-            'BDM+BDO 10th Salary (LKR)': b.team10thSalary,
-            'BDM+BDO 25th Comm & Inc (LKR)': b.team25thCommission,
-            'BDO & BDM Total Package (LKR)': b.teamTotalPackage,
-            'Water / Light / Rent (LKR)': b.utilitiesAndRent,
-            'Total Expenses (LKR)': b.totalExpenses,
-            'Net Profit (LKR)': b.netProfit,
-          })),
+          rows: buildTeamExcelRows(report.bdmRankings, 'BDM'),
         },
         mapSheet(report.zones, 'Zones NAC'),
         mapSheet(report.regions, 'Regions NAC'),
@@ -382,7 +704,7 @@ export function NacAnalyticsReportSection({
             <h2 className="text-sm sm:text-base font-extrabold text-slate-900 tracking-tight">
               NAC Format &amp; Territory Analytics
             </h2>
-            <InfoTip text="View all historical months or any selected month. Exports NAC Format.xlsx (Payroll & Hierarchy), BDM Ranking, and Territory P&L PDF/Excel reports." />
+            <InfoTip text="Rank profitable Zones, Regions, Branches, ZMs, RMs, and BDMs. Customize Water, Electricity & Building Rent allocations per member." />
             <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200/80 text-[#0D4A1F] text-[10px] font-bold uppercase tracking-wider">
               {formatMonthLabel(report.selectedMonth)}
             </span>
@@ -422,6 +744,19 @@ export function NacAnalyticsReportSection({
             aria-label="Jump to historical month"
             className="rounded-xl border border-slate-200/80 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700"
           />
+
+          <button
+            type="button"
+            onClick={() => (showOverheadEditor ? setShowOverheadEditor(false) : openOverheadCalculator())}
+            title="Calculate / customize Water, Electricity & Building Rent per member for this month"
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition cursor-pointer ${
+              showOverheadEditor
+                ? 'bg-amber-100 border-amber-300 text-amber-900'
+                : 'bg-amber-50/80 hover:bg-amber-100 border-amber-200 text-amber-900'
+            }`}
+          >
+            <Sliders className="w-3.5 h-3.5" /> Water / Light / Rent
+          </button>
 
           <button
             onClick={handleExportNacFormatPdf}
@@ -584,7 +919,10 @@ export function NacAnalyticsReportSection({
             { id: 'regions' as const, label: `Regions (${report.regions.length})` },
             { id: 'branches' as const, label: `Branches (${report.branches.length})` },
             { id: 'leaderboard' as const, label: 'Top BDOs & Plans' },
-            { id: 'bdm_payroll' as const, label: `BDM & NAC Format (${report.bdmRankings.length})` },
+            {
+              id: 'bdm_payroll' as const,
+              label: `ZM / RM / BDM & NAC (${report.zmRankings.length}/${report.rmRankings.length}/${report.bdmRankings.length})`,
+            },
           ].map((t) => (
             <button
               key={t.id}
@@ -624,6 +962,132 @@ export function NacAnalyticsReportSection({
           </span>
         </div>
       </div>
+
+      {/* Customizable Water / Electricity / Building Rent Member Calculator */}
+      {showOverheadEditor && (
+        <div className="p-5 bg-amber-50/50 border-b border-amber-200/80 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-amber-950 flex items-center gap-1.5">
+                <Sliders className="w-4 h-4 text-amber-700" /> Member Overhead Calculator (Water / Electricity / Building Rent) — {formatMonthLabel(report.selectedMonth)}
+              </h3>
+              <p className="text-[11px] text-amber-900/80 mt-0.5">
+                Enter or customize calculated Water, Electricity &amp; Building Rent amounts per member (BDO, BDM, RM, ZM). Changes automatically roll up into BDM, RM, and ZM Total Expenses &amp; Profitability Rankings.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={savingOverheads}
+                onClick={() => void handleClearMonthOverheads()}
+                className="px-3 py-1.5 rounded-xl border border-amber-300 bg-white hover:bg-amber-50 text-amber-900 text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                Reset to Branch Auto-Split
+              </button>
+              <button
+                type="button"
+                disabled={savingOverheads}
+                onClick={() => void handleSaveOverheads()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#0D4A1F] hover:bg-[#083615] text-[#C4E344] text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                <Save className="w-3.5 h-3.5" /> {savingOverheads ? 'Saving...' : 'Save Overheads'}
+              </button>
+            </div>
+          </div>
+
+          {overheadNotice && (
+            <div className="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center gap-1.5">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>{overheadNotice}</span>
+            </div>
+          )}
+
+          <div className="overflow-x-auto max-h-72 rounded-2xl border border-amber-200 bg-white">
+            <table className="w-full text-xs text-left">
+              <thead className="bg-amber-50 text-[10px] uppercase text-amber-950 border-b border-amber-200 sticky top-0">
+                <tr>
+                  <th className="py-2 px-3">Role</th>
+                  <th className="py-2 px-3">Member &amp; Territory</th>
+                  <th className="py-2 px-3 text-right">Water (LKR)</th>
+                  <th className="py-2 px-3 text-right">Electricity (LKR)</th>
+                  <th className="py-2 px-3 text-right">Building Rent (LKR)</th>
+                  <th className="py-2 px-3 text-right">Combined Overhead</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {report.staffPayrollRows.map((s) => {
+                  const val = draftOverheads[s.staffId] || {
+                    water: s.waterAmount,
+                    electricity: s.electricityAmount,
+                    rent: s.rentAmount,
+                  };
+                  const updateField = (field: keyof NacStaffOverheadOverride, numStr: string) => {
+                    const num = Math.max(0, Number(numStr || 0));
+                    setDraftOverheads((prev) => ({
+                      ...prev,
+                      [s.staffId]: {
+                        water: prev[s.staffId]?.water ?? s.waterAmount,
+                        electricity: prev[s.staffId]?.electricity ?? s.electricityAmount,
+                        rent: prev[s.staffId]?.rent ?? s.rentAmount,
+                        [field]: Number.isFinite(num) ? num : 0,
+                      },
+                    }));
+                  };
+                  const totalOh = Number(val.water || 0) + Number(val.electricity || 0) + Number(val.rent || 0);
+                  return (
+                    <tr key={`oh-${s.staffId}`} className="hover:bg-amber-50/30">
+                      <td className="py-1.5 px-3">
+                        <span className="px-2 py-0.5 rounded bg-slate-100 font-mono text-[10px] font-bold">
+                          {s.designation}
+                        </span>
+                      </td>
+                      <td className="py-1.5 px-3">
+                        <div className="font-bold text-slate-900">{s.fullName}</div>
+                        <div className="text-[10px] text-slate-500">
+                          {s.zoneName} · {s.regionName} · {s.branchName}
+                        </div>
+                      </td>
+                      <td className="py-1.5 px-3 text-right">
+                        <input
+                          type="number"
+                          min={0}
+                          step="100"
+                          value={val.water}
+                          onChange={(e) => updateField('water', e.target.value)}
+                          className="w-24 text-right rounded-lg border border-slate-200 px-2 py-1 font-mono"
+                        />
+                      </td>
+                      <td className="py-1.5 px-3 text-right">
+                        <input
+                          type="number"
+                          min={0}
+                          step="100"
+                          value={val.electricity}
+                          onChange={(e) => updateField('electricity', e.target.value)}
+                          className="w-24 text-right rounded-lg border border-slate-200 px-2 py-1 font-mono"
+                        />
+                      </td>
+                      <td className="py-1.5 px-3 text-right">
+                        <input
+                          type="number"
+                          min={0}
+                          step="500"
+                          value={val.rent}
+                          onChange={(e) => updateField('rent', e.target.value)}
+                          className="w-28 text-right rounded-lg border border-slate-200 px-2 py-1 font-mono"
+                        />
+                      </td>
+                      <td className="py-1.5 px-3 text-right font-bold text-[#0D4A1F]">
+                        {formatLKR(totalOh)}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* Main NAC Table or BDO/Plan View */}
       {activeTab === 'leaderboard' ? (
@@ -735,85 +1199,54 @@ export function NacAnalyticsReportSection({
         </div>
       ) : activeTab === 'bdm_payroll' ? (
         <div className="p-6 space-y-6">
-          {/* Card 1: BDM Team Profitability Ranking */}
-          <div className="rounded-2xl border border-slate-200 overflow-hidden">
-            <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
-                  <Award className="w-4 h-4 text-[#16A34A]" /> BDM Team Profitability Ranking (BDM + Subordinate BDOs)
-                </h3>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  Team Business Count &amp; Performance include BDM + subordinate BDOs. Total Package combines 10th Salary + 25th Commission &amp; Incentives plus Rent, Water &amp; Electricity overheads.
-                </p>
-              </div>
-              <span className="text-[11px] font-bold text-[#0D4A1F] bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200">
-                {report.bdmRankings.length} BDMs Ranked
-              </span>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs text-left">
-                <thead className="bg-slate-50 text-[10px] uppercase text-slate-500 border-b border-slate-200">
-                  <tr>
-                    <th className="py-2.5 px-3">#</th>
-                    <th className="py-2.5 px-3">BDM &amp; Territory</th>
-                    <th className="py-2.5 px-2.5 text-right">BDOs</th>
-                    <th className="py-2.5 px-2.5 text-right">Team Business</th>
-                    <th className="py-2.5 px-3 text-right">Performance / Amount</th>
-                    <th className="py-2.5 px-2.5 text-right">10th Salary</th>
-                    <th className="py-2.5 px-2.5 text-right">25th Comm &amp; Inc.</th>
-                    <th className="py-2.5 px-2.5 text-right">BDO+BDM Package</th>
-                    <th className="py-2.5 px-2.5 text-right">Rent+Elec+Water</th>
-                    <th className="py-2.5 px-3 text-right">Total Expenses</th>
-                    <th className="py-2.5 px-3 text-right">Net Profit</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {report.bdmRankings.map((b, i) => (
-                    <tr key={b.bdmId} className={`hover:bg-emerald-50/40 transition ${i === 0 && b.teamPerformanceAmount > 0 ? 'bg-emerald-50/30' : ''}`}>
-                      <td className="py-2.5 px-3 font-bold text-slate-500">{i === 0 ? '🏆 1' : i + 1}</td>
-                      <td className="py-2.5 px-3">
-                        <div className="font-bold text-slate-900">{b.bdmName}</div>
-                        <div className="text-[10px] text-slate-500">
-                          {b.zoneName} · {b.regionOrDirectLabel} · {b.branchName}
-                        </div>
-                      </td>
-                      <td className="py-2.5 px-2.5 text-right font-semibold">{b.subordinateBdoCount}</td>
-                      <td className="py-2.5 px-2.5 text-right font-semibold">{b.teamBusinessCount}</td>
-                      <td className="py-2.5 px-3 text-right font-extrabold text-slate-900">{formatLKR(b.teamPerformanceAmount)}</td>
-                      <td className="py-2.5 px-2.5 text-right text-slate-600">{formatLKR(b.team10thSalary)}</td>
-                      <td className="py-2.5 px-2.5 text-right text-amber-700">{formatLKR(b.team25thCommission)}</td>
-                      <td className="py-2.5 px-2.5 text-right font-bold text-slate-800">{formatLKR(b.teamTotalPackage)}</td>
-                      <td className="py-2.5 px-2.5 text-right text-slate-600">{formatLKR(b.utilitiesAndRent)}</td>
-                      <td className="py-2.5 px-3 text-right font-bold text-rose-700">{formatLKR(b.totalExpenses)}</td>
-                      <td className={`py-2.5 px-3 text-right font-extrabold ${b.netProfit >= 0 ? 'text-[#15803D]' : 'text-rose-600'}`}>
-                        {formatLKR(b.netProfit)}
-                      </td>
-                    </tr>
-                  ))}
-                  {report.bdmRankings.length === 0 && (
-                    <tr>
-                      <td colSpan={11} className="py-8 text-center text-slate-400">
-                        No BDMs (Branch Managers) active yet. Assign BDMs and BDOs under Territories &amp; Staff.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          <ManagerTeamRankingCard
+            title="Zonal Manager (ZM) Profitability Ranking (ZM + All RMs, BDMs & BDOs in Zone)"
+            subtitle="Rolls up each Zonal Manager's own business plus every RM, BDM (including Z Direct), and BDO in their Zone: Performance/Amount vs. Total Packages + Water, Electricity & Building Rent."
+            leaderColLabel="Zonal Manager"
+            packageColLabel="Zone Total Package"
+            emptyMessage="No Zonal Managers active yet. Assign Zonal Managers in Territories & Staff."
+            rows={report.zmRankings}
+          />
 
-          {/* Card 2: NAC Format.xlsx Sales Hierarchy Sheet */}
+          <ManagerTeamRankingCard
+            title="Regional Manager (RM) Profitability Ranking (RM + All BDMs & BDOs in Region)"
+            subtitle="Rolls up each Regional Manager's own business plus all BDMs and BDOs under them: Performance/Amount vs. Total Packages + Water, Electricity & Building Rent."
+            leaderColLabel="Regional Manager"
+            packageColLabel="RM+BDM+BDO Package"
+            emptyMessage="No Regional Managers active yet. Assign Regional Managers in Territories & Staff."
+            rows={report.rmRankings}
+          />
+
+          <ManagerTeamRankingCard
+            title="BDM Team Profitability Ranking (BDM + Subordinate BDOs)"
+            subtitle="Combines BDM + subordinate BDOs Business Count, Performance/Amount, 10th Salary + 25th Commission & Incentives (BDO+BDM Package), and Water / Electricity / Building Rent."
+            leaderColLabel="BDM"
+            packageColLabel="BDO+BDM Package"
+            emptyMessage="No BDMs (Branch Managers) active yet. Assign BDMs and BDOs under Territories & Staff."
+            rows={report.bdmRankings}
+          />
+
+          {/* Card 4: NAC Format.xlsx Sales Hierarchy Sheet (1st Chart with Water/Electricity/Rent) */}
           <div className="rounded-2xl border border-slate-200 overflow-hidden">
             <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
-                  <Users className="w-4 h-4 text-[#16A34A]" /> NAC Sales Payroll Sheet (`NAC Format.xlsx` Standard)
+                  <Users className="w-4 h-4 text-[#16A34A]" /> NAC Sales Payroll Sheet (1st Chart · `NAC Format.xlsx`)
                 </h3>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  Ordered by Zone (ZM) → Region (RM) / ( Z Direct ) → BDM → BDO. Click <strong>Excel</strong> above to export this exact format.
+                  Individual member Business Count, Performance/Amount, 10th Salary, 25th Commission &amp; Incentives, plus allocated Water / Electricity / Building Rent.
                 </p>
               </div>
-              <span className="text-[11px] text-slate-500">{report.staffPayrollRows.length} Sales Members</span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={openOverheadCalculator}
+                  className="px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-bold cursor-pointer hover:bg-amber-100"
+                >
+                  Edit Water / Light / Rent
+                </button>
+                <span className="text-[11px] text-slate-500">{report.staffPayrollRows.length} Sales Members</span>
+              </div>
             </div>
             <div className="overflow-x-auto max-h-96">
               <table className="w-full text-xs text-left">
@@ -822,11 +1255,15 @@ export function NacAnalyticsReportSection({
                     <th className="py-2.5 px-3">Designation</th>
                     <th className="py-2.5 px-3">Name</th>
                     <th className="py-2.5 px-3">Mobile</th>
-                    <th className="py-2.5 px-3 text-right">Business Count</th>
+                    <th className="py-2.5 px-2.5 text-right">Biz Count</th>
                     <th className="py-2.5 px-3 text-right">Performance / Amount</th>
-                    <th className="py-2.5 px-3 text-right">10th Salary</th>
-                    <th className="py-2.5 px-3 text-right">25th Commision &amp; Incentives</th>
-                    <th className="py-2.5 px-3 text-right">Total</th>
+                    <th className="py-2.5 px-2.5 text-right">10th Salary</th>
+                    <th className="py-2.5 px-2.5 text-right">25th Comm &amp; Inc.</th>
+                    <th className="py-2.5 px-2.5 text-right">Total Package</th>
+                    <th className="py-2.5 px-2.5 text-right">Water</th>
+                    <th className="py-2.5 px-2.5 text-right">Electricity</th>
+                    <th className="py-2.5 px-2.5 text-right">Rent</th>
+                    <th className="py-2.5 px-3 text-right">Total Cost</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -846,11 +1283,15 @@ export function NacAnalyticsReportSection({
                         )}
                       </td>
                       <td className="py-2 px-3 font-mono text-[11px] text-slate-500">{s.mobile || '—'}</td>
-                      <td className="py-2 px-3 text-right font-semibold">{s.businessCount}</td>
+                      <td className="py-2 px-2.5 text-right font-semibold">{s.businessCount}</td>
                       <td className="py-2 px-3 text-right font-bold text-slate-900">{formatLKR(s.performanceAmount)}</td>
-                      <td className="py-2 px-3 text-right text-slate-600">{formatLKR(s.salary10th)}</td>
-                      <td className="py-2 px-3 text-right text-amber-700">{formatLKR(s.commission25th)}</td>
-                      <td className="py-2 px-3 text-right font-extrabold text-[#0D4A1F]">{formatLKR(s.totalPackage)}</td>
+                      <td className="py-2 px-2.5 text-right text-slate-600">{formatLKR(s.salary10th)}</td>
+                      <td className="py-2 px-2.5 text-right text-amber-700">{formatLKR(s.commission25th)}</td>
+                      <td className="py-2 px-2.5 text-right font-extrabold text-[#0D4A1F]">{formatLKR(s.totalPackage)}</td>
+                      <td className="py-2 px-2.5 text-right text-sky-700">{formatLKR(s.waterAmount)}</td>
+                      <td className="py-2 px-2.5 text-right text-amber-700">{formatLKR(s.electricityAmount)}</td>
+                      <td className="py-2 px-2.5 text-right text-slate-600">{formatLKR(s.rentAmount)}</td>
+                      <td className="py-2 px-3 text-right font-bold text-rose-700">{formatLKR(s.totalMemberExpenses)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -863,7 +1304,7 @@ export function NacAnalyticsReportSection({
           <table className="w-full text-xs text-left">
             <thead className="bg-slate-50/90 text-[10px] font-bold uppercase tracking-wider text-slate-500 border-b border-slate-200">
               <tr>
-                <th className="py-3 px-4">Territory & Lead</th>
+                <th className="py-3 px-4">Rank · Territory &amp; Lead</th>
                 <th className="py-3 px-2.5 text-right">Deals</th>
                 <th className="py-3 px-3 text-right">Investment In</th>
                 <th className="py-3 px-2.5 text-right">Rent</th>
@@ -880,6 +1321,7 @@ export function NacAnalyticsReportSection({
             <tbody className="divide-y divide-slate-100">
               {activeRows.map((row, idx) => {
                 const isWinner = activeLeader?.id === row.id && row.investmentBrought > 0;
+                const isTopProfit = activeMostProfitable?.id === row.id && row.netProfitability > 0;
                 const positiveProfit = row.netProfitability >= 0;
                 return (
                   <tr
@@ -887,10 +1329,13 @@ export function NacAnalyticsReportSection({
                     onClick={() => handleRowClick(row)}
                     className={`hover:bg-emerald-50/50 transition ${
                       onInspectZone || onInspectRegion || onInspectBranch ? 'cursor-pointer' : ''
-                    } ${isWinner ? 'bg-emerald-50/35' : ''}`}
+                    } ${isTopProfit ? 'bg-emerald-50/35' : ''}`}
                   >
                     <td className="py-3 px-4">
                       <div className="flex items-center gap-2">
+                        <span className="inline-flex items-center justify-center min-w-5 px-1 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[10px] font-extrabold">
+                          #{idx + 1}
+                        </span>
                         <span
                           className="w-2.5 h-2.5 rounded-full shrink-0"
                           style={{ backgroundColor: row.color }}
@@ -898,14 +1343,14 @@ export function NacAnalyticsReportSection({
                         <div>
                           <div className="font-bold text-slate-900 flex items-center gap-1.5">
                             <span>{row.name}</span>
-                            {isWinner && (
-                              <span className="px-1.5 py-0.5 rounded bg-[#16A34A] text-white text-[9px] font-bold uppercase">
-                                #1 Lead
+                            {isTopProfit && (
+                              <span className="px-1.5 py-0.5 rounded bg-[#0D4A1F] text-[#C4E344] text-[9px] font-bold uppercase">
+                                #1 Profitable
                               </span>
                             )}
-                            {idx > 0 && activeMostProfitable?.id === row.id && row.netProfitability > 0 && (
-                              <span className="px-1.5 py-0.5 rounded bg-[#0D4A1F] text-[#C4E344] text-[9px] font-bold uppercase">
-                                Top Profit
+                            {isWinner && !isTopProfit && (
+                              <span className="px-1.5 py-0.5 rounded bg-[#16A34A] text-white text-[9px] font-bold uppercase">
+                                Top Volume
                               </span>
                             )}
                           </div>

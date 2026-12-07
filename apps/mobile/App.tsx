@@ -1722,6 +1722,33 @@ export default function App() {
                       </Text>
                     </View>
                   </View>
+                  <View style={{ flexDirection: 'row', gap: 6, marginTop: 8 }}>
+                    {[
+                      { label: 'TOP ZM', item: nacSummary.mostProfitableZm },
+                      { label: 'TOP RM', item: nacSummary.mostProfitableRm },
+                      { label: 'TOP BDM', item: nacSummary.mostProfitableBdm },
+                    ].map((tile) => (
+                      <View
+                        key={tile.label}
+                        style={{
+                          flex: 1,
+                          backgroundColor: 'rgba(255,255,255,0.08)',
+                          borderRadius: 10,
+                          padding: 8,
+                          borderWidth: 1,
+                          borderColor: 'rgba(255,255,255,0.1)',
+                        }}
+                      >
+                        <Text style={{ color: '#B7D9BE', fontSize: 8.5, fontWeight: '700' }}>{tile.label}</Text>
+                        <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '800' }} numberOfLines={1}>
+                          {tile.item?.bdmName || 'N/A'}
+                        </Text>
+                        <Text style={{ color: NGZ_THEME.lime, fontSize: 10, fontWeight: '700' }}>
+                          {tile.item ? formatLKR(tile.item.netProfit, true) : '—'}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
                 </View>
               )}
             </View>

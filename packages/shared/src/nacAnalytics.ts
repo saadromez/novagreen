@@ -70,6 +70,17 @@ export interface NacPlanProfitRow {
   marginPct: number;
 }
 
+export interface NacStaffOverheadOverride {
+  water: number;
+  electricity: number;
+  rent: number;
+}
+
+export interface NacStaffSalaryOverride {
+  salary10th?: number;
+  commission25th?: number;
+}
+
 export interface NacStaffPayrollRow {
   staffId: string;
   designation: 'ZM' | 'RM' | 'BDM' | 'BDO';
@@ -87,16 +98,25 @@ export interface NacStaffPayrollRow {
   salary10th: number;
   commission25th: number;
   totalPackage: number;
+  waterAmount: number;
+  electricityAmount: number;
+  rentAmount: number;
+  utilitiesAndRent: number;
+  totalMemberExpenses: number;
+  hasCustomOverhead?: boolean;
 }
 
 export interface NacBdmTeamRow {
   bdmId: string;
   bdmName: string;
+  roleTag: 'BDM' | 'RM' | 'ZM';
   employeeCode: string;
   mobile: string;
   zoneName: string;
   regionOrDirectLabel: string;
   branchName: string;
+  subordinateRmCount: number;
+  subordinateBdmCount: number;
   subordinateBdoCount: number;
   ownBusinessCount: number;
   ownPerformanceAmount: number;
@@ -104,11 +124,17 @@ export interface NacBdmTeamRow {
   teamPerformanceAmount: number;
   team10thSalary: number;
   team25thCommission: number;
-  teamTotalPackage: number; // BDM + subordinate BDOs 10th Salary + 25th Commission & Incentives
+  teamTotalPackage: number; // Manager + subordinates 10th Salary + 25th Commission & Incentives
+  waterAmount: number;
+  electricityAmount: number;
+  rentAmount: number;
   utilitiesAndRent: number; // Water + Electricity + Building Rent allocated
   totalExpenses: number; // teamTotalPackage + utilitiesAndRent
   netProfit: number; // teamPerformanceAmount - totalExpenses
+  profitabilityPct: number; // (netProfit / teamPerformanceAmount) * 100
 }
+
+export type NacManagerTeamRow = NacBdmTeamRow;
 
 export interface NacMonthlyReport {
   selectedMonth: string; // 'YYYY-MM' or 'ALL'
@@ -119,6 +145,8 @@ export interface NacMonthlyReport {
   bdoLeaderboard: NacBdoRankRow[];
   staffPayrollRows: NacStaffPayrollRow[];
   bdmRankings: NacBdmTeamRow[];
+  rmRankings: NacBdmTeamRow[];
+  zmRankings: NacBdmTeamRow[];
   planProfitability: NacPlanProfitRow[];
   leadingZone: NacTerritoryRow | null;
   mostProfitableZone: NacTerritoryRow | null;
@@ -128,6 +156,8 @@ export interface NacMonthlyReport {
   mostProfitableBranch: NacTerritoryRow | null;
   leadingBdo: NacBdoRankRow | null;
   mostProfitableBdm: NacBdmTeamRow | null;
+  mostProfitableRm: NacBdmTeamRow | null;
+  mostProfitableZm: NacBdmTeamRow | null;
   mostProfitablePlan: NacPlanProfitRow | null;
   totals: {
     dealsCount: number;
@@ -180,8 +210,22 @@ export function buildNacMonthlyReport(input: {
   proposals: Proposal[];
   commissions: Commission[];
   expenses: Expense[];
+  overheadOverrides?: Record<string, Partial<NacStaffOverheadOverride>>;
+  salaryOverridesByStaffId?: Record<string, NacStaffSalaryOverride>;
 }): NacMonthlyReport {
-  const { selectedMonth, zones, regions, branches, users, plans, proposals, commissions, expenses } = input;
+  const {
+    selectedMonth,
+    zones,
+    regions,
+    branches,
+    users,
+    plans,
+    proposals,
+    commissions,
+    expenses,
+    overheadOverrides,
+    salaryOverridesByStaffId,
+  } = input;
 
   // Collect all distinct YYYY-MM months present across proposals & expenses + current month
   const monthSet = new Set<string>([new Date().toISOString().slice(0, 7)]);
@@ -245,7 +289,7 @@ export function buildNacMonthlyReport(input: {
         costRatioPct: inv > 0 ? (costs.totalCosts / inv) * 100 : 0,
       };
     })
-    .sort((a, b) => b.investmentBrought - a.investmentBrought);
+    .sort((a, b) => b.netProfitability - a.netProfitability || b.investmentBrought - a.investmentBrought);
 
   // 2. Region rows
   const regionRows: NacTerritoryRow[] = regions
@@ -283,7 +327,7 @@ export function buildNacMonthlyReport(input: {
         costRatioPct: inv > 0 ? (costs.totalCosts / inv) * 100 : 0,
       };
     })
-    .sort((a, b) => b.investmentBrought - a.investmentBrought);
+    .sort((a, b) => b.netProfitability - a.netProfitability || b.investmentBrought - a.investmentBrought);
 
   // 3. Zone rows
   const zoneRows: NacTerritoryRow[] = zones
@@ -325,7 +369,7 @@ export function buildNacMonthlyReport(input: {
         costRatioPct: inv > 0 ? (costs.totalCosts / inv) * 100 : 0,
       };
     })
-    .sort((a, b) => b.investmentBrought - a.investmentBrought);
+    .sort((a, b) => b.netProfitability - a.netProfitability || b.investmentBrought - a.investmentBrought);
 
   // 4. BDO Leaderboard
   const bdoMap: Record<string, NacBdoRankRow> = {};
@@ -429,6 +473,11 @@ export function buildNacMonthlyReport(input: {
     }
   }
 
+  const staffCountByBranch: Record<string, number> = {};
+  for (const u of salesUsers) {
+    if (u.branch_id) staffCountByBranch[u.branch_id] = (staffCountByBranch[u.branch_id] || 0) + 1;
+  }
+
   const rawStaffMap = new Map<string, NacStaffPayrollRow>();
   for (const u of salesUsers) {
     const des = roleToDesignation(u.role);
@@ -446,10 +495,39 @@ export function buildNacMonthlyReport(input: {
     const uProps = approvedProps.filter((p) => (p.bdo_id || p.submitted_by) === u.id);
     const businessCount = uProps.length;
     const performanceAmount = uProps.reduce((s, p) => s + Number(p.principal_amount || 0), 0);
-    const commission25th = commissions
+    const commFromRows = commissions
       .filter((c) => c.staff_id === u.id && approvedPropIds.has(c.proposal_id))
       .reduce((s, c) => s + Number(c.commission_amount || 0), 0);
-    const salary10th = Math.round((salaryByUserId[u.id] || 0) * 100) / 100;
+    const salOverride = salaryOverridesByStaffId?.[u.id];
+    const commission25th =
+      salOverride?.commission25th !== undefined
+        ? Math.max(commFromRows, Number(salOverride.commission25th || 0))
+        : commFromRows;
+    const salary10th =
+      salOverride?.salary10th !== undefined
+        ? Math.round(Number(salOverride.salary10th || 0) * 100) / 100
+        : Math.round((salaryByUserId[u.id] || 0) * 100) / 100;
+
+    const customOh = overheadOverrides?.[u.id];
+    let waterAmount = 0;
+    let electricityAmount = 0;
+    let rentAmount = 0;
+    if (customOh) {
+      waterAmount = Math.round(Number(customOh.water || 0) * 100) / 100;
+      electricityAmount = Math.round(Number(customOh.electricity || 0) * 100) / 100;
+      rentAmount = Math.round(Number(customOh.rent || 0) * 100) / 100;
+    } else if (u.branch_id) {
+      const brRow = branchRows.find((b) => b.id === u.branch_id);
+      if (brRow) {
+        const div = Math.max(1, staffCountByBranch[u.branch_id] || 1);
+        waterAmount = Math.round((brRow.costs.water / div) * 100) / 100;
+        electricityAmount = Math.round((brRow.costs.electricity / div) * 100) / 100;
+        rentAmount = Math.round((brRow.costs.rent / div) * 100) / 100;
+      }
+    }
+
+    const totalPackage = salary10th + commission25th;
+    const utilitiesAndRent = Math.round((waterAmount + electricityAmount + rentAmount) * 100) / 100;
 
     rawStaffMap.set(u.id, {
       staffId: u.id,
@@ -466,7 +544,13 @@ export function buildNacMonthlyReport(input: {
       performanceAmount,
       salary10th,
       commission25th,
-      totalPackage: salary10th + commission25th,
+      totalPackage,
+      waterAmount,
+      electricityAmount,
+      rentAmount,
+      utilitiesAndRent,
+      totalMemberExpenses: Math.round((totalPackage + utilitiesAndRent) * 100) / 100,
+      hasCustomOverhead: Boolean(customOh),
     });
   }
 
@@ -533,65 +617,140 @@ export function buildNacMonthlyReport(input: {
     pushRow(rem);
   }
 
-  // BDM Ranking & Team Chart Roll-up
-  const bdmCountByBranch: Record<string, number> = {};
-  for (const row of rawStaffMap.values()) {
-    if (row.designation === 'BDM') {
-      const u = salesUsers.find((x) => x.id === row.staffId);
-      if (u?.branch_id) bdmCountByBranch[u.branch_id] = (bdmCountByBranch[u.branch_id] || 0) + 1;
-    }
-  }
+  // Shared Manager Team Roll-up Helper (BDM -> RM -> ZM)
+  const buildManagerTeamRow = (
+    leader: NacStaffPayrollRow,
+    roleTag: 'BDM' | 'RM' | 'ZM',
+    subordinates: NacStaffPayrollRow[]
+  ): NacBdmTeamRow => {
+    const uniqSubs = Array.from(new Map(subordinates.map((s) => [s.staffId, s])).values()).filter(
+      (s) => s.staffId !== leader.staffId
+    );
+    const teamMembers = [leader, ...uniqSubs];
+    const teamBusinessCount = teamMembers.reduce((s, x) => s + x.businessCount, 0);
+    const teamPerformanceAmount = teamMembers.reduce((s, x) => s + x.performanceAmount, 0);
+    const team10thSalary = Math.round(teamMembers.reduce((s, x) => s + x.salary10th, 0) * 100) / 100;
+    const team25thCommission = Math.round(teamMembers.reduce((s, x) => s + x.commission25th, 0) * 100) / 100;
+    const teamTotalPackage = Math.round((team10thSalary + team25thCommission) * 100) / 100;
 
-  const bdmRankings: NacBdmTeamRow[] = Array.from(rawStaffMap.values())
+    const waterAmount = Math.round(teamMembers.reduce((s, x) => s + x.waterAmount, 0) * 100) / 100;
+    const electricityAmount = Math.round(teamMembers.reduce((s, x) => s + x.electricityAmount, 0) * 100) / 100;
+    const rentAmount = Math.round(teamMembers.reduce((s, x) => s + x.rentAmount, 0) * 100) / 100;
+    const utilitiesAndRent = Math.round((waterAmount + electricityAmount + rentAmount) * 100) / 100;
+
+    const totalExpenses = Math.round((teamTotalPackage + utilitiesAndRent) * 100) / 100;
+    const netProfit = Math.round((teamPerformanceAmount - totalExpenses) * 100) / 100;
+    const profitabilityPct = teamPerformanceAmount > 0 ? (netProfit / teamPerformanceAmount) * 100 : 0;
+
+    return {
+      bdmId: leader.staffId,
+      bdmName: leader.fullName,
+      roleTag,
+      employeeCode: leader.employeeCode,
+      mobile: leader.mobile,
+      zoneName: leader.zoneName,
+      regionOrDirectLabel: leader.isZoneDirect ? '( Z Direct )' : leader.regionName,
+      branchName: leader.branchName,
+      subordinateRmCount: uniqSubs.filter((s) => s.designation === 'RM').length,
+      subordinateBdmCount: uniqSubs.filter((s) => s.designation === 'BDM').length,
+      subordinateBdoCount: uniqSubs.filter((s) => s.designation === 'BDO').length,
+      ownBusinessCount: leader.businessCount,
+      ownPerformanceAmount: leader.performanceAmount,
+      teamBusinessCount,
+      teamPerformanceAmount,
+      team10thSalary,
+      team25thCommission,
+      teamTotalPackage,
+      waterAmount,
+      electricityAmount,
+      rentAmount,
+      utilitiesAndRent,
+      totalExpenses,
+      netProfit,
+      profitabilityPct,
+    };
+  };
+
+  const allStaffList = Array.from(rawStaffMap.values());
+  const userById = new Map(salesUsers.map((u) => [u.id, u]));
+  const getUserRegionId = (u?: UserProfile) => {
+    if (!u) return null;
+    if (u.region_id) return u.region_id;
+    const br = u.branch_id ? branches.find((b) => b.id === u.branch_id) : undefined;
+    return br?.region_id || null;
+  };
+  const getUserZoneId = (u?: UserProfile) => {
+    if (!u) return null;
+    if (u.zone_id) return u.zone_id;
+    const rid = getUserRegionId(u);
+    const reg = rid ? regions.find((r) => r.id === rid) : undefined;
+    return reg?.zone_id || null;
+  };
+
+  // BDM Ranking (BDM own + subordinate BDOs)
+  const bdmSubordinatesMap = new Map<string, NacStaffPayrollRow[]>();
+  const bdmRankings: NacBdmTeamRow[] = allStaffList
     .filter((s) => s.designation === 'BDM')
     .map((bdm) => {
-      const bdmUser = salesUsers.find((u) => u.id === bdm.staffId);
-      const subBdos = Array.from(rawStaffMap.values()).filter((c) => {
+      const bdmUser = userById.get(bdm.staffId);
+      const subBdos = allStaffList.filter((c) => {
         if (c.designation !== 'BDO') return false;
         if (c.reportsToId) return c.reportsToId === bdm.staffId;
-        const cUser = salesUsers.find((u) => u.id === c.staffId);
+        const cUser = userById.get(c.staffId);
         return Boolean(bdmUser?.branch_id && cUser?.branch_id === bdmUser.branch_id);
       });
+      bdmSubordinatesMap.set(bdm.staffId, subBdos);
+      return buildManagerTeamRow(bdm, 'BDM', subBdos);
+    })
+    .sort((a, b) => b.netProfit - a.netProfit || b.teamPerformanceAmount - a.teamPerformanceAmount);
 
-      const teamBusinessCount = bdm.businessCount + subBdos.reduce((s, x) => s + x.businessCount, 0);
-      const teamPerformanceAmount = bdm.performanceAmount + subBdos.reduce((s, x) => s + x.performanceAmount, 0);
-      const team10thSalary = bdm.salary10th + subBdos.reduce((s, x) => s + x.salary10th, 0);
-      const team25thCommission = bdm.commission25th + subBdos.reduce((s, x) => s + x.commission25th, 0);
-      const teamTotalPackage = team10thSalary + team25thCommission;
-
-      let utilitiesAndRent = 0;
-      if (bdmUser?.branch_id) {
-        const brRow = branchRows.find((b) => b.id === bdmUser.branch_id);
-        if (brRow) {
-          const brUtilities = brRow.costs.rent + brRow.costs.electricity + brRow.costs.water;
-          const divisor = Math.max(1, bdmCountByBranch[bdmUser.branch_id] || 1);
-          utilitiesAndRent = Math.round((brUtilities / divisor) * 100) / 100;
+  // RM Ranking (RM own + subordinate BDMs + subordinate BDOs)
+  const rmSubordinatesMap = new Map<string, NacStaffPayrollRow[]>();
+  const rmRankings: NacBdmTeamRow[] = allStaffList
+    .filter((s) => s.designation === 'RM')
+    .map((rm) => {
+      const rmUser = userById.get(rm.staffId);
+      const rmRegIds = new Set<string>(
+        regions.filter((r) => r.manager_id === rm.staffId || r.id === rmUser?.region_id).map((r) => r.id)
+      );
+      const directSubs = allStaffList.filter((c) => {
+        if (c.staffId === rm.staffId || c.designation === 'ZM' || c.designation === 'RM') return false;
+        if (c.isZoneDirect && c.reportsToId !== rm.staffId) return false;
+        if (c.reportsToId === rm.staffId) return true;
+        const regId = getUserRegionId(userById.get(c.staffId));
+        return Boolean(regId && rmRegIds.has(regId));
+      });
+      const expanded: NacStaffPayrollRow[] = [...directSubs];
+      for (const sub of directSubs) {
+        if (sub.designation === 'BDM') {
+          expanded.push(...(bdmSubordinatesMap.get(sub.staffId) || []));
         }
       }
+      rmSubordinatesMap.set(rm.staffId, expanded);
+      return buildManagerTeamRow(rm, 'RM', expanded);
+    })
+    .sort((a, b) => b.netProfit - a.netProfit || b.teamPerformanceAmount - a.teamPerformanceAmount);
 
-      const totalExpenses = teamTotalPackage + utilitiesAndRent;
-      const netProfit = teamPerformanceAmount - totalExpenses;
-
-      return {
-        bdmId: bdm.staffId,
-        bdmName: bdm.fullName,
-        employeeCode: bdm.employeeCode,
-        mobile: bdm.mobile,
-        zoneName: bdm.zoneName,
-        regionOrDirectLabel: bdm.isZoneDirect ? '( Z Direct )' : bdm.regionName,
-        branchName: bdm.branchName,
-        subordinateBdoCount: subBdos.length,
-        ownBusinessCount: bdm.businessCount,
-        ownPerformanceAmount: bdm.performanceAmount,
-        teamBusinessCount,
-        teamPerformanceAmount,
-        team10thSalary,
-        team25thCommission,
-        teamTotalPackage,
-        utilitiesAndRent,
-        totalExpenses,
-        netProfit,
-      };
+  // ZM Ranking (ZM own + all RMs + BDMs (incl Z Direct) + BDOs in Zone)
+  const zmRankings: NacBdmTeamRow[] = allStaffList
+    .filter((s) => s.designation === 'ZM')
+    .map((zm) => {
+      const zmUser = userById.get(zm.staffId);
+      const zmZoneIds = new Set<string>(
+        zones.filter((z) => z.manager_id === zm.staffId || z.id === zmUser?.zone_id).map((z) => z.id)
+      );
+      const zoneSubs = allStaffList.filter((c) => {
+        if (c.staffId === zm.staffId || c.designation === 'ZM') return false;
+        if (c.reportsToId === zm.staffId) return true;
+        const zId = getUserZoneId(userById.get(c.staffId));
+        return Boolean(zId && zmZoneIds.has(zId));
+      });
+      const expanded: NacStaffPayrollRow[] = [...zoneSubs];
+      for (const sub of zoneSubs) {
+        if (sub.designation === 'RM') expanded.push(...(rmSubordinatesMap.get(sub.staffId) || []));
+        if (sub.designation === 'BDM') expanded.push(...(bdmSubordinatesMap.get(sub.staffId) || []));
+      }
+      return buildManagerTeamRow(zm, 'ZM', expanded);
     })
     .sort((a, b) => b.netProfit - a.netProfit || b.teamPerformanceAmount - a.teamPerformanceAmount);
 
@@ -601,6 +760,8 @@ export function buildNacMonthlyReport(input: {
   const totalCosts = sumExpensesByBucket(approvedExps, totalComm);
   const totalNet = totalInv - totalCosts.totalCosts;
 
+  const pickBestVolume = (list: NacTerritoryRow[]) =>
+    list.length > 0 ? [...list].sort((a, b) => b.investmentBrought - a.investmentBrought)[0] : null;
   const pickBestProfit = (list: NacTerritoryRow[]) =>
     list.length > 0 ? [...list].sort((a, b) => b.netProfitability - a.netProfitability)[0] : null;
 
@@ -613,15 +774,19 @@ export function buildNacMonthlyReport(input: {
     bdoLeaderboard,
     staffPayrollRows,
     bdmRankings,
+    rmRankings,
+    zmRankings,
     planProfitability,
-    leadingZone: zoneRows[0] || null,
+    leadingZone: pickBestVolume(zoneRows),
     mostProfitableZone: pickBestProfit(zoneRows),
-    leadingRegion: regionRows[0] || null,
+    leadingRegion: pickBestVolume(regionRows),
     mostProfitableRegion: pickBestProfit(regionRows),
-    leadingBranch: branchRows[0] || null,
+    leadingBranch: pickBestVolume(branchRows),
     mostProfitableBranch: pickBestProfit(branchRows),
     leadingBdo: bdoLeaderboard[0] || null,
     mostProfitableBdm: bdmRankings[0] || null,
+    mostProfitableRm: rmRankings[0] || null,
+    mostProfitableZm: zmRankings[0] || null,
     mostProfitablePlan:
       planProfitability.length > 0
         ? [...planProfitability].sort((a, b) => b.netRetainedCapital - a.netRetainedCapital)[0]
