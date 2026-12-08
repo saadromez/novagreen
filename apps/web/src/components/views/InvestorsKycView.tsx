@@ -944,11 +944,18 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
       {selectedInvestor && (() => {
         const invProposals = scopedProposals.filter((p) => p.investor_id === selectedInvestor.id);
         const invPropIds = new Set(invProposals.map((p) => p.id));
-        const activeProposals = invProposals.filter((p) => p.status === 'approved');
-        const totalInvested = activeProposals.reduce((s, p) => s + Number(p.principal_amount || 0), 0);
         const invPayouts = payouts
           .filter((pay) => pay.investor_id === selectedInvestor.id && (hierarchyScope.isAdmin || invPropIds.has(pay.proposal_id)))
           .sort((a, b) => a.due_date.localeCompare(b.due_date) || a.installment_no - b.installment_no);
+        const activeProposals = invProposals.filter((p) => {
+          if (p.status !== 'approved') return false;
+          const pPays = invPayouts.filter((pay) => pay.proposal_id === p.id);
+          const allSettled = pPays.length > 0 && pPays.every((pay) => pay.status === 'paid');
+          return !allSettled;
+        });
+        const totalInvested = invProposals
+          .filter((p) => p.status === 'approved')
+          .reduce((s, p) => s + Number(p.principal_amount || 0), 0);
         const benefitsPaid = invPayouts
           .filter((pay) => pay.status === 'paid')
           .reduce((s, pay) => s + Number(pay.amount || 0), 0);
@@ -1194,6 +1201,24 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
                       const region = regions.find((r) => r.id === (p.region_id || branch?.region_id));
                       const zone = zones.find((z) => z.id === (p.zone_id || region?.zone_id));
                       const agreementNo = resolveProposalAgreementNo(p, agreementMap);
+                      const isPlanCompleted = p.status === 'approved' && totalCount > 0 && paidCount === totalCount;
+                      const isAdminUser = canPerform(permissions, 'proposals', 'approve_admin');
+                      const planSignedDocs = invDocs.filter((d) => {
+                        if (d.proposal_id !== p.id) return false;
+                        const isSealed =
+                          d.file_name.startsWith('[ADMIN_SEALED_PROPOSAL]') ||
+                          d.file_name.startsWith('[ADMIN_SEALED_AGREEMENT]');
+                        const isSigned =
+                          d.doc_type === 'signed_agreement' ||
+                          d.file_name.startsWith('[SIGNED_PROPOSAL]') ||
+                          d.file_name.startsWith('[ZM_RM_SIGNED_PROPOSAL]') ||
+                          d.file_name.startsWith('[INVESTOR_SIGNED_PROPOSAL]') ||
+                          d.file_name.startsWith('[INVESTOR_SIGNED_AGREEMENT]') ||
+                          isSealed;
+                        if (!isSigned) return false;
+                        if (p.status === 'approved' && !isAdminUser) return isSealed;
+                        return true;
+                      });
 
                       return (
                         <div key={p.id} className="bg-white rounded-xl border border-[#E2E8F0] p-5 space-y-4">
@@ -1207,8 +1232,14 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
                                   {agreementNo}
                                 </span>
                                 <span className="font-mono text-xs text-slate-500">{p.proposal_no}</span>
-                                <span className="px-2 py-0.5 rounded-full text-[11px] font-bold uppercase bg-lime-100 text-[#0D4A1F]">
-                                  {p.status.replace(/_/g, ' ')}
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[11px] font-bold uppercase ${
+                                    isPlanCompleted
+                                      ? 'bg-slate-200 text-slate-800'
+                                      : 'bg-lime-100 text-[#0D4A1F]'
+                                  }`}
+                                >
+                                  {isPlanCompleted ? 'COMPLETED / SETTLED' : p.status.replace(/_/g, ' ')}
                                 </span>
                               </div>
                               <h4 className="text-base font-extrabold text-slate-900 mt-1.5">
@@ -1230,6 +1261,22 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
                                 {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                                 Installments ({totalCount})
                               </button>
+                              {planSignedDocs.map((sd) => (
+                                <button
+                                  key={sd.id}
+                                  type="button"
+                                  onClick={() =>
+                                    void openPreview(
+                                      sd.b2_file_name,
+                                      `${resolveDocLabel(sd.doc_type, sd.file_name)} — ${agreementNo}`,
+                                      cleanDocFileName(sd.file_name)
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-xs font-bold text-[#0D4A1F] cursor-pointer"
+                                >
+                                  <Eye className="w-3.5 h-3.5" /> {resolveDocLabel(sd.doc_type, sd.file_name)}
+                                </button>
+                              ))}
                               {(canPerform(permissions, 'proposals', 'approve_admin') || p.status !== 'approved') && (
                                 <>
                                   <button

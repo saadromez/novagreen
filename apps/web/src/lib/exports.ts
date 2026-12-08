@@ -421,8 +421,40 @@ export async function exportNGZAgreementSchedulePdf(params: {
   doc.text(`PRODUCT – ${params.planName.toUpperCase()}`, 70, 276);
 
   const totalInterest = params.principalAmount * (params.annualInterestRate / 100) * (params.tenureMonths / 12);
-  const endValue = params.endValueOverride ?? params.principalAmount + totalInterest;
-  const monthlyIncome = params.monthlyIncomeOverride ?? totalInterest / Math.max(1, params.tenureMonths);
+  const isAtMaturity = params.payoutFrequency === 'at_maturity';
+  const isMonthly = params.payoutFrequency === 'monthly';
+  const isQuarterly = params.payoutFrequency === 'quarterly';
+  const isBiAnnual = params.payoutFrequency === 'bi_annual';
+  const isAnnual = params.payoutFrequency === 'annual';
+
+  const endValue =
+    params.endValueOverride ??
+    (isAtMaturity ? params.principalAmount + totalInterest : params.principalAmount);
+
+  const monthlyIncome =
+    params.monthlyIncomeOverride ??
+    (isAtMaturity ? 0 : totalInterest / Math.max(1, params.tenureMonths));
+
+  const periodicLabel = isAtMaturity
+    ? 'Harvest Income\n(At Maturity)'
+    : isQuarterly
+    ? 'Quarterly\nHarvest Income'
+    : isBiAnnual
+    ? 'Bi-Annual\nHarvest Income'
+    : isAnnual
+    ? 'Annual\nHarvest Income'
+    : 'Monthly Average\nHarvest Income';
+
+  const periodicBenefitAmount = isAtMaturity
+    ? totalInterest
+    : isQuarterly
+    ? monthlyIncome * 3
+    : isBiAnnual
+    ? monthlyIncome * 6
+    : isAnnual
+    ? monthlyIncome * 12
+    : monthlyIncome;
+
   const dayNum = Number((params.startDate || '').slice(8, 10)) || 1;
   const dayPadded = String(dayNum).padStart(2, '0');
   const daySuffix =
@@ -433,14 +465,18 @@ export async function exportNGZAgreementSchedulePdf(params: {
       : dayNum % 10 === 3 && dayNum !== 13
       ? 'rd'
       : 'th';
-  const dueDay = params.dueDayLabel || `${dayPadded}${daySuffix} Day of The Month`;
+  const dueDay =
+    params.dueDayLabel ||
+    (isAtMaturity
+      ? `At Maturity (${formatAgreementLongDate(params.maturityDate)})`
+      : `${dayPadded}${daySuffix} Day of The Month`);
   const yearsFloat = Number(params.tenureMonths) / 12;
   const yearsLabel = Number.isInteger(yearsFloat) ? `${yearsFloat} Year${yearsFloat === 1 ? '' : 's'}` : `${yearsFloat.toFixed(1)} Years`;
   const termLabel = params.cultivationTermLabel || yearsLabel;
   const modeLabel =
     params.modeOfPayment ||
-    (params.payoutFrequency === 'at_maturity'
-      ? 'Single'
+    (isAtMaturity
+      ? 'Single (At Maturity)'
       : params.payoutFrequency.replace('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase()));
   const initialsName =
     params.nameWithInitials ||
@@ -505,10 +541,16 @@ export async function exportNGZAgreementSchedulePdf(params: {
     `${formatRsEquals(endValue)} (${numberToWordsLKR(endValue)})`
   );
   drawSingleRow(
-    '07. Monthly Average Harvest Income :',
-    `${formatRsEquals(monthlyIncome)} (${numberToWordsLKR(monthlyIncome)})`
+    isAtMaturity
+      ? '07. Harvest Income Benefit :'
+      : isMonthly
+      ? '07. Monthly Average Harvest Income :'
+      : `07. ${periodicLabel.replace('\n', ' ')} :`,
+    isAtMaturity
+      ? `Paid at Maturity — ${formatRsEquals(totalInterest)} (${numberToWordsLKR(totalInterest)})`
+      : `${formatRsEquals(periodicBenefitAmount)} (${numberToWordsLKR(periodicBenefitAmount)})`
   );
-  drawSingleRow('08. Monthly Average Harvest Income Due Date:', dueDay);
+  drawSingleRow('08. Harvest Income Due Date:', dueDay);
   drawSingleRow('09. Allocated extent of the Land/Trees :', params.allocatedExtent || '-');
   drawSingleRow(
     '10. Security –',
@@ -519,16 +561,27 @@ export async function exportNGZAgreementSchedulePdf(params: {
   doc.text('11. Payment Structure', 70, y);
 
   const yearsCount = Math.max(1, Math.ceil(params.tenureMonths / 12));
-  const yearRows = Array.from({ length: yearsCount }, (_, idx) => [
-    String(idx + 1),
-    formatRsEquals(params.principalAmount),
-    formatRsEquals(monthlyIncome),
-    idx === yearsCount - 1 ? formatRsEquals(endValue) : formatRsEquals(params.principalAmount),
-  ]);
+  const yearRows = Array.from({ length: yearsCount }, (_, idx) => {
+    const isLast = idx === yearsCount - 1;
+    if (isAtMaturity) {
+      return [
+        String(idx + 1),
+        idx === 0 ? formatRsEquals(params.principalAmount) : '-',
+        isLast ? formatRsEquals(totalInterest) : 'At Maturity',
+        isLast ? formatRsEquals(endValue) : '-',
+      ];
+    }
+    return [
+      String(idx + 1),
+      idx === 0 ? formatRsEquals(params.principalAmount) : '-',
+      formatRsEquals(periodicBenefitAmount),
+      isLast ? formatRsEquals(endValue) : '-',
+    ];
+  });
 
   autoTable(doc, {
     startY: y + 4,
-    head: [['Year', 'Total\nContribution for\nPeriod', 'Monthly Average\nHarvest Income', 'Investment Value\nat the End of the\nAgreement']],
+    head: [['Year', 'Total\nContribution for\nPeriod', periodicLabel, 'Investment Value\nat the End of the\nAgreement']],
     body: yearRows,
     theme: 'grid',
     headStyles: {
