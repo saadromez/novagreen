@@ -177,7 +177,7 @@ export async function appendOfficialSinhalaAgreementPages(
   const p3 = outPdf.addPage([PW, PH]);
   const p4 = outPdf.addPage([PW, PH]);
 
-  // Draw subtle NGZ watermark on Page 4 matching Agreement.pdf
+  // Draw subtle NGZ watermark on Pages 2, 3, and 4 matching Agreement.pdf
   if (params.logoDataUrl) {
     const pngBytes = dataUrlToUint8Array(params.logoDataUrl);
     if (pngBytes) {
@@ -185,13 +185,19 @@ export async function appendOfficialSinhalaAgreementPages(
         const logoImg = await outPdf.embedPng(pngBytes);
         const wmW = 360;
         const wmH = 360;
-        p4.drawImage(logoImg, {
-          x: (PW - wmW) / 2,
-          y: 230,
-          width: wmW,
-          height: wmH,
-          opacity: 0.14,
-        });
+        for (const [pg, wmY] of [
+          [p2, 320],
+          [p3, 320],
+          [p4, 230],
+        ] as const) {
+          pg.drawImage(logoImg, {
+            x: (PW - wmW) / 2,
+            y: wmY,
+            width: wmW,
+            height: wmH,
+            opacity: 0.12,
+          });
+        }
       } catch {
         // Ignore watermark error
       }

@@ -57,13 +57,14 @@ type ProfileTab = 'bio' | 'plans' | 'transactions' | 'kyc';
 type LedgerFilter = 'all' | 'paid' | 'due';
 
 function resolveDocLabel(docType: string, fileName: string): string {
+  if (fileName.startsWith('[SIGNED_PROPOSAL]')) return 'Signed / Reviewed Proposal';
   if (fileName.startsWith('[DRIVING_LICENSE]')) return 'Driving License';
   if (fileName.startsWith('[SIGNATURE]')) return 'Investor Signature';
   return docType.replace(/_/g, ' ');
 }
 
 function cleanDocFileName(fileName: string): string {
-  return fileName.replace(/^\[(DRIVING_LICENSE|SIGNATURE|PAYOUT_RECEIPT:[^\]]+)\]\s*/i, '');
+  return fileName.replace(/^\[(SIGNED_PROPOSAL|DRIVING_LICENSE|SIGNATURE|PAYOUT_RECEIPT:[^\]]+)\]\s*/i, '');
 }
 
 const DOC_UPLOAD_OPTIONS: Array<{

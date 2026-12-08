@@ -517,7 +517,7 @@ export default function App() {
     const seq = ++previewSeqRef.current;
 
     if (cachedUrl) {
-      setPreviewImageLoading(!isPdf);
+      setPreviewImageLoading(false);
       setPreviewDocModal({
         title,
         subtitle,
@@ -802,7 +802,11 @@ export default function App() {
     if (error) throw new Error(error.message);
   };
 
-  const pickProposalAgreementPhoto = async (camera: boolean, immediateFor?: Proposal) => {
+  const pickProposalAgreementPhoto = async (
+    camera: boolean,
+    immediateFor?: Proposal,
+    prefixOverride?: string
+  ) => {
     const perm = camera
       ? await ImagePicker.requestCameraPermissionsAsync()
       : await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -814,10 +818,14 @@ export default function App() {
       ? await ImagePicker.launchCameraAsync({ quality: 0.8 })
       : await ImagePicker.launchImageLibraryAsync({ quality: 0.8 });
     if (res.canceled || !res.assets[0]) return;
+    const baseCustom = immediateFor ? detailDocCustomName.trim() : '';
+    const effectiveCustom = prefixOverride
+      ? `${prefixOverride} ${baseCustom || 'Signed_Proposal'}`.trim()
+      : baseCustom;
     const asset = {
       uri: res.assets[0].uri,
-      name: `signed_agreement_${Date.now()}.jpg`,
-      customName: immediateFor ? detailDocCustomName.trim() : '',
+      name: `${prefixOverride ? 'signed_proposal' : 'signed_agreement'}_${Date.now()}.jpg`,
+      customName: effectiveCustom,
     };
     if (immediateFor && currentUser) {
       setAttachingProposalDoc(true);
@@ -2705,6 +2713,7 @@ export default function App() {
                         !d.file_name.startsWith('[PAYOUT_RECEIPT:')
                     );
                     const docLabelFor = (rawType: string, rawName: string) => {
+                      if (rawName.startsWith('[SIGNED_PROPOSAL]')) return 'Signed / Reviewed Proposal';
                       if (rawName.startsWith('[DRIVING_LICENSE]')) return 'Driving License';
                       if (rawName.startsWith('[SIGNATURE]')) return 'Investor Signature';
                       const map: Record<string, string> = {
@@ -2782,7 +2791,7 @@ export default function App() {
                             <View style={{ gap: 8, marginTop: 4 }}>
                               {propDocs.map((d) => {
                                 const label = docLabelFor(d.doc_type, d.file_name);
-                                const cleanFile = d.file_name.replace(/^\[(DRIVING_LICENSE|SIGNATURE)\]\s*/i, '');
+                                const cleanFile = d.file_name.replace(/^\[(SIGNED_PROPOSAL|DRIVING_LICENSE|SIGNATURE)\]\s*/i, '');
                                 const isPdf = d.mime_type === 'application/pdf' || /\.pdf$/i.test(d.file_name);
                                 const thumbUrl = docThumbUrls[d.b2_file_name];
                                 return (
@@ -2887,6 +2896,46 @@ export default function App() {
                             >
                               <Upload size={14} color={NGZ_THEME.forest} />
                               <Text style={{ fontSize: 11.5, fontWeight: '700', color: NGZ_THEME.ink }}>Upload Agreement</Text>
+                            </TouchableOpacity>
+                          </View>
+                          <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
+                            <TouchableOpacity
+                              disabled={attachingProposalDoc}
+                              onPress={() => void pickProposalAgreementPhoto(true, selectedProposal, '[SIGNED_PROPOSAL]')}
+                              style={{
+                                flex: 1,
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: 6,
+                                backgroundColor: '#15803D',
+                                borderRadius: 10,
+                                paddingVertical: 9,
+                              }}
+                            >
+                              <Camera size={14} color="#FFFFFF" />
+                              <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#FFFFFF' }}>
+                                {attachingProposalDoc ? 'Uploading...' : 'Snap Signed Proposal'}
+                              </Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              disabled={attachingProposalDoc}
+                              onPress={() => void pickProposalAgreementPhoto(false, selectedProposal, '[SIGNED_PROPOSAL]')}
+                              style={{
+                                flex: 1,
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: 6,
+                                backgroundColor: '#ECFDF5',
+                                borderWidth: 1,
+                                borderColor: '#86EFAC',
+                                borderRadius: 10,
+                                paddingVertical: 9,
+                              }}
+                            >
+                              <Upload size={14} color="#15803D" />
+                              <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#14532D' }}>Upload Signed Proposal</Text>
                             </TouchableOpacity>
                           </View>
                         </View>
@@ -3811,17 +3860,23 @@ export default function App() {
                         )}
 
                         {kycDocs.map((doc) => {
-                          const docLabel = doc.file_name.startsWith('[DRIVING_LICENSE]')
+                          const docLabel = doc.file_name.startsWith('[SIGNED_PROPOSAL]')
+                            ? 'Signed / Reviewed Proposal'
+                            : doc.file_name.startsWith('[DRIVING_LICENSE]')
                             ? 'Driving License'
                             : doc.file_name.startsWith('[SIGNATURE]')
                             ? 'Investor Signature'
                             : doc.doc_type.replace(/_/g, ' ');
-                          const cleanFile = doc.file_name.replace(/^\[(DRIVING_LICENSE|SIGNATURE)\]\s*/i, '');
-                          const docPrefix = doc.file_name.startsWith('[DRIVING_LICENSE]')
+                          const cleanFile = doc.file_name.replace(/^\[(SIGNED_PROPOSAL|DRIVING_LICENSE|SIGNATURE)\]\s*/i, '');
+                          const docPrefix = doc.file_name.startsWith('[SIGNED_PROPOSAL]')
+                            ? '[SIGNED_PROPOSAL] '
+                            : doc.file_name.startsWith('[DRIVING_LICENSE]')
                             ? '[DRIVING_LICENSE] '
                             : doc.file_name.startsWith('[SIGNATURE]')
                             ? '[SIGNATURE] '
                             : undefined;
+                          const isPdf = doc.mime_type === 'application/pdf' || /\.pdf$/i.test(doc.file_name);
+                          const thumbUrl = docThumbUrls[doc.b2_file_name];
                           const linkedProp = doc.proposal_id ? invProps.find((p) => p.id === doc.proposal_id) : null;
                           const linkedPlan = linkedProp ? plans.find((x) => x.id === linkedProp.plan_id) : null;
                           const planTag = linkedProp
@@ -3831,16 +3886,38 @@ export default function App() {
                           return (
                             <View key={doc.id} style={[styles.detailBox, { gap: 6 }]}>
                               <View style={styles.rowBetween}>
-                                <View style={{ flex: 1, paddingRight: 8 }}>
-                                  <Text style={{ fontWeight: '800', color: NGZ_THEME.forest, fontSize: 11.5, textTransform: 'uppercase' }}>
-                                    {docLabel}
-                                  </Text>
-                                  <Text style={{ fontSize: 10.5, fontWeight: '700', color: linkedProp ? NGZ_THEME.emeraldInk : NGZ_THEME.muted }}>
-                                    {planTag}
-                                  </Text>
-                                  <Text style={styles.cardSub} numberOfLines={1}>
-                                    {cleanFile}
-                                  </Text>
+                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, paddingRight: 8 }}>
+                                  {!isPdf && thumbUrl ? (
+                                    <Image
+                                      source={{ uri: thumbUrl }}
+                                      style={{ width: 42, height: 42, borderRadius: 8, backgroundColor: NGZ_THEME.creamAlt }}
+                                      resizeMode="cover"
+                                    />
+                                  ) : (
+                                    <View
+                                      style={{
+                                        width: 42,
+                                        height: 42,
+                                        borderRadius: 8,
+                                        backgroundColor: isPdf ? NGZ_THEME.roseBg : NGZ_THEME.creamAlt,
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                      }}
+                                    >
+                                      <FileText size={18} color={isPdf ? NGZ_THEME.roseInk : NGZ_THEME.forest} />
+                                    </View>
+                                  )}
+                                  <View style={{ flex: 1 }}>
+                                    <Text style={{ fontWeight: '800', color: NGZ_THEME.forest, fontSize: 11.5, textTransform: 'uppercase' }}>
+                                      {docLabel}
+                                    </Text>
+                                    <Text style={{ fontSize: 10.5, fontWeight: '700', color: linkedProp ? NGZ_THEME.emeraldInk : NGZ_THEME.muted }}>
+                                      {planTag}
+                                    </Text>
+                                    <Text style={styles.cardSub} numberOfLines={1}>
+                                      {cleanFile}
+                                    </Text>
+                                  </View>
                                 </View>
                                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                                   <TouchableOpacity
@@ -3991,7 +4068,7 @@ export default function App() {
       />
 
       {/* IN-APP FULL SCREEN DOCUMENT & RECEIPT PREVIEW MODAL */}
-      <Modal visible={Boolean(previewDocModal)} animationType="fade" transparent>
+      <Modal visible={Boolean(previewDocModal)} animationType="fade" transparent presentationStyle="overFullScreen" statusBarTranslucent>
         <View style={[styles.modalBackdrop, { backgroundColor: 'rgba(6, 20, 12, 0.92)' }]}>
           <View style={[styles.modalCard, { maxWidth: layout.modalMaxWidth, maxHeight: '92%', backgroundColor: '#FFFFFF' }]}>
             {previewDocModal && (
@@ -4042,12 +4119,15 @@ export default function App() {
                   ) : (
                     <View style={{ width: '100%', height: 420, alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
                       <Image
+                        key={previewDocModal.url}
                         source={{ uri: previewDocModal.url }}
                         onLoad={() => setPreviewImageLoading(false)}
-                        onError={() => {
+                        onLoadEnd={() => setPreviewImageLoading(false)}
+                        onError={(e) => {
                           setPreviewImageLoading(false);
+                          const detail = e?.nativeEvent?.error ? ` (${e.nativeEvent.error})` : '';
                           setPreviewDocModal((prev) =>
-                            prev ? { ...prev, error: 'Image failed to load cleanly.' } : prev
+                            prev ? { ...prev, error: `Image failed to load cleanly${detail}. Tap Open Externally below.` } : prev
                           );
                         }}
                         style={{ width: '100%', height: 420, borderRadius: 12, backgroundColor: '#FFFFFF' }}
@@ -4055,6 +4135,7 @@ export default function App() {
                       />
                       {previewImageLoading && (
                         <View
+                          pointerEvents="none"
                           style={{
                             position: 'absolute',
                             top: 0,

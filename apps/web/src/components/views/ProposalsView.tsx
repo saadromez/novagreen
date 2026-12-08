@@ -1724,6 +1724,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
               );
               const { canApprove, canReject } = canActOnProposal(selectedProposal);
               const formatDocBadge = (rawType: string, rawName: string) => {
+                if (rawName.startsWith('[SIGNED_PROPOSAL]')) return 'Signed / Reviewed Proposal';
                 if (rawName.startsWith('[DRIVING_LICENSE]')) return 'Driving License';
                 if (rawName.startsWith('[SIGNATURE]')) return 'Investor Signature';
                 const labels: Record<string, string> = {
@@ -1738,7 +1739,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                 return labels[rawType] || rawType.replace(/_/g, ' ');
               };
               const cleanDocFilename = (rawName: string) =>
-                rawName.replace(/^\[(DRIVING_LICENSE|SIGNATURE)\]\s*/i, '');
+                rawName.replace(/^\[(SIGNED_PROPOSAL|DRIVING_LICENSE|SIGNATURE)\]\s*/i, '');
 
               return (
                 <div className="p-6 space-y-5">
@@ -1778,7 +1779,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                   <div className="p-4 rounded-xl border border-slate-200 bg-white space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="text-xs font-bold uppercase text-[#0D4A1F]">
-                        Investor KYC &amp; Agreement Documents ({docs.length})
+                        Investor KYC, Signed Proposal &amp; Agreement Documents ({docs.length})
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
                         <input
@@ -1786,11 +1787,34 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                           value={detailDocCustomName}
                           onChange={(e) => setDetailDocCustomName(e.target.value)}
                           placeholder="Custom doc name (optional)"
-                          className="rounded-xl border border-slate-200 px-3 py-1.5 text-[11px] text-slate-800 placeholder:text-slate-400 focus:border-[#0D4A1F] outline-none w-48"
+                          className="rounded-xl border border-slate-200 px-3 py-1.5 text-[11px] text-slate-800 placeholder:text-slate-400 focus:border-[#0D4A1F] outline-none w-44"
                         />
+                        <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold cursor-pointer">
+                          <Upload className="w-3.5 h-3.5" />
+                          {attachingScanned ? 'Saving...' : '+ Signed / Reviewed Proposal'}
+                          <input
+                            type="file"
+                            accept="image/*,.pdf,application/pdf"
+                            disabled={attachingScanned}
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f) {
+                                const base = detailDocCustomName.trim() || f.name.replace(/\.[^/.]+$/, '') || 'Signed_Proposal';
+                                void handleAttachScannedAgreement(
+                                  selectedProposal,
+                                  'signed_agreement',
+                                  f,
+                                  `[SIGNED_PROPOSAL] ${base}`
+                                );
+                              }
+                              e.target.value = '';
+                            }}
+                            className="hidden"
+                          />
+                        </label>
                         <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0D4A1F] hover:bg-[#083615] text-[#C4E344] text-[11px] font-bold cursor-pointer">
                           <Upload className="w-3.5 h-3.5" />
-                          {attachingScanned ? 'Saving Document...' : '+ Attach Scanned Agreement (Image / PDF)'}
+                          {attachingScanned ? 'Saving...' : '+ Scanned Agreement'}
                           <input
                             type="file"
                             accept="image/*,.pdf,application/pdf"
@@ -1815,7 +1839,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
 
                     {docs.length === 0 ? (
                       <p className="text-xs text-slate-400 py-2">
-                        No KYC or agreement documents attached yet. Use the button above to upload scanned images or PDFs.
+                        No KYC, signed proposal, or agreement documents attached yet. Use the buttons above to upload scanned images or PDFs.
                       </p>
                     ) : (
                       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
@@ -1825,13 +1849,15 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                           const isPdf = d.mime_type === 'application/pdf' || /\.pdf$/i.test(d.file_name);
                           const thumbUrl = docUrlMap[d.id];
                           return (
-                            <button
+                            <div
                               key={d.id}
-                              type="button"
-                              onClick={() => handleOpenSignedDoc(d.b2_file_name, `${label} — ${selectedProposal.proposal_no}`, cleanName)}
-                              className="group text-left rounded-xl border border-slate-200 hover:border-[#0D4A1F] bg-[#F8FAFC] overflow-hidden transition shadow-2xs cursor-pointer flex flex-col"
+                              className="group rounded-xl border border-slate-200 hover:border-[#0D4A1F] bg-[#F8FAFC] overflow-hidden transition shadow-2xs flex flex-col"
                             >
-                              <div className="h-24 w-full bg-white flex items-center justify-center overflow-hidden border-b border-slate-100 relative">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenSignedDoc(d.b2_file_name, `${label} — ${selectedProposal.proposal_no}`, cleanName)}
+                                className="h-24 w-full bg-white flex items-center justify-center overflow-hidden border-b border-slate-100 relative cursor-pointer"
+                              >
                                 {isPdf ? (
                                   <div className="flex flex-col items-center justify-center text-rose-700 gap-1">
                                     <FileText className="w-7 h-7" />
@@ -1852,12 +1878,50 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                                 <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-md bg-[#0D4A1F]/90 text-[#C4E344] text-[10px] font-bold">
                                   {label}
                                 </span>
-                              </div>
+                              </button>
                               <div className="p-2 flex items-center justify-between gap-1.5">
-                                <span className="text-[11px] font-semibold text-slate-700 truncate">{cleanName}</span>
-                                <Eye className="w-3.5 h-3.5 text-[#0D4A1F] shrink-0" />
+                                <span className="text-[11px] font-semibold text-slate-700 truncate" title={cleanName}>
+                                  {cleanName}
+                                </span>
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    title="View document"
+                                    onClick={() => handleOpenSignedDoc(d.b2_file_name, `${label} — ${selectedProposal.proposal_no}`, cleanName)}
+                                    className="p-1 rounded-md hover:bg-slate-200 text-[#0D4A1F] cursor-pointer"
+                                  >
+                                    <Eye className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    title="Download document"
+                                    onClick={async () => {
+                                      let dlUrl = thumbUrl;
+                                      if (!dlUrl) {
+                                        const res = await apiFetch(
+                                          `/api/storage/signed-url?fileName=${encodeURIComponent(d.b2_file_name)}`
+                                        );
+                                        const j = await res.json().catch(() => ({}));
+                                        dlUrl = j?.url;
+                                      }
+                                      if (dlUrl) {
+                                        const a = document.createElement('a');
+                                        a.href = dlUrl;
+                                        a.download = cleanName || 'document';
+                                        a.target = '_blank';
+                                        a.rel = 'noopener noreferrer';
+                                        document.body.appendChild(a);
+                                        a.click();
+                                        a.remove();
+                                      }
+                                    }}
+                                    className="p-1 rounded-md hover:bg-emerald-100 text-emerald-700 cursor-pointer"
+                                  >
+                                    <Download className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
                               </div>
-                            </button>
+                            </div>
                           );
                         })}
                       </div>
@@ -1917,6 +1981,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                             advisorBranch: br?.name,
                             advisorRegion: reg?.name,
                             advisorZone: zn?.name,
+                            status: selectedProposal.status,
                           });
                         }}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0D4A1F] text-[#C4E344] text-xs font-bold cursor-pointer"

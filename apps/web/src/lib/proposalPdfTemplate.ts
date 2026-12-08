@@ -1,0 +1,350 @@
+import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
+
+export interface ProposalTemplateFillParams {
+  proposalNo: string;
+  agreementNo?: string;
+  planName: string;
+  principalAmount: number;
+  annualInterestRate: number;
+  tenureMonths: number;
+  payoutFrequency: string;
+  startDate: string;
+  maturityDate: string;
+  investorName: string;
+  nicOrPassport: string;
+  dob?: string | null;
+  phone: string;
+  address: string;
+  occupation?: string | null;
+  nomineeName?: string | null;
+  nomineeNic?: string | null;
+  nomineeRelationship?: string | null;
+  bankHolder?: string | null;
+  bankName?: string | null;
+  bankAccountNo?: string | null;
+  bankBranch?: string | null;
+  advisorName?: string;
+  advisorCode?: string;
+  advisorBranch?: string;
+  advisorRegion?: string;
+  advisorZone?: string;
+  status?: string;
+}
+
+const INK = rgb(0.06, 0.1, 0.16);
+const FOREST = rgb(0.05, 0.29, 0.12);
+
+function drawCharGrid(opts: {
+  page: PDFPage;
+  text: string;
+  startX: number;
+  boxW: number;
+  cols: number;
+  y: number;
+  font: PDFFont;
+  size?: number;
+}) {
+  const { page, text, startX, boxW, cols, y, font, size = 9.5 } = opts;
+  const chars = (text || '').slice(0, cols).split('');
+  chars.forEach((ch, idx) => {
+    if (!ch || ch === ' ') return;
+    const w = font.widthOfTextAtSize(ch, size);
+    const cx = startX + idx * boxW + (boxW - w) / 2;
+    page.drawText(ch, { x: cx, y, size, font, color: INK });
+  });
+}
+
+function drawCheckMark(page: PDFPage, x: number, y: number, font: PDFFont) {
+  // Draw a crisp 'X' or diagonal checkmark inside a 13x13 box at (x, y)
+  page.drawLine({
+    start: { x: x + 2.5, y: y + 6.5 },
+    end: { x: x + 5.5, y: y + 3 },
+    thickness: 1.6,
+    color: FOREST,
+  });
+  page.drawLine({
+    start: { x: x + 5.5, y: y + 3 },
+    end: { x: x + 11, y: y + 10.5 },
+    thickness: 1.6,
+    color: FOREST,
+  });
+  void font;
+}
+
+function drawDateBoxes(opts: {
+  page: PDFPage;
+  isoDate?: string | null;
+  ddX: number;
+  mmX: number;
+  yyyyX: number;
+  boxW: number;
+  y: number;
+  font: PDFFont;
+}) {
+  const clean = (opts.isoDate || '').slice(0, 10);
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(clean);
+  if (!m) return;
+  const [, yyyy, mm, dd] = m;
+  drawCharGrid({ page: opts.page, text: dd, startX: opts.ddX, boxW: opts.boxW, cols: 2, y: opts.y, font: opts.font });
+  drawCharGrid({ page: opts.page, text: mm, startX: opts.mmX, boxW: opts.boxW, cols: 2, y: opts.y, font: opts.font });
+  drawCharGrid({ page: opts.page, text: yyyy, startX: opts.yyyyX, boxW: opts.boxW, cols: 4, y: opts.y, font: opts.font });
+}
+
+function drawSmartBoxValue(opts: {
+  page: PDFPage;
+  text: string;
+  startX: number;
+  boxW: number;
+  cols: number;
+  y: number;
+  font: PDFFont;
+}) {
+  const clean = (opts.text || '').trim();
+  if (!clean) return;
+  if (clean.length <= opts.cols) {
+    drawCharGrid({
+      page: opts.page,
+      text: clean,
+      startX: opts.startX,
+      boxW: opts.boxW,
+      cols: opts.cols,
+      y: opts.y,
+      font: opts.font,
+    });
+  } else {
+    const maxW = opts.boxW * opts.cols - 8;
+    let size = 9;
+    while (size > 6.5 && opts.font.widthOfTextAtSize(clean, size) > maxW) {
+      size -= 0.5;
+    }
+    opts.page.drawRectangle({
+      x: opts.startX + 1.5,
+      y: opts.y - 3,
+      width: opts.boxW * opts.cols - 3,
+      height: 13,
+      color: rgb(1, 1, 1),
+    });
+    opts.page.drawText(clean, { x: opts.startX + 4, y: opts.y, size, font: opts.font, color: INK });
+  }
+}
+
+export async function generateExactProposalPdfBytes(
+  params: ProposalTemplateFillParams
+): Promise<Uint8Array> {
+  const tplRes = await fetch('/templates/NGZ_Proposal_Template.pdf');
+  if (!tplRes.ok) {
+    throw new Error('Unable to load official Proposal_Template.pdf');
+  }
+  const tplBytes = await tplRes.arrayBuffer();
+  const pdfDoc = await PDFDocument.load(tplBytes);
+  const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
+  const boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+
+  const pages = pdfDoc.getPages();
+  const p1 = pages[0];
+  const p2 = pages[1];
+
+  // ========== PAGE 1 ==========
+  const agrNo = params.agreementNo || params.proposalNo.replace('PROP', 'NGZ');
+  p1.drawText(params.proposalNo || '', { x: 477, y: 763, size: 8.8, font: boldFont, color: INK });
+  p1.drawText(agrNo, { x: 477, y: 727, size: 8.8, font: boldFont, color: INK });
+
+  const fullUpper = (params.investorName || '').trim().toUpperCase();
+  const colW = (583.5 - 132.5) / 27; // 16.7037
+  // 1.1 Full Name (2 rows x 27 chars)
+  drawCharGrid({ page: p1, text: fullUpper.slice(0, 27), startX: 132.5, boxW: colW, cols: 27, y: 667, font: boldFont });
+  if (fullUpper.length > 27) {
+    drawCharGrid({ page: p1, text: fullUpper.slice(27, 54), startX: 132.5, boxW: colW, cols: 27, y: 650, font: boldFont });
+  }
+
+  // 1.2 Name with Initials
+  const initialsName = (params.investorName || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((p, idx, arr) => (idx === arr.length - 1 ? p : `${p[0].toUpperCase()}.`))
+    .join(' ')
+    .toUpperCase();
+  drawCharGrid({ page: p1, text: initialsName, startX: 132.5, boxW: colW, cols: 27, y: 594, font: boldFont });
+
+  // 1.3 Address (2 rows x 27 chars, or compact wrap if > 54)
+  const addrUpper = (params.address || '').trim().toUpperCase();
+  if (addrUpper.length <= 54) {
+    drawCharGrid({ page: p1, text: addrUpper.slice(0, 27), startX: 132.5, boxW: colW, cols: 27, y: 555, font });
+    if (addrUpper.length > 27) {
+      drawCharGrid({ page: p1, text: addrUpper.slice(27, 54), startX: 132.5, boxW: colW, cols: 27, y: 538, font });
+    }
+  } else {
+    p1.drawText(addrUpper.slice(0, 62), { x: 137, y: 555, size: 8.5, font, color: INK });
+    p1.drawText(addrUpper.slice(62, 124), { x: 137, y: 538, size: 8.5, font, color: INK });
+  }
+
+  // 1.4 Phone No (10 boxes)
+  const cleanPhone = (params.phone || '').replace(/\s+/g, '').replace(/^\+?94/, '0');
+  drawCharGrid({ page: p1, text: cleanPhone, startX: 132.5, boxW: colW, cols: 10, y: 503, font: boldFont });
+
+  // 1.5 Date of Birth
+  drawDateBoxes({
+    page: p1,
+    isoDate: params.dob,
+    ddX: 437,
+    mmX: 480,
+    yyyyX: 521,
+    boxW: 16.5,
+    y: 504,
+    font: boldFont,
+  });
+
+  // 1.6 NIC / DL / Passport
+  p1.drawText((params.nicOrPassport || '').toUpperCase(), { x: 182, y: 452, size: 9.5, font: boldFont, color: INK });
+
+  // 1.7 Occupation
+  if (params.occupation) {
+    p1.drawText(params.occupation.toUpperCase(), { x: 140, y: 404, size: 9.2, font, color: INK });
+  }
+
+  // 02. Details of Nominee (Row 1)
+  if (params.nomineeName) {
+    p1.drawText(params.nomineeName.toUpperCase().slice(0, 44), { x: 38, y: 303, size: 8.8, font: boldFont, color: INK });
+    p1.drawText((params.nomineeNic || '—').toUpperCase(), { x: 324, y: 303, size: 8.8, font, color: INK });
+    p1.drawText((params.nomineeRelationship || '—').toUpperCase(), { x: 452, y: 303, size: 8.8, font, color: INK });
+    p1.drawText('100%', { x: 547, y: 303, size: 8.8, font: boldFont, color: INK });
+  }
+
+  // 03. Details of Cultivation Investment
+  const pnLower = (params.planName || '').toLowerCase();
+  const isAgar = pnLower.includes('agar');
+  const isPriv1 = pnLower.includes('01') || (pnLower.includes('priv') && !pnLower.includes('02'));
+  const isPriv2 = pnLower.includes('02');
+  const isGold = pnLower.includes('gold');
+  const isOther = !isAgar && !isPriv1 && !isPriv2 && !isGold;
+
+  if (isAgar) drawCheckMark(p1, 288, 193, boldFont);
+  if (isPriv1) drawCheckMark(p1, 288, 171, boldFont);
+  if (isPriv2) drawCheckMark(p1, 288, 149, boldFont);
+  if (isGold) drawCheckMark(p1, 511, 193, boldFont);
+  if (isOther) {
+    drawCheckMark(p1, 511, 171, boldFont);
+    p1.drawText((params.planName || '').slice(0, 18), { x: 420, y: 174, size: 7.8, font: boldFont, color: INK });
+  }
+
+  // 3.2 Investment Period (Years)
+  const yearsStr =
+    params.tenureMonths % 12 === 0
+      ? String(params.tenureMonths / 12)
+      : (params.tenureMonths / 12).toFixed(1);
+  p1.drawText(yearsStr, { x: 221, y: 124, size: 9.5, font: boldFont, color: INK });
+
+  // 3.3 Payment Method (default Cash) & 3.4 Single Installment
+  drawCheckMark(p1, 511, 127, boldFont);
+  drawCheckMark(p1, 288, 80, boldFont);
+
+  // ========== PAGE 2 ==========
+  const totalInterest =
+    params.principalAmount * (params.annualInterestRate / 100) * (params.tenureMonths / 12);
+  const benefitMonthly = totalInterest / Math.max(1, params.tenureMonths);
+  const periodicAmount =
+    params.payoutFrequency === 'annual'
+      ? benefitMonthly * 12
+      : params.payoutFrequency === 'at_maturity'
+      ? totalInterest
+      : benefitMonthly;
+
+  const box12W = (346 - 140) / 12; // 17.166
+  // 3.5 Investment Amount
+  const principalStr = Math.round(params.principalAmount).toLocaleString('en-US');
+  drawCharGrid({ page: p2, text: principalStr, startX: 140, boxW: box12W, cols: 12, y: 819, font: boldFont });
+
+  // 3.6 Benefit Method
+  if (params.payoutFrequency === 'monthly') drawCheckMark(p2, 220, 768, boldFont);
+  else if (params.payoutFrequency === 'annual' || params.payoutFrequency === 'quarterly') drawCheckMark(p2, 220, 745, boldFont);
+  else drawCheckMark(p2, 220, 719, boldFont);
+
+  // 3.7 Benefit Date (day of month)
+  const benefitDay = (params.startDate || '').slice(8, 10);
+  drawCharGrid({ page: p2, text: benefitDay, startX: 429, boxW: 17.5, cols: 2, y: 772, font: boldFont });
+
+  // 3.8 Benefit Amount
+  const benefitStr = Math.round(periodicAmount).toLocaleString('en-US');
+  drawCharGrid({ page: p2, text: benefitStr, startX: 140, boxW: box12W, cols: 12, y: 681, font: boldFont });
+
+  // 3.9 Investment Maturity Date
+  drawDateBoxes({
+    page: p2,
+    isoDate: params.maturityDate,
+    ddX: 194,
+    mmX: 238,
+    yyyyX: 281,
+    boxW: 17.3,
+    y: 621,
+    font: boldFont,
+  });
+
+  // 3.10 Investment Maturity Benefits
+  const maturityTotalStr = Math.round(params.principalAmount + totalInterest).toLocaleString('en-US');
+  const bankBoxW = (399 - 194) / 12; // 17.083
+  drawCharGrid({ page: p2, text: maturityTotalStr, startX: 194, boxW: bankBoxW, cols: 12, y: 563, font: boldFont });
+
+  // 04. Bank Details
+  drawSmartBoxValue({
+    page: p2,
+    text: (params.bankHolder || params.investorName || '').toUpperCase(),
+    startX: 194,
+    boxW: bankBoxW,
+    cols: 12,
+    y: 477,
+    font: boldFont,
+  });
+  drawSmartBoxValue({
+    page: p2,
+    text: (params.bankName || '').toUpperCase(),
+    startX: 194,
+    boxW: bankBoxW,
+    cols: 12,
+    y: 446,
+    font: boldFont,
+  });
+  drawSmartBoxValue({
+    page: p2,
+    text: (params.bankAccountNo || '').toUpperCase(),
+    startX: 194,
+    boxW: bankBoxW,
+    cols: 12,
+    y: 415,
+    font: boldFont,
+  });
+  drawSmartBoxValue({
+    page: p2,
+    text: (params.bankBranch || '').toUpperCase(),
+    startX: 194,
+    boxW: bankBoxW,
+    cols: 12,
+    y: 385,
+    font: boldFont,
+  });
+
+  // Applicant Declaration Date
+  p2.drawText((params.startDate || '').slice(0, 10), { x: 268, y: 320, size: 8.8, font: boldFont, color: INK });
+
+  // Advisor Details
+  p2.drawText((params.advisorName || '—').toUpperCase(), { x: 132, y: 233, size: 8.5, font: boldFont, color: INK });
+  p2.drawText((params.advisorCode || '—').toUpperCase(), { x: 132, y: 211, size: 8.5, font, color: INK });
+  p2.drawText((params.advisorBranch || '—').toUpperCase(), { x: 132, y: 189, size: 8.5, font, color: INK });
+  p2.drawText((params.advisorRegion || '—').toUpperCase(), { x: 132, y: 167, size: 8.5, font, color: INK });
+  p2.drawText((params.advisorZone || '—').toUpperCase(), { x: 132, y: 145, size: 8.5, font, color: INK });
+  p2.drawText((params.startDate || '').slice(0, 10), { x: 42, y: 112, size: 8.2, font, color: INK });
+
+  // FOR HEAD OFFICE USE ONLY
+  if (params.status === 'approved') {
+    const hoCenterX = 490;
+    const drawHoLabel = (txt: string, y: number, color = FOREST) => {
+      const w = boldFont.widthOfTextAtSize(txt, 8.5);
+      p2.drawText(txt, { x: hoCenterX - w / 2, y, size: 8.5, font: boldFont, color });
+    };
+    drawHoLabel('VERIFIED', 200, INK);
+    drawHoLabel('ENTERED', 150, INK);
+    drawHoLabel('APPROVED & SCHEDULED', 96, FOREST);
+  }
+
+  return await pdfDoc.save();
+}
