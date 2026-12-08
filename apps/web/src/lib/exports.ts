@@ -3,7 +3,8 @@
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
+import { PDFDocument } from 'pdf-lib';
+import { appendOfficialSinhalaAgreementPages } from './agreementPdfTemplate';
 import {
   formatLKR,
   numberToWordsLKR,
@@ -832,40 +833,21 @@ export async function exportNGZAgreementSchedulePdf(params: {
   doc.setFontSize(9.5);
   doc.text('1', pw - 74, ph - 48, { align: 'right' });
 
-  // Merge exact Sinhala Legal Pages 2, 3, 4 from /templates/Agreement.pdf via pdf-lib
+  // Render dynamic Sinhala Legal Pages 2, 3, and 4 using 4u_Ganganee_x.ttf
   try {
-    const res = await fetch('/templates/Agreement.pdf');
-    if (!res.ok) throw new Error('Template fetch failed');
-    const tplBytes = await res.arrayBuffer();
     const page1Bytes = doc.output('arraybuffer');
-
     const outPdf = await PDFDocument.load(page1Bytes);
-    const tplPdf = await PDFDocument.load(tplBytes);
-    const copiedPages = await outPdf.copyPages(tplPdf, [1, 2, 3]);
-    copiedPages.forEach((p) => outPdf.addPage(p));
 
-    // Overlay dynamic Agreement No, Address, NIC - Full Name, and Date on Page 2
-    const p2 = outPdf.getPage(1);
-    const fontReg = await outPdf.embedFont(StandardFonts.Helvetica);
-    const fontBold = await outPdf.embedFont(StandardFonts.HelveticaBold);
-
-    // 1. Agreement No (top right of page 2)
-    p2.drawRectangle({ x: 453, y: 920, width: 92, height: 16, color: rgb(1, 1, 1) });
-    p2.drawText(params.agreementNo, { x: 456, y: 924, size: 9.5, font: fontBold, color: rgb(0.06, 0.09, 0.16) });
-
-    // 2. Purchaser Address
-    p2.drawRectangle({ x: 344, y: 774, width: 54, height: 13, color: rgb(1, 1, 1) });
-    const shortAddr = (params.address || '').slice(0, 18);
-    p2.drawText(shortAddr, { x: 344, y: 777, size: 6.5, font: fontBold, color: rgb(0.06, 0.09, 0.16) });
-
-    // 3. NIC NO - FULL NAME
-    p2.drawRectangle({ x: 175, y: 755, width: 120, height: 14, color: rgb(1, 1, 1) });
-    const nicName = `${params.nicOrPassport} - ${params.investorName}`.slice(0, 30);
-    p2.drawText(nicName, { x: 176, y: 758, size: 7, font: fontBold, color: rgb(0.06, 0.09, 0.16) });
-
-    // 4. Commencement Date
-    p2.drawRectangle({ x: 341, y: 737, width: 96, height: 14, color: rgb(1, 1, 1) });
-    p2.drawText((params.startDate || '').slice(0, 10), { x: 346, y: 740, size: 8.5, font: fontReg, color: rgb(0.06, 0.09, 0.16) });
+    await appendOfficialSinhalaAgreementPages(outPdf, {
+      agreementNo: params.agreementNo,
+      investorName: params.investorName,
+      address: params.address,
+      nicOrPassport: params.nicOrPassport,
+      startDate: params.startDate,
+      tenureMonths: params.tenureMonths,
+      executionTown: params.executionTown,
+      logoDataUrl: logoUrl,
+    });
 
     const finalBytes = await outPdf.save();
     const blob = new Blob([new Uint8Array(finalBytes)], { type: 'application/pdf' });
@@ -879,7 +861,7 @@ export async function exportNGZAgreementSchedulePdf(params: {
     setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
     return;
   } catch {
-    // Fallback if template is unreachable: save Page 1 cleanly
+    // Fallback if font asset is unreachable: save Page 1 cleanly
     doc.save(`NGZ_Legal_Agreement_${params.agreementNo}.pdf`);
   }
 }
