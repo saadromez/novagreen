@@ -29,6 +29,8 @@ export interface ProposalTemplateFillParams {
   advisorRegion?: string;
   advisorZone?: string;
   status?: string;
+  paymentMethod?: 'Cash' | 'Cheque';
+  zmRmSignatureNote?: string;
 }
 
 const INK = rgb(0.06, 0.1, 0.16);
@@ -195,12 +197,20 @@ export async function generateExactProposalPdfBytes(
     font: boldFont,
   });
 
-  // 1.6 NIC / DL / Passport
-  p1.drawText((params.nicOrPassport || '').toUpperCase(), { x: 182, y: 452, size: 9.5, font: boldFont, color: INK });
+  // 1.6 NIC / DL / Passport (12-box grid starting at x=204)
+  drawSmartBoxValue({
+    page: p1,
+    text: (params.nicOrPassport || '').toUpperCase(),
+    startX: 204,
+    boxW: 16.0,
+    cols: 12,
+    y: 452,
+    font: boldFont,
+  });
 
   // 1.7 Occupation
   if (params.occupation) {
-    p1.drawText(params.occupation.toUpperCase(), { x: 140, y: 404, size: 9.2, font, color: INK });
+    p1.drawText(params.occupation.toUpperCase(), { x: 150, y: 404, size: 9.2, font, color: INK });
   }
 
   // 02. Details of Nominee (Row 1)
@@ -235,8 +245,12 @@ export async function generateExactProposalPdfBytes(
       : (params.tenureMonths / 12).toFixed(1);
   p1.drawText(yearsStr, { x: 221, y: 124, size: 9.5, font: boldFont, color: INK });
 
-  // 3.3 Payment Method (default Cash) & 3.4 Single Installment
-  drawCheckMark(p1, 511, 127, boldFont);
+  // 3.3 Payment Method & 3.4 Single Installment
+  if (params.paymentMethod === 'Cheque') {
+    drawCheckMark(p1, 511, 105, boldFont);
+  } else {
+    drawCheckMark(p1, 511, 127, boldFont);
+  }
   drawCheckMark(p1, 288, 80, boldFont);
 
   // ========== PAGE 2 ==========
@@ -333,6 +347,9 @@ export async function generateExactProposalPdfBytes(
   p2.drawText((params.advisorRegion || '—').toUpperCase(), { x: 132, y: 167, size: 8.5, font, color: INK });
   p2.drawText((params.advisorZone || '—').toUpperCase(), { x: 132, y: 145, size: 8.5, font, color: INK });
   p2.drawText((params.startDate || '').slice(0, 10), { x: 42, y: 112, size: 8.2, font, color: INK });
+  if (params.zmRmSignatureNote) {
+    p2.drawText(params.zmRmSignatureNote.slice(0, 34), { x: 184, y: 80, size: 8.0, font: boldFont, color: FOREST });
+  }
 
   // FOR HEAD OFFICE USE ONLY
   if (params.status === 'approved') {

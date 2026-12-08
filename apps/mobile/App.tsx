@@ -2788,6 +2788,7 @@ export default function App() {
                     const isPropOrAgrMobileDoc = (docType: string, name: string) =>
                       docType === 'signed_agreement' ||
                       name.startsWith('[SIGNED_PROPOSAL]') ||
+                      name.startsWith('[ZM_RM_SIGNED_PROPOSAL]') ||
                       name.startsWith('[INVESTOR_SIGNED_PROPOSAL]') ||
                       name.startsWith('[INVESTOR_SIGNED_AGREEMENT]') ||
                       isSealedMobileDoc(name);
@@ -2807,6 +2808,7 @@ export default function App() {
                     const docLabelFor = (rawType: string, rawName: string) => {
                       if (rawName.startsWith('[ADMIN_SEALED_PROPOSAL]')) return 'Admin Sealed Proposal';
                       if (rawName.startsWith('[ADMIN_SEALED_AGREEMENT]')) return 'Admin Sealed Agreement';
+                      if (rawName.startsWith('[ZM_RM_SIGNED_PROPOSAL]')) return 'ZM / RM Signed Proposal';
                       if (rawName.startsWith('[INVESTOR_SIGNED_PROPOSAL]') || rawName.startsWith('[SIGNED_PROPOSAL]'))
                         return 'Investor-Signed Proposal';
                       if (rawName.startsWith('[INVESTOR_SIGNED_AGREEMENT]')) return 'Investor-Signed Agreement';
@@ -2887,7 +2889,7 @@ export default function App() {
                             <View style={{ gap: 8, marginTop: 4 }}>
                               {propDocs.map((d) => {
                                 const label = docLabelFor(d.doc_type, d.file_name);
-                                const cleanFile = d.file_name.replace(/^\[(ADMIN_SEALED_PROPOSAL|ADMIN_SEALED_AGREEMENT|INVESTOR_SIGNED_PROPOSAL|INVESTOR_SIGNED_AGREEMENT|SIGNED_PROPOSAL|DRIVING_LICENSE|SIGNATURE)\]\s*/i, '');
+                                const cleanFile = d.file_name.replace(/^\[(ADMIN_SEALED_PROPOSAL|ADMIN_SEALED_AGREEMENT|ZM_RM_SIGNED_PROPOSAL|INVESTOR_SIGNED_PROPOSAL|INVESTOR_SIGNED_AGREEMENT|SIGNED_PROPOSAL|DRIVING_LICENSE|SIGNATURE)\]\s*/i, '');
                                 const isPdf = d.mime_type === 'application/pdf' || /\.pdf$/i.test(d.file_name);
                                 const thumbUrl = docThumbUrls[d.b2_file_name];
                                 return (
@@ -3077,6 +3079,54 @@ export default function App() {
                                   </Text>
                                 </TouchableOpacity>
                               </View>
+                              {!isAdminUser && (
+                                <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
+                                  <TouchableOpacity
+                                    disabled={attachingProposalDoc}
+                                    onPress={() =>
+                                      void pickProposalAgreementPhoto(true, selectedProposal, '[ZM_RM_SIGNED_PROPOSAL]')
+                                    }
+                                    style={{
+                                      flex: 1,
+                                      flexDirection: 'row',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      gap: 6,
+                                      backgroundColor: '#D97706',
+                                      borderRadius: 10,
+                                      paddingVertical: 9,
+                                    }}
+                                  >
+                                    <Camera size={14} color="#FFFFFF" />
+                                    <Text style={{ fontSize: 11, fontWeight: '800', color: '#FFFFFF' }}>
+                                      {attachingProposalDoc ? 'Uploading...' : 'Snap ZM/RM Signed'}
+                                    </Text>
+                                  </TouchableOpacity>
+                                  <TouchableOpacity
+                                    disabled={attachingProposalDoc}
+                                    onPress={() =>
+                                      void pickProposalAgreementPhoto(false, selectedProposal, '[ZM_RM_SIGNED_PROPOSAL]')
+                                    }
+                                    style={{
+                                      flex: 1,
+                                      flexDirection: 'row',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      gap: 6,
+                                      backgroundColor: '#FEF3C7',
+                                      borderWidth: 1,
+                                      borderColor: '#FDE68A',
+                                      borderRadius: 10,
+                                      paddingVertical: 9,
+                                    }}
+                                  >
+                                    <Upload size={14} color="#92400E" />
+                                    <Text style={{ fontSize: 11, fontWeight: '700', color: '#92400E' }}>
+                                      Upload ZM/RM Signed
+                                    </Text>
+                                  </TouchableOpacity>
+                                </View>
+                              )}
                             </>
                           )}
                         </View>

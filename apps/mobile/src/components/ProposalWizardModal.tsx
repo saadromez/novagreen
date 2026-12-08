@@ -75,8 +75,17 @@ export function ProposalWizardModal({
   const [selectedInvestorId, setSelectedInvestorId] = useState<string>(initialInvestorId || investors[0]?.id || '');
   const [newInvName, setNewInvName] = useState('');
   const [newInvNic, setNewInvNic] = useState('');
+  const [newInvDob, setNewInvDob] = useState('');
+  const [newInvOccupation, setNewInvOccupation] = useState('');
   const [newInvPhone, setNewInvPhone] = useState('');
   const [newInvAddress, setNewInvAddress] = useState('');
+  const [newInvNomineeName, setNewInvNomineeName] = useState('');
+  const [newInvNomineeNic, setNewInvNomineeNic] = useState('');
+  const [newInvNomineeRel, setNewInvNomineeRel] = useState('');
+  const [newInvBankHolder, setNewInvBankHolder] = useState('');
+  const [newInvBankName, setNewInvBankName] = useState('');
+  const [newInvBankBranch, setNewInvBankBranch] = useState('');
+  const [newInvBankAccNo, setNewInvBankAccNo] = useState('');
 
   // Step 2: Plan & Investment Terms
   const [selectedPlanId, setSelectedPlanId] = useState<string>(plans[0]?.id || '');
@@ -152,8 +161,17 @@ export function ProposalWizardModal({
     setInvestorSearch('');
     setNewInvName('');
     setNewInvNic('');
+    setNewInvDob('');
+    setNewInvOccupation('');
     setNewInvPhone('');
     setNewInvAddress('');
+    setNewInvNomineeName('');
+    setNewInvNomineeNic('');
+    setNewInvNomineeRel('');
+    setNewInvBankHolder('');
+    setNewInvBankName('');
+    setNewInvBankBranch('');
+    setNewInvBankAccNo('');
     setShowRedoExistingKyc(false);
     setKycUploads([]);
     onClose();
@@ -257,8 +275,17 @@ export function ProposalWizardModal({
             investor_code: invCode,
             full_name: targetInvName,
             nic_or_passport: newInvNic.trim(),
+            dob: newInvDob.trim() || null,
+            occupation: newInvOccupation.trim() || null,
             phone: targetInvPhone,
             residential_address: newInvAddress.trim() || 'Balangoda, Sri Lanka',
+            nominee_name: newInvNomineeName.trim() || null,
+            nominee_nic: newInvNomineeNic.trim() || null,
+            nominee_relationship: newInvNomineeRel.trim() || null,
+            bank_account_holder: newInvBankHolder.trim() || null,
+            bank_name: newInvBankName.trim() || null,
+            bank_branch: newInvBankBranch.trim() || null,
+            bank_account_no: newInvBankAccNo.trim() || null,
             assigned_bdo_id: currentUser.id,
             branch_id: currentUser.branch_id || null,
             created_by: currentUser.id,
@@ -564,6 +591,17 @@ export function ProposalWizardModal({
                     )}
                     <TextInput placeholder="Mobile Phone *" placeholderTextColor={NGZ_THEME.subtle} keyboardType="phone-pad" value={newInvPhone} onChangeText={setNewInvPhone} style={inpStyle} />
                     <TextInput placeholder="Residential Address *" placeholderTextColor={NGZ_THEME.subtle} value={newInvAddress} onChangeText={setNewInvAddress} style={inpStyle} />
+                    <TextInput placeholder="Date of Birth (YYYY-MM-DD)" placeholderTextColor={NGZ_THEME.subtle} value={newInvDob} onChangeText={setNewInvDob} style={inpStyle} />
+                    <TextInput placeholder="Occupation" placeholderTextColor={NGZ_THEME.subtle} value={newInvOccupation} onChangeText={setNewInvOccupation} style={inpStyle} />
+                    <Text style={{ fontSize: 11, fontWeight: '800', color: NGZ_THEME.forest, marginTop: 4 }}>02. NOMINEE DETAILS</Text>
+                    <TextInput placeholder="Nominee Full Name" placeholderTextColor={NGZ_THEME.subtle} value={newInvNomineeName} onChangeText={setNewInvNomineeName} style={inpStyle} />
+                    <TextInput placeholder="Nominee NIC / DOB" placeholderTextColor={NGZ_THEME.subtle} value={newInvNomineeNic} onChangeText={setNewInvNomineeNic} style={inpStyle} />
+                    <TextInput placeholder="Nominee Relationship (e.g. Spouse)" placeholderTextColor={NGZ_THEME.subtle} value={newInvNomineeRel} onChangeText={setNewInvNomineeRel} style={inpStyle} />
+                    <Text style={{ fontSize: 11, fontWeight: '800', color: NGZ_THEME.forest, marginTop: 4 }}>04. BANK DETAILS</Text>
+                    <TextInput placeholder="Account Holder Name" placeholderTextColor={NGZ_THEME.subtle} value={newInvBankHolder} onChangeText={setNewInvBankHolder} style={inpStyle} />
+                    <TextInput placeholder="Bank Name" placeholderTextColor={NGZ_THEME.subtle} value={newInvBankName} onChangeText={setNewInvBankName} style={inpStyle} />
+                    <TextInput placeholder="Bank Branch" placeholderTextColor={NGZ_THEME.subtle} value={newInvBankBranch} onChangeText={setNewInvBankBranch} style={inpStyle} />
+                    <TextInput placeholder="Bank Account Number" placeholderTextColor={NGZ_THEME.subtle} value={newInvBankAccNo} onChangeText={setNewInvBankAccNo} style={inpStyle} />
                   </>
                 )}
               </>

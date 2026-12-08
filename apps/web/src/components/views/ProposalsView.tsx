@@ -276,11 +276,13 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
   const [newInv, setNewInv] = useState({
     full_name: '',
     nic_or_passport: '',
+    dob: '',
     phone: '',
     email: '',
     residential_address: '',
     occupation: '',
     nominee_name: '',
+    nominee_nic: '',
     nominee_relationship: '',
     bank_name: '',
     bank_branch: '',
@@ -480,11 +482,13 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
             investor_code: invCode,
             full_name: newInv.full_name.trim(),
             nic_or_passport: newInv.nic_or_passport.trim(),
+            dob: newInv.dob.trim() || null,
             phone: newInv.phone.trim(),
             email: newInv.email.trim() || null,
             residential_address: newInv.residential_address.trim(),
             occupation: newInv.occupation.trim() || null,
             nominee_name: newInv.nominee_name.trim() || null,
+            nominee_nic: newInv.nominee_nic.trim() || null,
             nominee_relationship: newInv.nominee_relationship.trim() || null,
             bank_name: newInv.bank_name.trim() || null,
             bank_branch: newInv.bank_branch.trim() || null,
@@ -1242,73 +1246,150 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                     </div>
                   ) : (
                     <div className="space-y-3">
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 bg-[#F8FAFC] p-4 rounded-xl border border-[#E2E8F0]">
-                        <input
-                          placeholder="Full Legal Name *"
-                          value={newInv.full_name}
-                          onChange={(e) => setNewInv({ ...newInv, full_name: e.target.value })}
-                          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
-                        />
-                        <input
-                          placeholder="NIC / Driving License / Passport No *"
-                          value={newInv.nic_or_passport}
-                          onChange={(e) => setNewInv({ ...newInv, nic_or_passport: e.target.value })}
-                          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
-                        />
-                        <input
-                          placeholder="Mobile Phone *"
-                          value={newInv.phone}
-                          onChange={(e) => setNewInv({ ...newInv, phone: e.target.value })}
-                          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
-                        />
-                        <input
-                          placeholder="Email Address"
-                          value={newInv.email}
-                          onChange={(e) => setNewInv({ ...newInv, email: e.target.value })}
-                          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
-                        />
-                        <input
-                          placeholder="Residential Address *"
-                          value={newInv.residential_address}
-                          onChange={(e) => setNewInv({ ...newInv, residential_address: e.target.value })}
-                          className="md:col-span-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
-                        />
-                        <input
-                          placeholder="Nominee Full Name"
-                          value={newInv.nominee_name}
-                          onChange={(e) => setNewInv({ ...newInv, nominee_name: e.target.value })}
-                          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
-                        />
-                        <input
-                          placeholder="Nominee Relationship"
-                          value={newInv.nominee_relationship}
-                          onChange={(e) => setNewInv({ ...newInv, nominee_relationship: e.target.value })}
-                          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
-                        />
-                        <input
-                          placeholder="Bank Name"
-                          value={newInv.bank_name}
-                          onChange={(e) => setNewInv({ ...newInv, bank_name: e.target.value })}
-                          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
-                        />
-                        <input
-                          placeholder="Bank Branch"
-                          value={newInv.bank_branch}
-                          onChange={(e) => setNewInv({ ...newInv, bank_branch: e.target.value })}
-                          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
-                        />
-                        <input
-                          placeholder="Bank Account Number"
-                          value={newInv.bank_account_no}
-                          onChange={(e) => setNewInv({ ...newInv, bank_account_no: e.target.value })}
-                          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
-                        />
-                        <input
-                          placeholder="Account Holder Name"
-                          value={newInv.bank_account_holder}
-                          onChange={(e) => setNewInv({ ...newInv, bank_account_holder: e.target.value })}
-                          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
-                        />
+                      <div className="bg-[#F8FAFC] p-4 rounded-xl border border-[#E2E8F0] space-y-3">
+                        <div className="text-[11px] font-extrabold uppercase tracking-wide text-[#0D4A1F]">
+                          01. Proposer Details (Matches Proposal Form)
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                          <label className="block">
+                            <span className="text-[11px] font-semibold text-slate-600">Full Legal Name *</span>
+                            <input
+                              placeholder="e.g. Kasun Chamara Perera"
+                              value={newInv.full_name}
+                              onChange={(e) => setNewInv({ ...newInv, full_name: e.target.value })}
+                              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                            />
+                          </label>
+                          <label className="block">
+                            <span className="text-[11px] font-semibold text-slate-600">NIC / DL / Passport No *</span>
+                            <input
+                              placeholder="e.g. 882281234V"
+                              value={newInv.nic_or_passport}
+                              onChange={(e) => setNewInv({ ...newInv, nic_or_passport: e.target.value })}
+                              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                            />
+                          </label>
+                          <label className="block">
+                            <span className="text-[11px] font-semibold text-slate-600">Mobile Phone *</span>
+                            <input
+                              placeholder="e.g. 0771234567"
+                              value={newInv.phone}
+                              onChange={(e) => setNewInv({ ...newInv, phone: e.target.value })}
+                              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                            />
+                          </label>
+                          <label className="block">
+                            <span className="text-[11px] font-semibold text-slate-600">Date of Birth</span>
+                            <input
+                              type="date"
+                              value={newInv.dob}
+                              onChange={(e) => setNewInv({ ...newInv, dob: e.target.value })}
+                              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                            />
+                          </label>
+                          <label className="block">
+                            <span className="text-[11px] font-semibold text-slate-600">Occupation</span>
+                            <input
+                              placeholder="e.g. Business Owner"
+                              value={newInv.occupation}
+                              onChange={(e) => setNewInv({ ...newInv, occupation: e.target.value })}
+                              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                            />
+                          </label>
+                          <label className="block">
+                            <span className="text-[11px] font-semibold text-slate-600">Email Address</span>
+                            <input
+                              placeholder="Optional email"
+                              value={newInv.email}
+                              onChange={(e) => setNewInv({ ...newInv, email: e.target.value })}
+                              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                            />
+                          </label>
+                          <label className="block md:col-span-3">
+                            <span className="text-[11px] font-semibold text-slate-600">Residential / Postal Address *</span>
+                            <input
+                              placeholder="Full postal address"
+                              value={newInv.residential_address}
+                              onChange={(e) => setNewInv({ ...newInv, residential_address: e.target.value })}
+                              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                            />
+                          </label>
+                        </div>
+
+                        <div className="pt-2 border-t border-slate-200/70 text-[11px] font-extrabold uppercase tracking-wide text-[#0D4A1F]">
+                          02. Nominee Details
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                          <label className="block">
+                            <span className="text-[11px] font-semibold text-slate-600">Nominee Full Name</span>
+                            <input
+                              placeholder="Nominee full name"
+                              value={newInv.nominee_name}
+                              onChange={(e) => setNewInv({ ...newInv, nominee_name: e.target.value })}
+                              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                            />
+                          </label>
+                          <label className="block">
+                            <span className="text-[11px] font-semibold text-slate-600">Nominee NIC / DOB</span>
+                            <input
+                              placeholder="e.g. 905123456V"
+                              value={newInv.nominee_nic}
+                              onChange={(e) => setNewInv({ ...newInv, nominee_nic: e.target.value })}
+                              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                            />
+                          </label>
+                          <label className="block">
+                            <span className="text-[11px] font-semibold text-slate-600">Relationship</span>
+                            <input
+                              placeholder="e.g. Spouse / Child"
+                              value={newInv.nominee_relationship}
+                              onChange={(e) => setNewInv({ ...newInv, nominee_relationship: e.target.value })}
+                              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                            />
+                          </label>
+                        </div>
+
+                        <div className="pt-2 border-t border-slate-200/70 text-[11px] font-extrabold uppercase tracking-wide text-[#0D4A1F]">
+                          04. Bank Details
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                          <label className="block">
+                            <span className="text-[11px] font-semibold text-slate-600">Account Holder Name</span>
+                            <input
+                              placeholder="Holder name"
+                              value={newInv.bank_account_holder}
+                              onChange={(e) => setNewInv({ ...newInv, bank_account_holder: e.target.value })}
+                              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                            />
+                          </label>
+                          <label className="block">
+                            <span className="text-[11px] font-semibold text-slate-600">Bank Name</span>
+                            <input
+                              placeholder="e.g. Commercial Bank"
+                              value={newInv.bank_name}
+                              onChange={(e) => setNewInv({ ...newInv, bank_name: e.target.value })}
+                              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                            />
+                          </label>
+                          <label className="block">
+                            <span className="text-[11px] font-semibold text-slate-600">Bank Branch</span>
+                            <input
+                              placeholder="Branch name"
+                              value={newInv.bank_branch}
+                              onChange={(e) => setNewInv({ ...newInv, bank_branch: e.target.value })}
+                              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                            />
+                          </label>
+                          <label className="block">
+                            <span className="text-[11px] font-semibold text-slate-600">Bank Account No</span>
+                            <input
+                              placeholder="Account number"
+                              value={newInv.bank_account_no}
+                              onChange={(e) => setNewInv({ ...newInv, bank_account_no: e.target.value })}
+                              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                            />
+                          </label>
+                        </div>
                       </div>
 
                       {duplicateInvestorMatch && (
@@ -1818,6 +1899,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
               const isProposalOrAgreementDoc = (docType: string, name: string) =>
                 docType === 'signed_agreement' ||
                 name.startsWith('[SIGNED_PROPOSAL]') ||
+                name.startsWith('[ZM_RM_SIGNED_PROPOSAL]') ||
                 name.startsWith('[INVESTOR_SIGNED_PROPOSAL]') ||
                 name.startsWith('[INVESTOR_SIGNED_AGREEMENT]') ||
                 isSealedDoc(name);
@@ -1835,6 +1917,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
               const formatDocBadge = (rawType: string, rawName: string) => {
                 if (rawName.startsWith('[ADMIN_SEALED_PROPOSAL]')) return 'Admin Sealed Proposal';
                 if (rawName.startsWith('[ADMIN_SEALED_AGREEMENT]')) return 'Admin Sealed Agreement';
+                if (rawName.startsWith('[ZM_RM_SIGNED_PROPOSAL]')) return 'ZM / RM Signed Proposal';
                 if (rawName.startsWith('[INVESTOR_SIGNED_PROPOSAL]') || rawName.startsWith('[SIGNED_PROPOSAL]'))
                   return 'Investor-Signed Proposal';
                 if (rawName.startsWith('[INVESTOR_SIGNED_AGREEMENT]')) return 'Investor-Signed Agreement';
@@ -1853,7 +1936,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
               };
               const cleanDocFilename = (rawName: string) =>
                 rawName.replace(
-                  /^\[(ADMIN_SEALED_PROPOSAL|ADMIN_SEALED_AGREEMENT|INVESTOR_SIGNED_PROPOSAL|INVESTOR_SIGNED_AGREEMENT|SIGNED_PROPOSAL|DRIVING_LICENSE|SIGNATURE)\]\s*/i,
+                  /^\[(ADMIN_SEALED_PROPOSAL|ADMIN_SEALED_AGREEMENT|ZM_RM_SIGNED_PROPOSAL|INVESTOR_SIGNED_PROPOSAL|INVESTOR_SIGNED_AGREEMENT|SIGNED_PROPOSAL|DRIVING_LICENSE|SIGNATURE)\]\s*/i,
                   ''
                 );
 
@@ -2005,6 +2088,29 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                                         'signed_agreement',
                                         f,
                                         `[INVESTOR_SIGNED_AGREEMENT] ${base}`
+                                      );
+                                    }
+                                    e.target.value = '';
+                                  }}
+                                  className="hidden"
+                                />
+                              </label>
+                              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold cursor-pointer">
+                                <Upload className="w-3.5 h-3.5" />
+                                {attachingScanned ? 'Saving...' : '+ ZM / RM Signed Proposal'}
+                                <input
+                                  type="file"
+                                  accept="image/*,.pdf,application/pdf"
+                                  disabled={attachingScanned}
+                                  onChange={(e) => {
+                                    const f = e.target.files?.[0];
+                                    if (f) {
+                                      const base = detailDocCustomName.trim() || f.name.replace(/\.[^/.]+$/, '') || 'ZM_RM_Signed_Proposal';
+                                      void handleAttachScannedAgreement(
+                                        selectedProposal,
+                                        'signed_agreement',
+                                        f,
+                                        `[ZM_RM_SIGNED_PROPOSAL] ${base}`
                                       );
                                     }
                                     e.target.value = '';
@@ -2176,6 +2282,9 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                             advisorRegion: reg?.name,
                             advisorZone: zn?.name,
                             status: selectedProposal.status,
+                            zmRmSignatureNote: docs.some((d) => d.file_name.startsWith('[ZM_RM_SIGNED_PROPOSAL]'))
+                              ? 'Signed / Endorsed by ZM / RM (On File)'
+                              : undefined,
                           });
                         }}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0D4A1F] text-[#C4E344] text-xs font-bold cursor-pointer"

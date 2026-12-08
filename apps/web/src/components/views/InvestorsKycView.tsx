@@ -59,6 +59,7 @@ type LedgerFilter = 'all' | 'paid' | 'due';
 function resolveDocLabel(docType: string, fileName: string): string {
   if (fileName.startsWith('[ADMIN_SEALED_PROPOSAL]')) return 'Admin Sealed Proposal';
   if (fileName.startsWith('[ADMIN_SEALED_AGREEMENT]')) return 'Admin Sealed Agreement';
+  if (fileName.startsWith('[ZM_RM_SIGNED_PROPOSAL]')) return 'ZM / RM Signed Proposal';
   if (fileName.startsWith('[INVESTOR_SIGNED_PROPOSAL]') || fileName.startsWith('[SIGNED_PROPOSAL]'))
     return 'Investor-Signed Proposal';
   if (fileName.startsWith('[INVESTOR_SIGNED_AGREEMENT]')) return 'Investor-Signed Agreement';
@@ -69,7 +70,7 @@ function resolveDocLabel(docType: string, fileName: string): string {
 
 function cleanDocFileName(fileName: string): string {
   return fileName.replace(
-    /^\[(ADMIN_SEALED_PROPOSAL|ADMIN_SEALED_AGREEMENT|INVESTOR_SIGNED_PROPOSAL|INVESTOR_SIGNED_AGREEMENT|SIGNED_PROPOSAL|DRIVING_LICENSE|SIGNATURE|PAYOUT_RECEIPT:[^\]]+)\]\s*/i,
+    /^\[(ADMIN_SEALED_PROPOSAL|ADMIN_SEALED_AGREEMENT|ZM_RM_SIGNED_PROPOSAL|INVESTOR_SIGNED_PROPOSAL|INVESTOR_SIGNED_AGREEMENT|SIGNED_PROPOSAL|DRIVING_LICENSE|SIGNATURE|PAYOUT_RECEIPT:[^\]]+)\]\s*/i,
     ''
   );
 }
