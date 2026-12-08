@@ -50,13 +50,18 @@ export function InvestorWizardModal({
   // Step 1: Bio-Data
   const [fullName, setFullName] = useState('');
   const [nic, setNic] = useState('');
+  const [dob, setDob] = useState('');
+  const [occupation, setOccupation] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [address, setAddress] = useState('');
 
   // Step 2: Nominee & Bank
   const [nomineeName, setNomineeName] = useState('');
+  const [nomineeNic, setNomineeNic] = useState('');
   const [nomineeRel, setNomineeRel] = useState('');
+  const [nomineePhone, setNomineePhone] = useState('');
+  const [bankHolder, setBankHolder] = useState('');
   const [bankName, setBankName] = useState('');
   const [bankBranch, setBankBranch] = useState('');
   const [bankAccountNo, setBankAccountNo] = useState('');
@@ -76,11 +81,16 @@ export function InvestorWizardModal({
     setStep(1);
     setFullName('');
     setNic('');
+    setDob('');
+    setOccupation('');
     setPhone('');
     setEmail('');
     setAddress('');
     setNomineeName('');
+    setNomineeNic('');
     setNomineeRel('');
+    setNomineePhone('');
+    setBankHolder('');
     setBankName('');
     setBankBranch('');
     setBankAccountNo('');
@@ -164,15 +174,19 @@ export function InvestorWizardModal({
           investor_code: code,
           full_name: fullName.trim(),
           nic_or_passport: nic.trim(),
+          dob: dob.trim() || null,
+          occupation: occupation.trim() || null,
           phone: phone.trim(),
           email: email.trim() || null,
           residential_address: address.trim(),
           nominee_name: nomineeName.trim() || null,
+          nominee_nic: nomineeNic.trim() || null,
           nominee_relationship: nomineeRel.trim() || null,
+          nominee_phone: nomineePhone.trim() || null,
           bank_name: bankName.trim() || null,
           bank_branch: bankBranch.trim() || null,
           bank_account_no: bankAccountNo.trim() || null,
-          bank_account_holder: fullName.trim(),
+          bank_account_holder: bankHolder.trim() || fullName.trim(),
           assigned_bdo_id: userId,
           branch_id: branchId || null,
           created_by: userId,
@@ -312,6 +326,8 @@ export function InvestorWizardModal({
                   </View>
                 )}
                 <TextInput placeholder="Mobile Phone * (e.g. 0771234567)" placeholderTextColor={NGZ_THEME.subtle} keyboardType="phone-pad" value={phone} onChangeText={setPhone} style={inputStyle} />
+                <TextInput placeholder="Date of Birth (YYYY-MM-DD)" placeholderTextColor={NGZ_THEME.subtle} value={dob} onChangeText={setDob} style={inputStyle} />
+                <TextInput placeholder="Occupation" placeholderTextColor={NGZ_THEME.subtle} value={occupation} onChangeText={setOccupation} style={inputStyle} />
                 <TextInput placeholder="Email Address (Optional)" placeholderTextColor={NGZ_THEME.subtle} keyboardType="email-address" value={email} onChangeText={setEmail} style={inputStyle} />
                 <TextInput placeholder="Residential Address *" placeholderTextColor={NGZ_THEME.subtle} value={address} onChangeText={setAddress} multiline style={[inputStyle, { minHeight: 68 }]} />
               </>
@@ -319,8 +335,13 @@ export function InvestorWizardModal({
 
             {step === 2 && (
               <>
+                <Text style={{ fontSize: 11, fontWeight: '800', color: NGZ_THEME.forest }}>02. NOMINEE DETAILS</Text>
                 <TextInput placeholder="Nominee Full Name" placeholderTextColor={NGZ_THEME.subtle} value={nomineeName} onChangeText={setNomineeName} style={inputStyle} />
+                <TextInput placeholder="Nominee NIC / DOB" placeholderTextColor={NGZ_THEME.subtle} value={nomineeNic} onChangeText={setNomineeNic} style={inputStyle} />
                 <TextInput placeholder="Nominee Relationship (e.g. Spouse)" placeholderTextColor={NGZ_THEME.subtle} value={nomineeRel} onChangeText={setNomineeRel} style={inputStyle} />
+                <TextInput placeholder="Nominee Phone (Optional)" placeholderTextColor={NGZ_THEME.subtle} keyboardType="phone-pad" value={nomineePhone} onChangeText={setNomineePhone} style={inputStyle} />
+                <Text style={{ fontSize: 11, fontWeight: '800', color: NGZ_THEME.forest, marginTop: 4 }}>04. BANK DETAILS</Text>
+                <TextInput placeholder="Account Holder Name" placeholderTextColor={NGZ_THEME.subtle} value={bankHolder} onChangeText={setBankHolder} style={inputStyle} />
                 <TextInput placeholder="Bank Name (e.g. Commercial Bank)" placeholderTextColor={NGZ_THEME.subtle} value={bankName} onChangeText={setBankName} style={inputStyle} />
                 <TextInput placeholder="Bank Branch" placeholderTextColor={NGZ_THEME.subtle} value={bankBranch} onChangeText={setBankBranch} style={inputStyle} />
                 <TextInput placeholder="Bank Account Number" placeholderTextColor={NGZ_THEME.subtle} keyboardType="numeric" value={bankAccountNo} onChangeText={setBankAccountNo} style={inputStyle} />
