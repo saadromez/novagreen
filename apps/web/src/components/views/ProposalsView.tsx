@@ -33,12 +33,16 @@ import {
   type AgreementCustomFields,
   type CommissionTierAllocation,
   type DocType,
+  type InvestmentPaymentKind,
+  type InvestmentPaymentRecord,
   type Investor,
+  type PaymentSettlementMethod,
   type PayoutFrequency,
   type Proposal,
   type ProposalStatus,
   type TerminationPolicyConfig,
   type TerminationSettlementRecord,
+  summarizeProposalPayments,
 } from '@novagreen/shared';
 import { useApp } from '@/components/AppProvider';
 import { getSupabaseBrowser } from '@/lib/supabase';
@@ -52,6 +56,7 @@ import {
   exportMultiSheetExcel,
   exportNGZAgreementSchedulePdf,
   exportNGZProposalPdf,
+  exportOfficialLegalReceiptPdf,
   exportTerminationSettlementPdf,
 } from '@/lib/exports';
 import { optimizeUploadFileToWebp } from '@/lib/imageWebp';
@@ -119,6 +124,16 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
   const [customFieldsMap, setCustomFieldsMap] = useState<Record<string, Partial<AgreementCustomFields>>>({});
   const [terminationPolicy, setTerminationPolicy] = useState<TerminationPolicyConfig>(DEFAULT_TERMINATION_POLICY);
   const [terminatedMap, setTerminatedMap] = useState<Record<string, TerminationSettlementRecord>>({});
+  const [paymentsMap, setPaymentsMap] = useState<Record<string, InvestmentPaymentRecord[]>>({});
+
+  // Investment Capital Payment (Full / Partial) & Handover Recorder State
+  const [showPayBox, setShowPayBox] = useState(false);
+  const [payKind, setPayKind] = useState<InvestmentPaymentKind>('investment_capital');
+  const [payAmount, setPayAmount] = useState('');
+  const [payMethod, setPayMethod] = useState<PaymentSettlementMethod>('Cash');
+  const [payRef, setPayRef] = useState('');
+  const [payNotes, setPayNotes] = useState('');
+  const [payBusy, setPayBusy] = useState(false);
 
   // Custom Highlighted Agreement Editor State
   const [showAgrEditor, setShowAgrEditor] = useState(false);
@@ -188,6 +203,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
         setCustomFieldsMap(st.customFieldsMap);
         setTerminationPolicy(st.terminationPolicy);
         setTerminatedMap(st.terminatedMap);
+        setPaymentsMap(st.paymentsMap || {});
         setTermPenaltyPct(st.terminationPolicy.defaultPenaltyPct);
         setTermAdminFee(st.terminationPolicy.adminFeeLkr);
       })
@@ -353,11 +369,29 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
     [principalAmount, annualRate, tenureMonths, payoutFrequency, selectedPlan]
   );
 
+  const todayIso = new Date().toISOString().slice(0, 10);
+
   const filteredProposals = useMemo(() => {
-    return proposals.filter((p) => {
-      if (!hierarchyScope.canSeeProposal(p)) return false;
-      if (statusFilter === 'pending_all' && !p.status.startsWith('pending')) return false;
-      if (statusFilter !== 'all' && statusFilter !== 'pending_all' && p.status !== statusFilter) return false;
+    return scopedProposals.filter((p) => {
+      const isTerminated = Boolean(terminatedMap[p.id]);
+      const isOngoing = p.status === 'approved' && !isTerminated && p.maturity_date >= todayIso;
+      const isMatured = p.status === 'approved' && !isTerminated && p.maturity_date < todayIso;
+
+      if (statusFilter === 'ongoing' && !isOngoing) return false;
+      else if (statusFilter === 'terminated' && !isTerminated) return false;
+      else if (statusFilter === 'matured' && !isMatured) return false;
+      else if (statusFilter === 'pending_all' && !p.status.startsWith('pending')) return false;
+      else if (
+        statusFilter !== 'all' &&
+        statusFilter !== 'ongoing' &&
+        statusFilter !== 'terminated' &&
+        statusFilter !== 'matured' &&
+        statusFilter !== 'pending_all' &&
+        p.status !== statusFilter
+      ) {
+        return false;
+      }
+
       if (searchQuery) {
         const inv = investors.find((i) => i.id === p.investor_id);
         const pl = plans.find((x) => x.id === p.plan_id);
@@ -369,7 +403,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
       }
       return true;
     });
-  }, [proposals, hierarchyScope, statusFilter, searchQuery, investors, plans, agreementMap]);
+  }, [scopedProposals, terminatedMap, todayIso, statusFilter, searchQuery, investors, plans, agreementMap]);
 
   const canActOnProposal = (p: Proposal): { canApprove: boolean; canReject: boolean } => {
     if (p.status === 'approved' || p.status === 'rejected') return { canApprove: false, canReject: false };
@@ -859,25 +893,63 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
         </div>
       )}
 
-      {/* Status Tabs */}
+      {/* Lifecycle & Status Tabs */}
       <div className="flex flex-wrap items-center gap-2">
         {[
-          { id: 'all', label: 'All Proposals' },
-          { id: 'pending_all', label: 'Pending Approval' },
-          { id: 'approved', label: 'Approved' },
-          { id: 'returned', label: 'Returned' },
-          { id: 'rejected', label: 'Rejected' },
+          { id: 'all', label: 'All Deals', count: scopedProposals.length },
+          {
+            id: 'ongoing',
+            label: 'Ongoing / Active',
+            count: scopedProposals.filter((p) => p.status === 'approved' && !terminatedMap[p.id] && p.maturity_date >= todayIso).length,
+          },
+          {
+            id: 'pending_all',
+            label: 'Pending Approval',
+            count: scopedProposals.filter((p) => p.status.startsWith('pending')).length,
+          },
+          {
+            id: 'returned',
+            label: 'Returned (Re-do)',
+            count: scopedProposals.filter((p) => p.status === 'returned').length,
+          },
+          {
+            id: 'terminated',
+            label: 'Terminated',
+            count: scopedProposals.filter((p) => Boolean(terminatedMap[p.id])).length,
+          },
+          {
+            id: 'matured',
+            label: 'Matured / Old',
+            count: scopedProposals.filter((p) => p.status === 'approved' && !terminatedMap[p.id] && p.maturity_date < todayIso).length,
+          },
+          {
+            id: 'rejected',
+            label: 'Rejected / Canceled',
+            count: scopedProposals.filter((p) => p.status === 'rejected').length,
+          },
+          {
+            id: 'draft',
+            label: 'Drafts',
+            count: scopedProposals.filter((p) => p.status === 'draft').length,
+          },
         ].map((tab) => (
           <button
             key={tab.id}
             onClick={() => setStatusFilter(tab.id)}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5 ${
               statusFilter === tab.id
                 ? 'bg-[#0D4A1F] text-[#C4E344]'
                 : 'bg-white border border-slate-200 text-slate-600 hover:text-slate-900'
             }`}
           >
-            {tab.label}
+            <span>{tab.label}</span>
+            <span
+              className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold ${
+                statusFilter === tab.id ? 'bg-white/15 text-[#C4E344]' : 'bg-slate-100 text-slate-600'
+              }`}
+            >
+              {tab.count}
+            </span>
           </button>
         ))}
       </div>
@@ -890,7 +962,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
               <th className="py-3 px-4">Proposal No</th>
               <th className="py-3 px-4">Investor</th>
               <th className="py-3 px-4">Branch / BDO</th>
-              <th className="py-3 px-4">Principal</th>
+              <th className="py-3 px-4">Principal &amp; Paid</th>
               <th className="py-3 px-4">Terms</th>
               <th className="py-3 px-4">Status</th>
               <th className="py-3 px-4 text-right">Actions</th>
@@ -904,6 +976,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
               const { canApprove } = canActOnProposal(p);
               const termRec = terminatedMap[p.id];
               const agrNo = agreementMap[p.id];
+              const paySummary = summarizeProposalPayments(Number(p.principal_amount), paymentsMap[p.id]);
               return (
                 <tr key={p.id} className="hover:bg-slate-50/70">
                   <td className="py-3.5 px-4">
@@ -920,7 +993,22 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                     <div className="text-slate-800">{br?.name || 'Head Office'}</div>
                     <div className="text-xs text-slate-400">BDO: {bdo?.full_name || 'Direct'}</div>
                   </td>
-                  <td className="py-3.5 px-4 font-bold text-slate-900">{formatLKR(p.principal_amount)}</td>
+                  <td className="py-3.5 px-4">
+                    <div className="font-bold text-slate-900">{formatLKR(p.principal_amount)}</div>
+                    {p.status === 'approved' && (
+                      <div className="text-[10.5px] font-semibold mt-0.5">
+                        {paySummary.isFullyPaid ? (
+                          <span className="text-emerald-700">Paid 100%</span>
+                        ) : paySummary.totalCapitalPaid > 0 ? (
+                          <span className="text-amber-700">
+                            Paid {formatLKR(paySummary.totalCapitalPaid)} • Due {formatLKR(paySummary.balanceDue)}
+                          </span>
+                        ) : (
+                          <span className="text-rose-600">Unpaid / Pending Payment</span>
+                        )}
+                      </div>
+                    )}
+                  </td>
                   <td className="py-3.5 px-4 text-xs text-slate-600">
                     <div>{p.annual_interest_rate}% p.a. • {p.tenure_months} Months</div>
                     <div className="capitalize text-slate-400">{p.payout_frequency.replace('_', ' ')}</div>
@@ -1723,8 +1811,33 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                   !d.file_name.startsWith('[PAYOUT_RECEIPT:')
               );
               const { canApprove, canReject } = canActOnProposal(selectedProposal);
+              const isAdminUser = canPerform(permissions, 'proposals', 'approve_admin');
+              const isApprovedDeal = selectedProposal.status === 'approved';
+              const isSealedDoc = (name: string) =>
+                name.startsWith('[ADMIN_SEALED_PROPOSAL]') || name.startsWith('[ADMIN_SEALED_AGREEMENT]');
+              const isProposalOrAgreementDoc = (docType: string, name: string) =>
+                docType === 'signed_agreement' ||
+                name.startsWith('[SIGNED_PROPOSAL]') ||
+                name.startsWith('[INVESTOR_SIGNED_PROPOSAL]') ||
+                name.startsWith('[INVESTOR_SIGNED_AGREEMENT]') ||
+                isSealedDoc(name);
+
+              const visibleDocs = docs.filter((d) => {
+                if (isApprovedDeal && !isAdminUser) {
+                  // On approved deals, non-admin roles (ZM/RM/BM/BDO) only see Admin-Approved & Sealed copies + standard KYC
+                  if (isProposalOrAgreementDoc(d.doc_type, d.file_name)) {
+                    return isSealedDoc(d.file_name);
+                  }
+                }
+                return true;
+              });
+
               const formatDocBadge = (rawType: string, rawName: string) => {
-                if (rawName.startsWith('[SIGNED_PROPOSAL]')) return 'Signed / Reviewed Proposal';
+                if (rawName.startsWith('[ADMIN_SEALED_PROPOSAL]')) return 'Admin Sealed Proposal';
+                if (rawName.startsWith('[ADMIN_SEALED_AGREEMENT]')) return 'Admin Sealed Agreement';
+                if (rawName.startsWith('[INVESTOR_SIGNED_PROPOSAL]') || rawName.startsWith('[SIGNED_PROPOSAL]'))
+                  return 'Investor-Signed Proposal';
+                if (rawName.startsWith('[INVESTOR_SIGNED_AGREEMENT]')) return 'Investor-Signed Agreement';
                 if (rawName.startsWith('[DRIVING_LICENSE]')) return 'Driving License';
                 if (rawName.startsWith('[SIGNATURE]')) return 'Investor Signature';
                 const labels: Record<string, string> = {
@@ -1739,7 +1852,10 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                 return labels[rawType] || rawType.replace(/_/g, ' ');
               };
               const cleanDocFilename = (rawName: string) =>
-                rawName.replace(/^\[(SIGNED_PROPOSAL|DRIVING_LICENSE|SIGNATURE)\]\s*/i, '');
+                rawName.replace(
+                  /^\[(ADMIN_SEALED_PROPOSAL|ADMIN_SEALED_AGREEMENT|INVESTOR_SIGNED_PROPOSAL|INVESTOR_SIGNED_AGREEMENT|SIGNED_PROPOSAL|DRIVING_LICENSE|SIGNATURE)\]\s*/i,
+                  ''
+                );
 
               return (
                 <div className="p-6 space-y-5">
@@ -1775,75 +1891,146 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                     </div>
                   </div>
 
-                  {/* Visual KYC & Scanned Agreements Preview */}
+                  {/* Visual KYC & Two-Stage Signed Documents Preview */}
                   <div className="p-4 rounded-xl border border-slate-200 bg-white space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="text-xs font-bold uppercase text-[#0D4A1F]">
-                        Investor KYC, Signed Proposal &amp; Agreement Documents ({docs.length})
+                      <div>
+                        <div className="text-xs font-bold uppercase text-[#0D4A1F]">
+                          Investor KYC, Signed Proposal &amp; Agreement Vault ({visibleDocs.length})
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          {isApprovedDeal && !isAdminUser
+                            ? 'Approved Deal: Only Admin-Approved & Sealed Proposal/Agreement copies and KYC are downloadable.'
+                            : isAdminUser
+                            ? 'Admin Review: Inspect Investor-Signed copies, Return for re-sign if needed, or upload Admin-Sealed copies.'
+                            : 'Pre-Approval Stage: Download blank forms below, get investor signatures, and upload signed copies for Admin approval.'}
+                        </div>
                       </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <input
-                          type="text"
-                          value={detailDocCustomName}
-                          onChange={(e) => setDetailDocCustomName(e.target.value)}
-                          placeholder="Custom doc name (optional)"
-                          className="rounded-xl border border-slate-200 px-3 py-1.5 text-[11px] text-slate-800 placeholder:text-slate-400 focus:border-[#0D4A1F] outline-none w-44"
-                        />
-                        <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold cursor-pointer">
-                          <Upload className="w-3.5 h-3.5" />
-                          {attachingScanned ? 'Saving...' : '+ Signed / Reviewed Proposal'}
+                      {(isAdminUser || !isApprovedDeal) && (
+                        <div className="flex flex-wrap items-center gap-2">
                           <input
-                            type="file"
-                            accept="image/*,.pdf,application/pdf"
-                            disabled={attachingScanned}
-                            onChange={(e) => {
-                              const f = e.target.files?.[0];
-                              if (f) {
-                                const base = detailDocCustomName.trim() || f.name.replace(/\.[^/.]+$/, '') || 'Signed_Proposal';
-                                void handleAttachScannedAgreement(
-                                  selectedProposal,
-                                  'signed_agreement',
-                                  f,
-                                  `[SIGNED_PROPOSAL] ${base}`
-                                );
-                              }
-                              e.target.value = '';
-                            }}
-                            className="hidden"
+                            type="text"
+                            value={detailDocCustomName}
+                            onChange={(e) => setDetailDocCustomName(e.target.value)}
+                            placeholder="Custom doc name (optional)"
+                            className="rounded-xl border border-slate-200 px-3 py-1.5 text-[11px] text-slate-800 placeholder:text-slate-400 focus:border-[#0D4A1F] outline-none w-44"
                           />
-                        </label>
-                        <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0D4A1F] hover:bg-[#083615] text-[#C4E344] text-[11px] font-bold cursor-pointer">
-                          <Upload className="w-3.5 h-3.5" />
-                          {attachingScanned ? 'Saving...' : '+ Scanned Agreement'}
-                          <input
-                            type="file"
-                            accept="image/*,.pdf,application/pdf"
-                            disabled={attachingScanned}
-                            onChange={(e) => {
-                              const f = e.target.files?.[0];
-                              if (f) {
-                                void handleAttachScannedAgreement(
-                                  selectedProposal,
-                                  'signed_agreement',
-                                  f,
-                                  detailDocCustomName
-                                );
-                              }
-                              e.target.value = '';
-                            }}
-                            className="hidden"
-                          />
-                        </label>
-                      </div>
+                          {isAdminUser ? (
+                            <>
+                              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold cursor-pointer">
+                                <Upload className="w-3.5 h-3.5" />
+                                {attachingScanned ? 'Saving...' : '+ Admin Sealed Proposal'}
+                                <input
+                                  type="file"
+                                  accept="image/*,.pdf,application/pdf"
+                                  disabled={attachingScanned}
+                                  onChange={(e) => {
+                                    const f = e.target.files?.[0];
+                                    if (f) {
+                                      const base = detailDocCustomName.trim() || f.name.replace(/\.[^/.]+$/, '') || 'Admin_Sealed_Proposal';
+                                      void handleAttachScannedAgreement(
+                                        selectedProposal,
+                                        'signed_agreement',
+                                        f,
+                                        `[ADMIN_SEALED_PROPOSAL] ${base}`
+                                      );
+                                    }
+                                    e.target.value = '';
+                                  }}
+                                  className="hidden"
+                                />
+                              </label>
+                              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0D4A1F] hover:bg-[#083615] text-[#C4E344] text-[11px] font-bold cursor-pointer">
+                                <Upload className="w-3.5 h-3.5" />
+                                {attachingScanned ? 'Saving...' : '+ Admin Sealed Agreement'}
+                                <input
+                                  type="file"
+                                  accept="image/*,.pdf,application/pdf"
+                                  disabled={attachingScanned}
+                                  onChange={(e) => {
+                                    const f = e.target.files?.[0];
+                                    if (f) {
+                                      const base = detailDocCustomName.trim() || f.name.replace(/\.[^/.]+$/, '') || 'Admin_Sealed_Agreement';
+                                      void handleAttachScannedAgreement(
+                                        selectedProposal,
+                                        'signed_agreement',
+                                        f,
+                                        `[ADMIN_SEALED_AGREEMENT] ${base}`
+                                      );
+                                    }
+                                    e.target.value = '';
+                                  }}
+                                  className="hidden"
+                                />
+                              </label>
+                            </>
+                          ) : (
+                            <>
+                              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold cursor-pointer">
+                                <Upload className="w-3.5 h-3.5" />
+                                {attachingScanned ? 'Saving...' : '+ Investor-Signed Proposal'}
+                                <input
+                                  type="file"
+                                  accept="image/*,.pdf,application/pdf"
+                                  disabled={attachingScanned}
+                                  onChange={(e) => {
+                                    const f = e.target.files?.[0];
+                                    if (f) {
+                                      const base = detailDocCustomName.trim() || f.name.replace(/\.[^/.]+$/, '') || 'Investor_Signed_Proposal';
+                                      void handleAttachScannedAgreement(
+                                        selectedProposal,
+                                        'signed_agreement',
+                                        f,
+                                        `[INVESTOR_SIGNED_PROPOSAL] ${base}`
+                                      );
+                                    }
+                                    e.target.value = '';
+                                  }}
+                                  className="hidden"
+                                />
+                              </label>
+                              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0D4A1F] hover:bg-[#083615] text-[#C4E344] text-[11px] font-bold cursor-pointer">
+                                <Upload className="w-3.5 h-3.5" />
+                                {attachingScanned ? 'Saving...' : '+ Investor-Signed Agreement'}
+                                <input
+                                  type="file"
+                                  accept="image/*,.pdf,application/pdf"
+                                  disabled={attachingScanned}
+                                  onChange={(e) => {
+                                    const f = e.target.files?.[0];
+                                    if (f) {
+                                      const base = detailDocCustomName.trim() || f.name.replace(/\.[^/.]+$/, '') || 'Investor_Signed_Agreement';
+                                      void handleAttachScannedAgreement(
+                                        selectedProposal,
+                                        'signed_agreement',
+                                        f,
+                                        `[INVESTOR_SIGNED_AGREEMENT] ${base}`
+                                      );
+                                    }
+                                    e.target.value = '';
+                                  }}
+                                  className="hidden"
+                                />
+                              </label>
+                            </>
+                          )}
+                        </div>
+                      )}
                     </div>
 
-                    {docs.length === 0 ? (
+                    {isApprovedDeal && !isAdminUser && !visibleDocs.some((d) => isSealedDoc(d.file_name)) && (
+                      <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-800">
+                        Awaiting Admin Approved &amp; Sealed Proposal / Agreement copy upload.
+                      </div>
+                    )}
+
+                    {visibleDocs.length === 0 ? (
                       <p className="text-xs text-slate-400 py-2">
-                        No KYC, signed proposal, or agreement documents attached yet. Use the buttons above to upload scanned images or PDFs.
+                        No documents available for this stage yet.
                       </p>
                     ) : (
                       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-                        {docs.map((d) => {
+                        {visibleDocs.map((d) => {
                           const label = formatDocBadge(d.doc_type, d.file_name);
                           const cleanName = cleanDocFilename(d.file_name);
                           const isPdf = d.mime_type === 'application/pdf' || /\.pdf$/i.test(d.file_name);
@@ -1932,7 +2119,11 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                   <div className="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200 flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <div className="text-xs font-bold text-emerald-950 flex items-center gap-2">
-                        <span>Official Nova Green Zest (Pvt) Ltd. Print Forms</span>
+                        <span>
+                          {isApprovedDeal && !isAdminUser
+                            ? 'Approved Deal — Sealed Legal Copies Only'
+                            : 'Official Nova Green Zest (Pvt) Ltd. Print Forms (Pre-Sign)'}
+                        </span>
                         {agreementMap[selectedProposal.id] && (
                           <span className="px-2 py-0.5 rounded-md bg-[#0D4A1F] text-[#C4E344] font-mono text-[10px]">
                             Agreement No: {agreementMap[selectedProposal.id]}
@@ -1940,9 +2131,12 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                         )}
                       </div>
                       <div className="text-[11px] text-emerald-700">
-                        PV 00349123 • Proposal Form (A4) &amp; Legal Instrument Schedule (8.5&Prime; &times; 14&Prime; Legal)
+                        {isApprovedDeal && !isAdminUser
+                          ? 'Pre-sign templates are disabled after Admin approval. Download the Admin-Approved & Sealed copy from the Vault above.'
+                          : 'PV 00349123 • Proposal Form (A4) & Legal Instrument Schedule (8.5″ × 14″ Legal)'}
                       </div>
                     </div>
+                    {(isAdminUser || !isApprovedDeal) && (
                     <div className="flex flex-wrap gap-2">
                       <button
                         type="button"
@@ -2033,7 +2227,247 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                         <FileText className="w-3.5 h-3.5" /> Agreement PDF (Legal Size)
                       </button>
                     </div>
+                    )}
                   </div>
+
+                  {/* Investment Capital Payment (Full / Half / Partial) & Capital Handover Ledger */}
+                  {selectedProposal.status === 'approved' && (() => {
+                    const propPayments = paymentsMap[selectedProposal.id] || [];
+                    const summary = summarizeProposalPayments(Number(selectedProposal.principal_amount), propPayments);
+                    const canRecordPay =
+                      canPerform(permissions, 'proposals', 'approve_admin') ||
+                      canPerform(permissions, 'payouts', 'mark_paid');
+                    const planObj = plans.find((pl) => pl.id === selectedProposal.plan_id);
+                    const agrNo = agreementMap[selectedProposal.id] || selectedProposal.proposal_no.replace('PROP', 'NGZ');
+                    const paidPct =
+                      summary.principal > 0 ? Math.min(100, Math.round((summary.totalCapitalPaid / summary.principal) * 100)) : 0;
+
+                    return (
+                      <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <div className="text-xs font-extrabold uppercase text-[#0D4A1F]">
+                              Investment Capital Payments &amp; Handover Receipts
+                            </div>
+                            <div className="text-[11px] text-slate-600 mt-0.5">
+                              Paid: <strong>{formatLKR(summary.totalCapitalPaid)}</strong> / {formatLKR(summary.principal)} ({paidPct}%) • Balance Due:{' '}
+                              <strong className={summary.balanceDue > 0 ? 'text-rose-700' : 'text-emerald-700'}>
+                                {formatLKR(summary.balanceDue)}
+                              </strong>
+                              {summary.totalHandedOver > 0 && (
+                                <> • Capital Handed Over: <strong className="text-emerald-800">{formatLKR(summary.totalHandedOver)}</strong></>
+                              )}
+                            </div>
+                          </div>
+                          {canRecordPay && (
+                            <div className="flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPayKind('investment_capital');
+                                  setPayAmount(
+                                    summary.balanceDue > 0 ? String(summary.balanceDue) : String(summary.principal)
+                                  );
+                                  setShowPayBox((v) => !v || payKind !== 'investment_capital');
+                                }}
+                                className="px-3 py-1.5 rounded-xl bg-[#0D4A1F] hover:bg-[#083615] text-[#C4E344] text-[11px] font-bold cursor-pointer"
+                              >
+                                + Record Investment Payment (Full / Partial)
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const termRec = terminatedMap[selectedProposal.id];
+                                  setPayKind('capital_handover');
+                                  setPayAmount(
+                                    termRec ? String(termRec.netRefundable) : String(summary.totalCapitalPaid || summary.principal)
+                                  );
+                                  setShowPayBox((v) => !v || payKind !== 'capital_handover');
+                                }}
+                                className="px-3 py-1.5 rounded-xl bg-white border border-emerald-300 text-emerald-900 hover:bg-emerald-50 text-[11px] font-bold cursor-pointer"
+                              >
+                                + Record Capital Handover
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
+                          <div className="h-full bg-emerald-600 transition-all" style={{ width: `${paidPct}%` }} />
+                        </div>
+
+                        {showPayBox && canRecordPay && (
+                          <div className="p-3.5 rounded-xl bg-white border border-emerald-200 space-y-2.5 text-xs">
+                            <div className="font-bold text-[#0D4A1F]">
+                              {payKind === 'capital_handover'
+                                ? 'Record Capital Handover to Investor (Triggers SMS + Legal Handover Receipt)'
+                                : 'Record Investment Capital Payment — Full, Half, or Partial (Triggers SMS + Legal Receipt)'}
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                              <label>
+                                <span className="text-[10px] font-bold text-slate-500">Amount (LKR) *</span>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  value={payAmount}
+                                  onChange={(e) => setPayAmount(e.target.value)}
+                                  className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 font-bold"
+                                />
+                              </label>
+                              <label>
+                                <span className="text-[10px] font-bold text-slate-500">Payment Method</span>
+                                <select
+                                  value={payMethod}
+                                  onChange={(e) => setPayMethod(e.target.value as PaymentSettlementMethod)}
+                                  className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 bg-white"
+                                >
+                                  <option value="Cash">Cash</option>
+                                  <option value="Bank Transfer">Bank Transfer</option>
+                                  <option value="Cheque">Cheque</option>
+                                  <option value="Other">Other</option>
+                                </select>
+                              </label>
+                              <label>
+                                <span className="text-[10px] font-bold text-slate-500">Bank / Cheque Ref</span>
+                                <input
+                                  value={payRef}
+                                  onChange={(e) => setPayRef(e.target.value)}
+                                  placeholder="Optional ref no"
+                                  className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5"
+                                />
+                              </label>
+                              <label>
+                                <span className="text-[10px] font-bold text-slate-500">Notes</span>
+                                <input
+                                  value={payNotes}
+                                  onChange={(e) => setPayNotes(e.target.value)}
+                                  placeholder="e.g. 50% Advance / Final Balance"
+                                  className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5"
+                                />
+                              </label>
+                            </div>
+                            <div className="flex justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setShowPayBox(false)}
+                                className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 font-semibold cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                disabled={payBusy || !(Number(payAmount) > 0)}
+                                onClick={async () => {
+                                  setPayBusy(true);
+                                  setModalError(null);
+                                  try {
+                                    const res = await apiFetch('/api/proposals/payments', {
+                                      method: 'POST',
+                                      headers: { 'Content-Type': 'application/json' },
+                                      body: JSON.stringify({
+                                        proposalId: selectedProposal.id,
+                                        amount: Number(payAmount),
+                                        paymentMethod: payMethod,
+                                        paymentKind: payKind,
+                                        referenceNo: payRef,
+                                        notes: payNotes,
+                                      }),
+                                    });
+                                    const json = await res.json();
+                                    if (!res.ok) throw new Error(json.error || 'Failed to save payment');
+                                    setPaymentsMap((prev) => ({
+                                      ...prev,
+                                      [selectedProposal.id]: json.records || [],
+                                    }));
+                                    setShowPayBox(false);
+                                    setPayRef('');
+                                    setPayNotes('');
+                                    setFeedback(`Saved receipt ${json.record.receiptNo} & triggered Investor SMS.`);
+                                  } catch (err) {
+                                    setModalError(err instanceof Error ? err.message : 'Payment failed');
+                                  } finally {
+                                    setPayBusy(false);
+                                  }
+                                }}
+                                className="px-4 py-1.5 rounded-lg bg-[#0D4A1F] text-[#C4E344] font-bold disabled:opacity-50 cursor-pointer"
+                              >
+                                {payBusy ? 'Recording & Sending SMS...' : 'Save Payment & Trigger SMS'}
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {propPayments.length > 0 && (
+                          <div className="space-y-1.5">
+                            {propPayments.map((rec, idx) => {
+                              const prevPaid = propPayments
+                                .slice(0, idx)
+                                .filter((x) => x.paymentKind === 'investment_capital')
+                                .reduce((s, x) => s + Number(x.amount || 0), 0);
+                              const afterBalance = Math.max(
+                                0,
+                                Number(selectedProposal.principal_amount) -
+                                  (prevPaid + (rec.paymentKind === 'investment_capital' ? Number(rec.amount) : 0))
+                              );
+                              return (
+                                <div
+                                  key={rec.id}
+                                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
+                                >
+                                  <div>
+                                    <div className="font-bold text-slate-900">
+                                      {rec.receiptNo} •{' '}
+                                      <span className={rec.paymentKind === 'capital_handover' ? 'text-emerald-800' : 'text-[#0D4A1F]'}>
+                                        {rec.paymentKind === 'capital_handover' ? 'Capital Handover' : 'Investment Payment'}
+                                      </span>{' '}
+                                      — {formatLKR(rec.amount)}
+                                    </div>
+                                    <div className="text-[11px] text-slate-500">
+                                      {rec.paidAt.slice(0, 10)} • {rec.paymentMethod}
+                                      {rec.referenceNo ? ` (${rec.referenceNo})` : ''} • By {rec.receivedBy}
+                                      {rec.notes ? ` • ${rec.notes}` : ''}
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void exportOfficialLegalReceiptPdf({
+                                        receiptNo: rec.receiptNo,
+                                        receiptKind: rec.paymentKind,
+                                        agreementNo: agrNo,
+                                        proposalNo: selectedProposal.proposal_no,
+                                        planName: planObj?.name || 'Cultivation Plan',
+                                        investorName: inv?.full_name || 'Investor',
+                                        nicOrPassport: inv?.nic_or_passport || 'N/A',
+                                        address: inv?.residential_address || 'N/A',
+                                        phone: inv?.phone || 'N/A',
+                                        purposeOfPayment:
+                                          rec.paymentKind === 'capital_handover'
+                                            ? 'Cultivation Investment Capital Handover / Settlement'
+                                            : `Cultivation Investment Capital Payment (${afterBalance <= 0.01 ? 'Full / Final Settlement' : 'Partial / Installment'})`,
+                                        businessAmount: Number(selectedProposal.principal_amount),
+                                        previouslyPaid: prevPaid,
+                                        currentAmount: Number(rec.amount),
+                                        balanceDue: afterBalance,
+                                        paymentMethod: rec.paymentMethod,
+                                        referenceNo: rec.referenceNo,
+                                        paidAt: rec.paidAt,
+                                        checkedBy: rec.receivedBy,
+                                        notes: rec.notes,
+                                      })
+                                    }
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-[#0D4A1F] font-bold text-[11px] cursor-pointer"
+                                  >
+                                    <Download className="w-3 h-3" /> Legal Receipt PDF
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {/* Customizable Highlighted Fields from Agreement.pdf */}
                   {showAgrEditor && (

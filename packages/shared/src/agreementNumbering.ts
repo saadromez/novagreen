@@ -210,3 +210,43 @@ export function calculateEarlyTermination(params: {
     netRefundable,
   };
 }
+
+export type PaymentSettlementMethod = 'Cash' | 'Bank Transfer' | 'Cheque' | 'Other';
+export type InvestmentPaymentKind = 'investment_capital' | 'capital_handover';
+
+export interface InvestmentPaymentRecord {
+  id: string;
+  receiptNo: string;
+  proposalId: string;
+  agreementNo: string;
+  amount: number;
+  paymentMethod: PaymentSettlementMethod;
+  referenceNo?: string | null;
+  paidAt: string;
+  receivedBy: string;
+  receivedById: string;
+  notes?: string | null;
+  paymentKind: InvestmentPaymentKind;
+}
+
+export function summarizeProposalPayments(
+  principalAmount: number,
+  records: InvestmentPaymentRecord[] | undefined
+) {
+  const principal = Math.max(0, Number(principalAmount || 0));
+  const list = records || [];
+  const capitalPayments = list.filter((r) => r.paymentKind === 'investment_capital');
+  const handoverPayments = list.filter((r) => r.paymentKind === 'capital_handover');
+  const totalCapitalPaid = capitalPayments.reduce((s, r) => s + Number(r.amount || 0), 0);
+  const totalHandedOver = handoverPayments.reduce((s, r) => s + Number(r.amount || 0), 0);
+  const balanceDue = Math.max(0, principal - totalCapitalPaid);
+  return {
+    principal,
+    capitalPayments,
+    handoverPayments,
+    totalCapitalPaid,
+    totalHandedOver,
+    balanceDue,
+    isFullyPaid: balanceDue <= 0.01 && principal > 0,
+  };
+}

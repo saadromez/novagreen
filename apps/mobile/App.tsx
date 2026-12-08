@@ -128,7 +128,9 @@ export default function App() {
   const [adminSub, setAdminSub] = useState<AdminSubId>('menu');
   const [searchText, setSearchText] = useState('');
   const [homeLookupText, setHomeLookupText] = useState('');
-  const [proposalFilter, setProposalFilter] = useState<'all' | 'pending' | 'approved' | 'returned'>('all');
+  const [proposalFilter, setProposalFilter] = useState<'all' | 'ongoing' | 'pending' | 'returned' | 'terminated' | 'matured' | 'rejected'>('all');
+  const [terminatedMap, setTerminatedMap] = useState<Record<string, { netRefundable?: number; reason?: string }>>({});
+  const [paymentsMap, setPaymentsMap] = useState<Record<string, Array<{ id: string; receiptNo: string; amount: number; paymentKind: string; paidAt: string; paymentMethod: string }>>>({});
   const [paymentSub, setPaymentSub] = useState<'month' | 'by_investor' | 'due' | 'paid' | 'commissions'>('month');
   const [mobileCalMonth, setMobileCalMonth] = useState<string>(new Date().toISOString().slice(0, 7));
   const [expandedMobileProposalIds, setExpandedMobileProposalIds] = useState<Record<string, boolean>>({});
@@ -388,7 +390,10 @@ export default function App() {
       supabaseMobile.from('project_revenues').select('*'),
       supabaseMobile.from('expenses').select('*').order('expense_date', { ascending: false }),
       supabaseMobile.from('investor_documents').select('*').order('created_at', { ascending: false }),
-      supabaseMobile.from('system_settings').select('value').eq('key', 'agreement_number_map').maybeSingle(),
+      supabaseMobile
+        .from('system_settings')
+        .select('key, value')
+        .in('key', ['agreement_number_map', 'terminated_agreements_map', 'proposal_payments_map']),
     ]);
 
     const currentProfile = (profRes.data as UserProfile) || null;
@@ -446,8 +451,16 @@ export default function App() {
     setRevenues(scope.isAdmin ? rawRevenues : []);
     setExpenses(scopedData.expenses);
     setInvestorDocuments(scopedData.investorDocuments);
-    if (agrSetRes.data?.value && typeof agrSetRes.data.value === 'object') {
-      setAgreementMap(agrSetRes.data.value as Record<string, string>);
+    if (Array.isArray(agrSetRes.data)) {
+      for (const row of agrSetRes.data as Array<{ key: string; value: unknown }>) {
+        if (row.key === 'agreement_number_map' && row.value && typeof row.value === 'object') {
+          setAgreementMap(row.value as Record<string, string>);
+        } else if (row.key === 'terminated_agreements_map' && row.value && typeof row.value === 'object') {
+          setTerminatedMap(row.value as Record<string, { netRefundable?: number; reason?: string }>);
+        } else if (row.key === 'proposal_payments_map' && row.value && typeof row.value === 'object') {
+          setPaymentsMap(row.value as Record<string, Array<{ id: string; receiptNo: string; amount: number; paymentKind: string; paidAt: string; paymentMethod: string }>>);
+        }
+      }
     }
   }, []);
 
@@ -1055,17 +1068,25 @@ export default function App() {
   };
 
   const qLower = searchText.trim().toLowerCase();
+  const todayIso = new Date().toISOString().slice(0, 10);
   const filteredProposals = useMemo(() => {
     return scopedProposals.filter((p) => {
+      const isTerminated = Boolean(terminatedMap[p.id]);
+      const isOngoing = p.status === 'approved' && !isTerminated && p.maturity_date >= todayIso;
+      const isMatured = p.status === 'approved' && !isTerminated && p.maturity_date < todayIso;
+
+      if (proposalFilter === 'ongoing' && !isOngoing) return false;
       if (proposalFilter === 'pending' && !p.status.startsWith('pending')) return false;
-      if (proposalFilter === 'approved' && p.status !== 'approved') return false;
-      if (proposalFilter === 'returned' && p.status !== 'returned' && p.status !== 'rejected') return false;
+      if (proposalFilter === 'returned' && p.status !== 'returned') return false;
+      if (proposalFilter === 'terminated' && !isTerminated) return false;
+      if (proposalFilter === 'matured' && !isMatured) return false;
+      if (proposalFilter === 'rejected' && p.status !== 'rejected') return false;
       if (!qLower) return true;
       const inv = scopedInvestors.find((i) => i.id === p.investor_id);
       const pl = plans.find((x) => x.id === p.plan_id);
       return matchesProposalQuery(p, qLower, { investor: inv, agreementMap, planName: pl?.name });
     });
-  }, [scopedProposals, proposalFilter, qLower, scopedInvestors, plans, agreementMap]);
+  }, [scopedProposals, terminatedMap, todayIso, proposalFilter, qLower, scopedInvestors, plans, agreementMap]);
 
   const filteredInvestors = useMemo(() => {
     if (!qLower) return scopedInvestors;
@@ -1807,14 +1828,24 @@ export default function App() {
             <View style={{ gap: layout.gridGap }}>
               <View style={[styles.rowBetween, { flexWrap: 'wrap', gap: 8 }]}>
                 <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
-                  {(['all', 'pending', 'approved', 'returned'] as const).map((st) => (
+                  {(
+                    [
+                      { id: 'all', label: 'ALL' },
+                      { id: 'ongoing', label: 'ONGOING' },
+                      { id: 'pending', label: 'PENDING' },
+                      { id: 'returned', label: 'RETURNED' },
+                      { id: 'terminated', label: 'TERMINATED' },
+                      { id: 'matured', label: 'OLD / MATURED' },
+                      { id: 'rejected', label: 'REJECTED' },
+                    ] as const
+                  ).map((st) => (
                     <TouchableOpacity
-                      key={st}
-                      onPress={() => setProposalFilter(st)}
-                      style={[styles.filterChip, proposalFilter === st && styles.filterChipActive]}
+                      key={st.id}
+                      onPress={() => setProposalFilter(st.id)}
+                      style={[styles.filterChip, proposalFilter === st.id && styles.filterChipActive]}
                     >
-                      <Text style={[styles.filterChipText, proposalFilter === st && { color: NGZ_THEME.lime }]}>
-                        {st.toUpperCase()}
+                      <Text style={[styles.filterChipText, proposalFilter === st.id && { color: NGZ_THEME.lime }]}>
+                        {st.label}
                       </Text>
                     </TouchableOpacity>
                   ))}
@@ -1836,8 +1867,13 @@ export default function App() {
               <View style={styles.gridWrap}>
                 {filteredProposals.map((p) => {
                   const inv = investors.find((i) => i.id === p.investor_id);
-                  const isApproved = p.status === 'approved';
+                  const isTerminated = Boolean(terminatedMap[p.id]);
+                  const isApproved = p.status === 'approved' && !isTerminated;
                   const agrNo = resolveProposalAgreementNo(p, agreementMap);
+                  const capPaid = (paymentsMap[p.id] || [])
+                    .filter((x) => x.paymentKind === 'investment_capital')
+                    .reduce((s, x) => s + Number(x.amount || 0), 0);
+                  const due = Math.max(0, Number(p.principal_amount || 0) - capPaid);
                   return (
                     <TouchableOpacity
                       key={p.id}
@@ -1849,9 +1885,31 @@ export default function App() {
                           <Text style={styles.cardTitle}>{p.proposal_no}</Text>
                           <Text style={{ fontSize: 10.5, fontWeight: '700', color: NGZ_THEME.forestMid }}>{agrNo}</Text>
                         </View>
-                        <View style={[styles.statusPill, { backgroundColor: isApproved ? NGZ_THEME.emeraldBg : NGZ_THEME.amberBg }]}>
-                          <Text style={{ fontSize: 10, fontWeight: '800', color: isApproved ? NGZ_THEME.emeraldInk : NGZ_THEME.amberInk, textTransform: 'uppercase' }}>
-                            {p.status.replace('_', ' ')}
+                        <View
+                          style={[
+                            styles.statusPill,
+                            {
+                              backgroundColor: isTerminated
+                                ? NGZ_THEME.roseBg
+                                : isApproved
+                                ? NGZ_THEME.emeraldBg
+                                : NGZ_THEME.amberBg,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={{
+                              fontSize: 10,
+                              fontWeight: '800',
+                              color: isTerminated
+                                ? NGZ_THEME.roseInk
+                                : isApproved
+                                ? NGZ_THEME.emeraldInk
+                                : NGZ_THEME.amberInk,
+                              textTransform: 'uppercase',
+                            }}
+                          >
+                            {isTerminated ? 'TERMINATED' : p.status.replace('_', ' ')}
                           </Text>
                         </View>
                       </View>
@@ -1861,6 +1919,22 @@ export default function App() {
                         </Text>
                         <Text style={styles.cardValue}>{formatLKR(p.principal_amount, true)}</Text>
                       </View>
+                      {p.status === 'approved' && (
+                        <Text
+                          style={{
+                            fontSize: 10,
+                            fontWeight: '700',
+                            color: due <= 0.01 ? NGZ_THEME.emeraldInk : NGZ_THEME.amberInk,
+                            marginTop: 4,
+                          }}
+                        >
+                          {due <= 0.01
+                            ? 'Capital Paid 100%'
+                            : capPaid > 0
+                            ? `Paid ${formatLKR(capPaid, true)} • Due ${formatLKR(due, true)}`
+                            : 'Payment Pending'}
+                        </Text>
+                      )}
                       {canApproveProposal(p) && (
                         <Text style={{ fontSize: 10.5, fontWeight: '800', color: NGZ_THEME.forest, marginTop: 5 }}>
                           Tap to Approve / Review →
@@ -2707,13 +2781,35 @@ export default function App() {
                 <ScrollView contentContainerStyle={{ padding: 16, gap: 10 }}>
                   {(() => {
                     const inv = investors.find((i) => i.id === selectedProposal.investor_id);
-                    const propDocs = investorDocuments.filter(
-                      (d) =>
-                        (d.investor_id === selectedProposal.investor_id || d.proposal_id === selectedProposal.id) &&
-                        !d.file_name.startsWith('[PAYOUT_RECEIPT:')
-                    );
+                    const isAdminUser = canPerform(permissions, 'proposals', 'approve_admin');
+                    const isApprovedDeal = selectedProposal.status === 'approved';
+                    const isSealedMobileDoc = (name: string) =>
+                      name.startsWith('[ADMIN_SEALED_PROPOSAL]') || name.startsWith('[ADMIN_SEALED_AGREEMENT]');
+                    const isPropOrAgrMobileDoc = (docType: string, name: string) =>
+                      docType === 'signed_agreement' ||
+                      name.startsWith('[SIGNED_PROPOSAL]') ||
+                      name.startsWith('[INVESTOR_SIGNED_PROPOSAL]') ||
+                      name.startsWith('[INVESTOR_SIGNED_AGREEMENT]') ||
+                      isSealedMobileDoc(name);
+
+                    const propDocs = investorDocuments.filter((d) => {
+                      if (
+                        !(d.investor_id === selectedProposal.investor_id || d.proposal_id === selectedProposal.id) ||
+                        d.file_name.startsWith('[PAYOUT_RECEIPT:')
+                      ) {
+                        return false;
+                      }
+                      if (isApprovedDeal && !isAdminUser && isPropOrAgrMobileDoc(d.doc_type, d.file_name)) {
+                        return isSealedMobileDoc(d.file_name);
+                      }
+                      return true;
+                    });
                     const docLabelFor = (rawType: string, rawName: string) => {
-                      if (rawName.startsWith('[SIGNED_PROPOSAL]')) return 'Signed / Reviewed Proposal';
+                      if (rawName.startsWith('[ADMIN_SEALED_PROPOSAL]')) return 'Admin Sealed Proposal';
+                      if (rawName.startsWith('[ADMIN_SEALED_AGREEMENT]')) return 'Admin Sealed Agreement';
+                      if (rawName.startsWith('[INVESTOR_SIGNED_PROPOSAL]') || rawName.startsWith('[SIGNED_PROPOSAL]'))
+                        return 'Investor-Signed Proposal';
+                      if (rawName.startsWith('[INVESTOR_SIGNED_AGREEMENT]')) return 'Investor-Signed Agreement';
                       if (rawName.startsWith('[DRIVING_LICENSE]')) return 'Driving License';
                       if (rawName.startsWith('[SIGNATURE]')) return 'Investor Signature';
                       const map: Record<string, string> = {
@@ -2791,7 +2887,7 @@ export default function App() {
                             <View style={{ gap: 8, marginTop: 4 }}>
                               {propDocs.map((d) => {
                                 const label = docLabelFor(d.doc_type, d.file_name);
-                                const cleanFile = d.file_name.replace(/^\[(SIGNED_PROPOSAL|DRIVING_LICENSE|SIGNATURE)\]\s*/i, '');
+                                const cleanFile = d.file_name.replace(/^\[(ADMIN_SEALED_PROPOSAL|ADMIN_SEALED_AGREEMENT|INVESTOR_SIGNED_PROPOSAL|INVESTOR_SIGNED_AGREEMENT|SIGNED_PROPOSAL|DRIVING_LICENSE|SIGNATURE)\]\s*/i, '');
                                 const isPdf = d.mime_type === 'application/pdf' || /\.pdf$/i.test(d.file_name);
                                 const thumbUrl = docThumbUrls[d.b2_file_name];
                                 return (
@@ -2850,95 +2946,187 @@ export default function App() {
                             </View>
                           )}
 
-                          {/* Attach scanned agreement anytime (pre or post approval) */}
-                          <TextInput
-                            placeholder="Custom document name (optional, e.g. Signed Page 1)"
-                            placeholderTextColor={NGZ_THEME.subtle}
-                            value={detailDocCustomName}
-                            onChangeText={setDetailDocCustomName}
-                            style={[styles.input, { paddingVertical: 8, marginTop: 8, fontSize: 12 }]}
-                          />
-                          <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
-                            <TouchableOpacity
-                              disabled={attachingProposalDoc}
-                              onPress={() => void pickProposalAgreementPhoto(true, selectedProposal)}
-                              style={{
-                                flex: 1,
-                                flexDirection: 'row',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                gap: 6,
-                                backgroundColor: NGZ_THEME.forest,
-                                borderRadius: 10,
-                                paddingVertical: 9,
-                              }}
-                            >
-                              <Camera size={14} color={NGZ_THEME.lime} />
-                              <Text style={{ fontSize: 11.5, fontWeight: '800', color: NGZ_THEME.lime }}>
-                                {attachingProposalDoc ? 'Uploading...' : 'Snap Agreement'}
-                              </Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity
-                              disabled={attachingProposalDoc}
-                              onPress={() => void pickProposalAgreementPhoto(false, selectedProposal)}
-                              style={{
-                                flex: 1,
-                                flexDirection: 'row',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                gap: 6,
-                                backgroundColor: NGZ_THEME.creamAlt,
-                                borderWidth: 1,
-                                borderColor: NGZ_THEME.border,
-                                borderRadius: 10,
-                                paddingVertical: 9,
-                              }}
-                            >
-                              <Upload size={14} color={NGZ_THEME.forest} />
-                              <Text style={{ fontSize: 11.5, fontWeight: '700', color: NGZ_THEME.ink }}>Upload Agreement</Text>
-                            </TouchableOpacity>
-                          </View>
-                          <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
-                            <TouchableOpacity
-                              disabled={attachingProposalDoc}
-                              onPress={() => void pickProposalAgreementPhoto(true, selectedProposal, '[SIGNED_PROPOSAL]')}
-                              style={{
-                                flex: 1,
-                                flexDirection: 'row',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                gap: 6,
-                                backgroundColor: '#15803D',
-                                borderRadius: 10,
-                                paddingVertical: 9,
-                              }}
-                            >
-                              <Camera size={14} color="#FFFFFF" />
-                              <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#FFFFFF' }}>
-                                {attachingProposalDoc ? 'Uploading...' : 'Snap Signed Proposal'}
-                              </Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity
-                              disabled={attachingProposalDoc}
-                              onPress={() => void pickProposalAgreementPhoto(false, selectedProposal, '[SIGNED_PROPOSAL]')}
-                              style={{
-                                flex: 1,
-                                flexDirection: 'row',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                gap: 6,
-                                backgroundColor: '#ECFDF5',
-                                borderWidth: 1,
-                                borderColor: '#86EFAC',
-                                borderRadius: 10,
-                                paddingVertical: 9,
-                              }}
-                            >
-                              <Upload size={14} color="#15803D" />
-                              <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#14532D' }}>Upload Signed Proposal</Text>
-                            </TouchableOpacity>
-                          </View>
+                          {isApprovedDeal && !isAdminUser && !propDocs.some((d) => isSealedMobileDoc(d.file_name)) && (
+                            <Text style={{ fontSize: 11, fontWeight: '700', color: NGZ_THEME.amberInk, marginTop: 6 }}>
+                              Awaiting Admin Approved &amp; Sealed Proposal / Agreement copy.
+                            </Text>
+                          )}
+
+                          {(isAdminUser || !isApprovedDeal) && (
+                            <>
+                              <TextInput
+                                placeholder="Custom document name (optional, e.g. Signed Page 1)"
+                                placeholderTextColor={NGZ_THEME.subtle}
+                                value={detailDocCustomName}
+                                onChangeText={setDetailDocCustomName}
+                                style={[styles.input, { paddingVertical: 8, marginTop: 8, fontSize: 12 }]}
+                              />
+                              <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
+                                <TouchableOpacity
+                                  disabled={attachingProposalDoc}
+                                  onPress={() =>
+                                    void pickProposalAgreementPhoto(
+                                      true,
+                                      selectedProposal,
+                                      isAdminUser ? '[ADMIN_SEALED_AGREEMENT]' : '[INVESTOR_SIGNED_AGREEMENT]'
+                                    )
+                                  }
+                                  style={{
+                                    flex: 1,
+                                    flexDirection: 'row',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    gap: 6,
+                                    backgroundColor: NGZ_THEME.forest,
+                                    borderRadius: 10,
+                                    paddingVertical: 9,
+                                  }}
+                                >
+                                  <Camera size={14} color={NGZ_THEME.lime} />
+                                  <Text style={{ fontSize: 11, fontWeight: '800', color: NGZ_THEME.lime }}>
+                                    {attachingProposalDoc
+                                      ? 'Uploading...'
+                                      : isAdminUser
+                                      ? 'Snap Sealed Agreement'
+                                      : 'Snap Signed Agreement'}
+                                  </Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity
+                                  disabled={attachingProposalDoc}
+                                  onPress={() =>
+                                    void pickProposalAgreementPhoto(
+                                      false,
+                                      selectedProposal,
+                                      isAdminUser ? '[ADMIN_SEALED_AGREEMENT]' : '[INVESTOR_SIGNED_AGREEMENT]'
+                                    )
+                                  }
+                                  style={{
+                                    flex: 1,
+                                    flexDirection: 'row',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    gap: 6,
+                                    backgroundColor: NGZ_THEME.creamAlt,
+                                    borderWidth: 1,
+                                    borderColor: NGZ_THEME.border,
+                                    borderRadius: 10,
+                                    paddingVertical: 9,
+                                  }}
+                                >
+                                  <Upload size={14} color={NGZ_THEME.forest} />
+                                  <Text style={{ fontSize: 11, fontWeight: '700', color: NGZ_THEME.ink }}>
+                                    {isAdminUser ? 'Upload Sealed Agreement' : 'Upload Signed Agreement'}
+                                  </Text>
+                                </TouchableOpacity>
+                              </View>
+                              <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
+                                <TouchableOpacity
+                                  disabled={attachingProposalDoc}
+                                  onPress={() =>
+                                    void pickProposalAgreementPhoto(
+                                      true,
+                                      selectedProposal,
+                                      isAdminUser ? '[ADMIN_SEALED_PROPOSAL]' : '[INVESTOR_SIGNED_PROPOSAL]'
+                                    )
+                                  }
+                                  style={{
+                                    flex: 1,
+                                    flexDirection: 'row',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    gap: 6,
+                                    backgroundColor: '#15803D',
+                                    borderRadius: 10,
+                                    paddingVertical: 9,
+                                  }}
+                                >
+                                  <Camera size={14} color="#FFFFFF" />
+                                  <Text style={{ fontSize: 11, fontWeight: '800', color: '#FFFFFF' }}>
+                                    {attachingProposalDoc
+                                      ? 'Uploading...'
+                                      : isAdminUser
+                                      ? 'Snap Sealed Proposal'
+                                      : 'Snap Signed Proposal'}
+                                  </Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity
+                                  disabled={attachingProposalDoc}
+                                  onPress={() =>
+                                    void pickProposalAgreementPhoto(
+                                      false,
+                                      selectedProposal,
+                                      isAdminUser ? '[ADMIN_SEALED_PROPOSAL]' : '[INVESTOR_SIGNED_PROPOSAL]'
+                                    )
+                                  }
+                                  style={{
+                                    flex: 1,
+                                    flexDirection: 'row',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    gap: 6,
+                                    backgroundColor: '#ECFDF5',
+                                    borderWidth: 1,
+                                    borderColor: '#86EFAC',
+                                    borderRadius: 10,
+                                    paddingVertical: 9,
+                                  }}
+                                >
+                                  <Upload size={14} color="#15803D" />
+                                  <Text style={{ fontSize: 11, fontWeight: '700', color: '#14532D' }}>
+                                    {isAdminUser ? 'Upload Sealed Proposal' : 'Upload Signed Proposal'}
+                                  </Text>
+                                </TouchableOpacity>
+                              </View>
+                            </>
+                          )}
                         </View>
+
+                        {selectedProposal.status === 'approved' && (() => {
+                          const recs = paymentsMap[selectedProposal.id] || [];
+                          const capPaid = recs
+                            .filter((x) => x.paymentKind === 'investment_capital')
+                            .reduce((s, x) => s + Number(x.amount || 0), 0);
+                          const handoverTotal = recs
+                            .filter((x) => x.paymentKind === 'capital_handover')
+                            .reduce((s, x) => s + Number(x.amount || 0), 0);
+                          const due = Math.max(0, Number(selectedProposal.principal_amount || 0) - capPaid);
+                          return (
+                            <View style={styles.detailBox}>
+                              <Text style={styles.detailHeading}>Capital Payments &amp; Handover ({recs.length})</Text>
+                              <Text style={{ fontSize: 12, fontWeight: '700', color: NGZ_THEME.ink }}>
+                                Paid: {formatLKR(capPaid)} / {formatLKR(selectedProposal.principal_amount)} • Balance Due:{' '}
+                                <Text style={{ color: due > 0.01 ? NGZ_THEME.roseInk : NGZ_THEME.emeraldInk }}>
+                                  {formatLKR(due)}
+                                </Text>
+                              </Text>
+                              {handoverTotal > 0 && (
+                                <Text style={{ fontSize: 11.5, fontWeight: '700', color: NGZ_THEME.emeraldInk }}>
+                                  Capital Handed Over: {formatLKR(handoverTotal)}
+                                </Text>
+                              )}
+                              {recs.map((r) => (
+                                <View
+                                  key={r.id}
+                                  style={{
+                                    marginTop: 6,
+                                    padding: 8,
+                                    borderRadius: 8,
+                                    backgroundColor: '#FFFFFF',
+                                    borderWidth: 1,
+                                    borderColor: NGZ_THEME.border,
+                                  }}
+                                >
+                                  <Text style={{ fontSize: 11.5, fontWeight: '800', color: NGZ_THEME.forest }}>
+                                    {r.receiptNo} • {r.paymentKind === 'capital_handover' ? 'Capital Handover' : 'Investment Payment'} — {formatLKR(r.amount)}
+                                  </Text>
+                                  <Text style={{ fontSize: 10.5, color: NGZ_THEME.muted }}>
+                                    {r.paidAt.slice(0, 10)} • {r.paymentMethod}
+                                  </Text>
+                                </View>
+                              ))}
+                            </View>
+                          );
+                        })()}
 
                         {/* Submitted By & Commission Eligibility (Admin customizable on approval) */}
                         {mobileCommResolution && (() => {
@@ -3859,16 +4047,47 @@ export default function App() {
                           </View>
                         )}
 
-                        {kycDocs.map((doc) => {
-                          const docLabel = doc.file_name.startsWith('[SIGNED_PROPOSAL]')
-                            ? 'Signed / Reviewed Proposal'
+                        {kycDocs
+                          .filter((doc) => {
+                            const isAdminUser = canPerform(permissions, 'proposals', 'approve_admin');
+                            if (isAdminUser) return true;
+                            const linkedProp = doc.proposal_id ? invProps.find((p) => p.id === doc.proposal_id) : null;
+                            const isSealed =
+                              doc.file_name.startsWith('[ADMIN_SEALED_PROPOSAL]') ||
+                              doc.file_name.startsWith('[ADMIN_SEALED_AGREEMENT]');
+                            const isPropOrAgr =
+                              doc.doc_type === 'signed_agreement' ||
+                              doc.file_name.startsWith('[SIGNED_PROPOSAL]') ||
+                              doc.file_name.startsWith('[INVESTOR_SIGNED_PROPOSAL]') ||
+                              doc.file_name.startsWith('[INVESTOR_SIGNED_AGREEMENT]') ||
+                              isSealed;
+                            if (linkedProp?.status === 'approved' && isPropOrAgr) return isSealed;
+                            return true;
+                          })
+                          .map((doc) => {
+                          const docLabel = doc.file_name.startsWith('[ADMIN_SEALED_PROPOSAL]')
+                            ? 'Admin Sealed Proposal'
+                            : doc.file_name.startsWith('[ADMIN_SEALED_AGREEMENT]')
+                            ? 'Admin Sealed Agreement'
+                            : doc.file_name.startsWith('[INVESTOR_SIGNED_PROPOSAL]') || doc.file_name.startsWith('[SIGNED_PROPOSAL]')
+                            ? 'Investor-Signed Proposal'
+                            : doc.file_name.startsWith('[INVESTOR_SIGNED_AGREEMENT]')
+                            ? 'Investor-Signed Agreement'
                             : doc.file_name.startsWith('[DRIVING_LICENSE]')
                             ? 'Driving License'
                             : doc.file_name.startsWith('[SIGNATURE]')
                             ? 'Investor Signature'
                             : doc.doc_type.replace(/_/g, ' ');
-                          const cleanFile = doc.file_name.replace(/^\[(SIGNED_PROPOSAL|DRIVING_LICENSE|SIGNATURE)\]\s*/i, '');
-                          const docPrefix = doc.file_name.startsWith('[SIGNED_PROPOSAL]')
+                          const cleanFile = doc.file_name.replace(/^\[(ADMIN_SEALED_PROPOSAL|ADMIN_SEALED_AGREEMENT|INVESTOR_SIGNED_PROPOSAL|INVESTOR_SIGNED_AGREEMENT|SIGNED_PROPOSAL|DRIVING_LICENSE|SIGNATURE)\]\s*/i, '');
+                          const docPrefix = doc.file_name.startsWith('[ADMIN_SEALED_PROPOSAL]')
+                            ? '[ADMIN_SEALED_PROPOSAL] '
+                            : doc.file_name.startsWith('[ADMIN_SEALED_AGREEMENT]')
+                            ? '[ADMIN_SEALED_AGREEMENT] '
+                            : doc.file_name.startsWith('[INVESTOR_SIGNED_PROPOSAL]')
+                            ? '[INVESTOR_SIGNED_PROPOSAL] '
+                            : doc.file_name.startsWith('[INVESTOR_SIGNED_AGREEMENT]')
+                            ? '[INVESTOR_SIGNED_AGREEMENT] '
+                            : doc.file_name.startsWith('[SIGNED_PROPOSAL]')
                             ? '[SIGNED_PROPOSAL] '
                             : doc.file_name.startsWith('[DRIVING_LICENSE]')
                             ? '[DRIVING_LICENSE] '

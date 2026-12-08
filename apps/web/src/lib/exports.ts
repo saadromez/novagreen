@@ -910,6 +910,230 @@ export async function exportBenefitPayoutReceiptPdf(params: {
   doc.save(`NGZ_Benefit_Receipt_A4_${params.receiptNo}.pdf`);
 }
 
+/**
+ * Professional Legal Receipt / Invoice (Upgraded from Receipt Format.pdf)
+ * Supports: Partial / Full Investment Capital Receipts & Capital Handover Receipts
+ */
+export async function exportOfficialLegalReceiptPdf(params: {
+  receiptNo: string;
+  receiptKind: 'investment_capital' | 'capital_handover';
+  agreementNo: string;
+  proposalNo: string;
+  planName: string;
+  investorName: string;
+  nicOrPassport: string;
+  address?: string;
+  phone?: string;
+  purposeOfPayment: string;
+  businessAmount: number;
+  previouslyPaid: number;
+  currentAmount: number;
+  balanceDue: number;
+  paymentMethod: 'Cash' | 'Bank Transfer' | 'Cheque' | 'Other';
+  referenceNo?: string | null;
+  paidAt: string;
+  checkedBy: string;
+  notes?: string | null;
+}) {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+  const pw = doc.internal.pageSize.getWidth();
+  const ph = doc.internal.pageSize.getHeight();
+  const logoUrl = await fetchNgzLogoDataUrl();
+  drawPdfWatermark(doc, logoUrl, 310);
+
+  // Executive Emerald Top Band + Zest Lime Rule
+  doc.setFillColor(13, 74, 31);
+  doc.rect(0, 0, pw, 102, 'F');
+  doc.setFillColor(196, 227, 68);
+  doc.rect(0, 102, pw, 4, 'F');
+
+  if (logoUrl) {
+    doc.setFillColor(255, 255, 255);
+    doc.roundedRect(36, 18, 66, 66, 10, 10, 'F');
+    doc.addImage(logoUrl, 'PNG', 40, 22, 58, 58);
+  }
+
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(16.5);
+  doc.text('NOVA GREEN ZEST (PVT) LTD.', 116, 36);
+
+  doc.setTextColor(196, 227, 68);
+  doc.setFontSize(8.5);
+  doc.text('Be Today Be Nature   |   Company Reg No : PV 00349123', 116, 51);
+
+  doc.setTextColor(226, 232, 240);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.2);
+  doc.text('Head Office: No.86/C/1/1, Barns Rathwaththa Mawatha, Balangoda', 116, 66);
+  doc.text('Hotline: +94 45 228 9814   •   info@novagreenzest.com   •   www.novagreenzest.com', 116, 79);
+
+  const isHandover = params.receiptKind === 'capital_handover';
+  doc.setFillColor(196, 227, 68);
+  doc.roundedRect(pw - 210, 20, 174, 22, 4, 4, 'F');
+  doc.setTextColor(13, 74, 31);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.2);
+  doc.text(
+    isHandover ? 'CAPITAL HANDOVER RECEIPT' : 'INVESTMENT PAYMENT RECEIPT',
+    pw - 123,
+    34,
+    { align: 'center' }
+  );
+
+  const dt = params.paidAt ? new Date(params.paidAt) : new Date();
+  const dateStr = dt.toISOString().slice(0, 10);
+  const timeStr = dt.toTimeString().slice(0, 5);
+  doc.setTextColor(255, 255, 255);
+  doc.setFontSize(8.5);
+  doc.text(`Reference No : ${params.receiptNo}`, pw - 36, 58, { align: 'right' });
+  doc.text(`Date : ${dateStr}   Time : ${timeStr}`, pw - 36, 72, { align: 'right' });
+
+  // 2-Column Clean Summary Cards
+  const cardY = 122;
+  doc.setDrawColor(226, 232, 240);
+  doc.setFillColor(248, 250, 252);
+  doc.roundedRect(36, cardY, (pw - 84) * 0.58, 96, 6, 6, 'FD');
+  doc.roundedRect(36 + (pw - 84) * 0.58 + 12, cardY, (pw - 84) * 0.42, 96, 6, 6, 'FD');
+
+  doc.setTextColor(13, 74, 31);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.2);
+  doc.text(isHandover ? 'PAID / HANDED OVER TO' : 'AMOUNT RECEIVED FROM', 48, cardY + 16);
+
+  doc.setTextColor(15, 23, 42);
+  doc.setFontSize(10.5);
+  doc.text(params.investorName, 48, cardY + 33);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.3);
+  doc.setTextColor(51, 65, 85);
+  doc.text(`NIC / ID : ${params.nicOrPassport}   •   Tel : ${params.phone || '—'}`, 48, cardY + 47);
+  doc.text(
+    doc.splitTextToSize(`Address  : ${params.address || 'Registered on file'}`, (pw - 84) * 0.54),
+    48,
+    cardY + 61
+  );
+
+  const rightX = 36 + (pw - 84) * 0.58 + 24;
+  doc.setTextColor(13, 74, 31);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.2);
+  doc.text('AGREEMENT & SETTLEMENT', rightX, cardY + 16);
+  doc.setTextColor(15, 23, 42);
+  doc.setFontSize(8.8);
+  doc.text(`Agreement No : ${params.agreementNo}`, rightX, cardY + 33);
+  doc.text(`Proposal Ref : ${params.proposalNo}`, rightX, cardY + 47);
+  doc.text(`Plan         : ${params.planName.slice(0, 24)}`, rightX, cardY + 61);
+
+  const badgeLabel = isHandover
+    ? 'CAPITAL HANDED OVER'
+    : params.balanceDue <= 0.01
+    ? 'FULLY PAID'
+    : 'PARTIAL PAYMENT';
+  doc.setFillColor(isHandover ? 13 : params.balanceDue <= 0.01 ? 22 : 217, isHandover ? 74 : params.balanceDue <= 0.01 ? 163 : 119, isHandover ? 31 : params.balanceDue <= 0.01 ? 74 : 6);
+  doc.roundedRect(rightX, cardY + 71, 128, 16, 3, 3, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFontSize(7.6);
+  doc.text(badgeLabel, rightX + 64, cardY + 82, { align: 'center' });
+
+  const tableRows: Array<[string, string]> = [
+    ['Purpose of Payment', params.purposeOfPayment],
+    ['Payment / Bank Reference', params.referenceNo || 'Direct Counter / Treasury Settlement'],
+    ['Payment Date & Time', `${dateStr} at ${timeStr}`],
+    ['Business / Contract Amount', formatLKR(params.businessAmount)],
+    ...(isHandover
+      ? [
+          ['Capital Handover Amount Paid', formatLKR(params.currentAmount)] as [string, string],
+          ...(params.notes ? [['Handover / Settlement Remarks', params.notes] as [string, string]] : []),
+        ]
+      : [
+          ['Previously Paid to Date', formatLKR(params.previouslyPaid)] as [string, string],
+          ['CURRENT PAYMENT RECEIVED', formatLKR(params.currentAmount)] as [string, string],
+          ['REMAINING BALANCE DUE', formatLKR(params.balanceDue)] as [string, string],
+          ...(params.notes ? [['Payment Remarks', params.notes] as [string, string]] : []),
+        ]),
+  ];
+
+  autoTable(doc, {
+    startY: cardY + 112,
+    head: [['Legal Receipt Particulars', 'Verified Amount / Details']],
+    body: tableRows,
+    theme: 'grid',
+    headStyles: { fillColor: [13, 74, 31], textColor: [196, 227, 68], fontStyle: 'bold' },
+    styles: { fontSize: 9.2, cellPadding: 6.5, textColor: [15, 23, 42] },
+    columnStyles: { 0: { cellWidth: 205, fontStyle: 'bold' } },
+    margin: { left: 36, right: 36 },
+  });
+
+  let yPos = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 16;
+
+  // Payment Method Strip
+  doc.setDrawColor(226, 232, 240);
+  doc.setFillColor(248, 250, 252);
+  doc.roundedRect(36, yPos, pw - 72, 30, 5, 5, 'FD');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.setTextColor(13, 74, 31);
+  doc.text('Payment Method By :', 48, yPos + 18);
+  drawCheckOption(doc, 165, yPos + 18, 'Cash', params.paymentMethod === 'Cash');
+  drawCheckOption(doc, 230, yPos + 18, 'Bank Transfer', params.paymentMethod === 'Bank Transfer');
+  drawCheckOption(doc, 345, yPos + 18, 'Cheque', params.paymentMethod === 'Cheque');
+  drawCheckOption(doc, 425, yPos + 18, 'Other', params.paymentMethod === 'Other');
+
+  yPos += 42;
+  const words = numberToWordsLKR(params.currentAmount);
+  doc.setFillColor(240, 253, 244);
+  doc.roundedRect(36, yPos, pw - 72, 32, 5, 5, 'F');
+  doc.setFontSize(8.5);
+  doc.setTextColor(13, 74, 31);
+  doc.setFont('helvetica', 'bold');
+  doc.text(`AMOUNT IN WORDS : ${words.toUpperCase()}`, 48, yPos + 20);
+  yPos += 46;
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.8);
+  doc.setTextColor(71, 85, 105);
+  doc.text(
+    'This official receipt is issued subject to realization of cheques/transfers and in accordance with Clause 5 of the Nova Green Zest (Pvt) Ltd. Cultivation Investment Agreement.',
+    36,
+    yPos,
+    { maxWidth: pw - 72 }
+  );
+
+  const signY = Math.max(yPos + 48, ph - 128);
+  doc.setTextColor(15, 23, 42);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.text('.................................................', 40, signY);
+  doc.setFont('helvetica', 'bold');
+  doc.text('Checked By / Authorised Signatory', 40, signY + 14);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.text(`Officer: ${params.checkedBy}`, 40, signY + 26);
+
+  doc.setFontSize(9);
+  doc.text('.................................................', pw - 210, signY);
+  doc.setFont('helvetica', 'bold');
+  doc.text('Customer / Investor Acknowledgment', pw - 210, signY + 14);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.text(`${params.investorName}`, pw - 210, signY + 26);
+
+  doc.setDrawColor(226, 232, 240);
+  doc.line(36, ph - 48, pw - 36, ph - 48);
+  doc.setFontSize(7.5);
+  doc.setTextColor(100, 116, 139);
+  doc.text(
+    'Nova Green Zest (Pvt) Ltd. • Official Legal Receipt (Reg: PV 00349123) • info@novagreenzest.com • www.novagreenzest.com',
+    pw / 2,
+    ph - 32,
+    { align: 'center' }
+  );
+
+  doc.save(`NGZ_Official_Receipt_${params.receiptNo}.pdf`);
+}
+
 export interface SavedPrinterConfig {
   mode: 'thermal_80' | 'thermal_58' | 'a4';
   printerName: string;

@@ -5,6 +5,7 @@ import {
   formatAgreementNumber,
   type AgreementCustomFields,
   type AgreementNumberConfig,
+  type InvestmentPaymentRecord,
   type TerminationPolicyConfig,
   type TerminationSettlementRecord,
 } from '@novagreen/shared';
@@ -15,6 +16,7 @@ export async function loadAgreementNumberState(sb: SupabaseClient): Promise<{
   customFieldsMap: Record<string, Partial<AgreementCustomFields>>;
   terminationPolicy: TerminationPolicyConfig;
   terminatedMap: Record<string, TerminationSettlementRecord>;
+  paymentsMap: Record<string, InvestmentPaymentRecord[]>;
 }> {
   const { data } = await sb
     .from('system_settings')
@@ -25,6 +27,7 @@ export async function loadAgreementNumberState(sb: SupabaseClient): Promise<{
       'agreement_custom_fields_map',
       'termination_policy_config',
       'terminated_agreements_map',
+      'proposal_payments_map',
     ]);
 
   let config = { ...DEFAULT_AGREEMENT_NUMBER_CONFIG };
@@ -32,6 +35,7 @@ export async function loadAgreementNumberState(sb: SupabaseClient): Promise<{
   let customFieldsMap: Record<string, Partial<AgreementCustomFields>> = {};
   let terminationPolicy = { ...DEFAULT_TERMINATION_POLICY };
   let terminatedMap: Record<string, TerminationSettlementRecord> = {};
+  let paymentsMap: Record<string, InvestmentPaymentRecord[]> = {};
 
   if (data) {
     for (const row of data) {
@@ -45,11 +49,13 @@ export async function loadAgreementNumberState(sb: SupabaseClient): Promise<{
         terminationPolicy = { ...DEFAULT_TERMINATION_POLICY, ...(row.value as Partial<TerminationPolicyConfig>) };
       } else if (row.key === 'terminated_agreements_map' && row.value && typeof row.value === 'object') {
         terminatedMap = { ...(row.value as Record<string, TerminationSettlementRecord>) };
+      } else if (row.key === 'proposal_payments_map' && row.value && typeof row.value === 'object') {
+        paymentsMap = { ...(row.value as Record<string, InvestmentPaymentRecord[]>) };
       }
     }
   }
 
-  return { config, agreementMap, customFieldsMap, terminationPolicy, terminatedMap };
+  return { config, agreementMap, customFieldsMap, terminationPolicy, terminatedMap, paymentsMap };
 }
 
 export async function saveAgreementCustomFields(

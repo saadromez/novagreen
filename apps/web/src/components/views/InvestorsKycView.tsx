@@ -57,14 +57,21 @@ type ProfileTab = 'bio' | 'plans' | 'transactions' | 'kyc';
 type LedgerFilter = 'all' | 'paid' | 'due';
 
 function resolveDocLabel(docType: string, fileName: string): string {
-  if (fileName.startsWith('[SIGNED_PROPOSAL]')) return 'Signed / Reviewed Proposal';
+  if (fileName.startsWith('[ADMIN_SEALED_PROPOSAL]')) return 'Admin Sealed Proposal';
+  if (fileName.startsWith('[ADMIN_SEALED_AGREEMENT]')) return 'Admin Sealed Agreement';
+  if (fileName.startsWith('[INVESTOR_SIGNED_PROPOSAL]') || fileName.startsWith('[SIGNED_PROPOSAL]'))
+    return 'Investor-Signed Proposal';
+  if (fileName.startsWith('[INVESTOR_SIGNED_AGREEMENT]')) return 'Investor-Signed Agreement';
   if (fileName.startsWith('[DRIVING_LICENSE]')) return 'Driving License';
   if (fileName.startsWith('[SIGNATURE]')) return 'Investor Signature';
   return docType.replace(/_/g, ' ');
 }
 
 function cleanDocFileName(fileName: string): string {
-  return fileName.replace(/^\[(SIGNED_PROPOSAL|DRIVING_LICENSE|SIGNATURE|PAYOUT_RECEIPT:[^\]]+)\]\s*/i, '');
+  return fileName.replace(
+    /^\[(ADMIN_SEALED_PROPOSAL|ADMIN_SEALED_AGREEMENT|INVESTOR_SIGNED_PROPOSAL|INVESTOR_SIGNED_AGREEMENT|SIGNED_PROPOSAL|DRIVING_LICENSE|SIGNATURE|PAYOUT_RECEIPT:[^\]]+)\]\s*/i,
+    ''
+  );
 }
 
 const DOC_UPLOAD_OPTIONS: Array<{
@@ -1222,67 +1229,72 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
                                 {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                                 Installments ({totalCount})
                               </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void exportNGZProposalPdf({
-                                    proposalNo: p.proposal_no,
-                                    agreementNo,
-                                    planName: plan?.name || 'Custom Plan',
-                                    principalAmount: Number(p.principal_amount),
-                                    annualInterestRate: Number(p.annual_interest_rate),
-                                    tenureMonths: Number(p.tenure_months),
-                                    payoutFrequency: p.payout_frequency,
-                                    startDate: p.start_date,
-                                    maturityDate: p.maturity_date,
-                                    investorName: selectedInvestor.full_name,
-                                    nicOrPassport: selectedInvestor.nic_or_passport,
-                                    dob: selectedInvestor.dob,
-                                    phone: selectedInvestor.phone,
-                                    address: selectedInvestor.residential_address,
-                                    occupation: selectedInvestor.occupation,
-                                    nomineeName: selectedInvestor.nominee_name,
-                                    nomineeNic: selectedInvestor.nominee_nic,
-                                    nomineeRelationship: selectedInvestor.nominee_relationship,
-                                    bankHolder: selectedInvestor.bank_account_holder,
-                                    bankName: selectedInvestor.bank_name,
-                                    bankAccountNo: selectedInvestor.bank_account_no,
-                                    bankBranch: selectedInvestor.bank_branch,
-                                    advisorName: advisor?.full_name,
-                                    advisorCode: advisor?.employee_code || undefined,
-                                    advisorBranch: branch?.name,
-                                    advisorRegion: region?.name,
-                                    advisorZone: zone?.name,
-                                  })
-                                }
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] hover:border-[#0D4A1F] text-xs font-bold text-[#0D4A1F] cursor-pointer"
-                              >
-                                <FileText className="w-3.5 h-3.5" /> Proposal PDF
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void exportNGZAgreementSchedulePdf({
-                                    agreementNo,
-                                    proposalNo: p.proposal_no,
-                                    planName: plan?.name || 'Custom Plan',
-                                    investorName: selectedInvestor.full_name,
-                                    address: selectedInvestor.residential_address,
-                                    nicOrPassport: selectedInvestor.nic_or_passport,
-                                    nomineeName: selectedInvestor.nominee_name,
-                                    nomineeNic: selectedInvestor.nominee_nic,
-                                    startDate: p.start_date,
-                                    maturityDate: p.maturity_date,
-                                    principalAmount: Number(p.principal_amount),
-                                    annualInterestRate: Number(p.annual_interest_rate),
-                                    tenureMonths: Number(p.tenure_months),
-                                    payoutFrequency: p.payout_frequency,
-                                  })
-                                }
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0D4A1F] hover:bg-[#083615] text-[#C4E344] text-xs font-bold cursor-pointer"
-                              >
-                                <Printer className="w-3.5 h-3.5" /> Agreement (8.5×14)
-                              </button>
+                              {(canPerform(permissions, 'proposals', 'approve_admin') || p.status !== 'approved') && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void exportNGZProposalPdf({
+                                        proposalNo: p.proposal_no,
+                                        agreementNo,
+                                        planName: plan?.name || 'Custom Plan',
+                                        principalAmount: Number(p.principal_amount),
+                                        annualInterestRate: Number(p.annual_interest_rate),
+                                        tenureMonths: Number(p.tenure_months),
+                                        payoutFrequency: p.payout_frequency,
+                                        startDate: p.start_date,
+                                        maturityDate: p.maturity_date,
+                                        investorName: selectedInvestor.full_name,
+                                        nicOrPassport: selectedInvestor.nic_or_passport,
+                                        dob: selectedInvestor.dob,
+                                        phone: selectedInvestor.phone,
+                                        address: selectedInvestor.residential_address,
+                                        occupation: selectedInvestor.occupation,
+                                        nomineeName: selectedInvestor.nominee_name,
+                                        nomineeNic: selectedInvestor.nominee_nic,
+                                        nomineeRelationship: selectedInvestor.nominee_relationship,
+                                        bankHolder: selectedInvestor.bank_account_holder,
+                                        bankName: selectedInvestor.bank_name,
+                                        bankAccountNo: selectedInvestor.bank_account_no,
+                                        bankBranch: selectedInvestor.bank_branch,
+                                        advisorName: advisor?.full_name,
+                                        advisorCode: advisor?.employee_code || undefined,
+                                        advisorBranch: branch?.name,
+                                        advisorRegion: region?.name,
+                                        advisorZone: zone?.name,
+                                        status: p.status,
+                                      })
+                                    }
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] hover:border-[#0D4A1F] text-xs font-bold text-[#0D4A1F] cursor-pointer"
+                                  >
+                                    <FileText className="w-3.5 h-3.5" /> Proposal PDF
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void exportNGZAgreementSchedulePdf({
+                                        agreementNo,
+                                        proposalNo: p.proposal_no,
+                                        planName: plan?.name || 'Custom Plan',
+                                        investorName: selectedInvestor.full_name,
+                                        address: selectedInvestor.residential_address,
+                                        nicOrPassport: selectedInvestor.nic_or_passport,
+                                        nomineeName: selectedInvestor.nominee_name,
+                                        nomineeNic: selectedInvestor.nominee_nic,
+                                        startDate: p.start_date,
+                                        maturityDate: p.maturity_date,
+                                        principalAmount: Number(p.principal_amount),
+                                        annualInterestRate: Number(p.annual_interest_rate),
+                                        tenureMonths: Number(p.tenure_months),
+                                        payoutFrequency: p.payout_frequency,
+                                      })
+                                    }
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0D4A1F] hover:bg-[#083615] text-[#C4E344] text-xs font-bold cursor-pointer"
+                                  >
+                                    <Printer className="w-3.5 h-3.5" /> Agreement (8.5×14)
+                                  </button>
+                                </>
+                              )}
                             </div>
                           </div>
 
@@ -1677,7 +1689,28 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
                       )}
 
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                        {invDocs.map((doc) => {
+                        {invDocs
+                          .filter((doc) => {
+                            const isAdminUser = canPerform(permissions, 'proposals', 'approve_admin');
+                            if (isAdminUser) return true;
+                            const linkedProp = doc.proposal_id
+                              ? invProposals.find((p) => p.id === doc.proposal_id) || null
+                              : null;
+                            const isSealed =
+                              doc.file_name.startsWith('[ADMIN_SEALED_PROPOSAL]') ||
+                              doc.file_name.startsWith('[ADMIN_SEALED_AGREEMENT]');
+                            const isPropOrAgr =
+                              doc.doc_type === 'signed_agreement' ||
+                              doc.file_name.startsWith('[SIGNED_PROPOSAL]') ||
+                              doc.file_name.startsWith('[INVESTOR_SIGNED_PROPOSAL]') ||
+                              doc.file_name.startsWith('[INVESTOR_SIGNED_AGREEMENT]') ||
+                              isSealed;
+                            if (linkedProp?.status === 'approved' && isPropOrAgr) {
+                              return isSealed;
+                            }
+                            return true;
+                          })
+                          .map((doc) => {
                           const linkedProp = doc.proposal_id
                             ? invProposals.find((p) => p.id === doc.proposal_id) || null
                             : null;
