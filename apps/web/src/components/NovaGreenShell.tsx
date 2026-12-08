@@ -30,6 +30,7 @@ import {
   Square,
   MessageSquare,
   Calculator,
+  Briefcase,
 } from 'lucide-react';
 import {
   canPerform,
@@ -47,6 +48,7 @@ import { getSupabaseBrowser } from '@/lib/supabase';
 import { loadAgreementNumberState } from '@/lib/agreementNumbering';
 import { DashboardView } from '@/components/views/DashboardView';
 import { ProposalsView } from '@/components/views/ProposalsView';
+import { DealsView } from '@/components/views/DealsView';
 import { InvestorsKycView } from '@/components/views/InvestorsKycView';
 import { PayoutsCommissionsView } from '@/components/views/PayoutsCommissionsView';
 import { ProjectsCapitalView } from '@/components/views/ProjectsCapitalView';
@@ -452,6 +454,7 @@ export function NovaGreenShell() {
       items: [
         { id: 'dashboard', label: 'Overview', icon: LayoutDashboard, show: true },
         { id: 'proposals', label: 'Proposals', icon: FileCheck2, show: canPerform(permissions, 'proposals', 'view') },
+        { id: 'deals', label: 'Deals', icon: Briefcase, show: canPerform(permissions, 'proposals', 'view') },
         { id: 'investors', label: 'Investors & KYC', icon: Users, show: canPerform(permissions, 'investors', 'view') },
         { id: 'sms', label: 'SMS & Alerts', icon: MessageSquare, show: isAdmin },
       ],
@@ -967,6 +970,7 @@ export function NovaGreenShell() {
               <DashboardView searchQuery={searchQuery} onNavigate={setActiveTab} />
             )}
             {activeTab === 'proposals' && <ProposalsView searchQuery={searchQuery} />}
+            {activeTab === 'deals' && <DealsView searchQuery={searchQuery} />}
             {activeTab === 'investors' && <InvestorsKycView searchQuery={searchQuery} />}
             {activeTab === 'sms' && isAdmin && <SmsCenterView searchQuery={searchQuery} />}
             {activeTab === 'payouts' && <PayoutsCommissionsView searchQuery={searchQuery} />}

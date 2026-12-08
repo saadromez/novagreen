@@ -81,7 +81,7 @@ import {
 import { API_BASE_URL, isMobileSupabaseReady, supabaseMobile } from './src/supabase';
 import { resolveMobileDocumentSignedUrl, uploadMobileVaultFile } from './src/vaultStorage';
 import { executeMobileDirectDelete, executeMobileProposalWorkflow } from './src/directWorkflow';
-import { sendMobileAdminReminderDigestSms } from './src/mobileNotifications';
+import { sendMobileAdminReminderDigestSms, sendMobileDirectSms } from './src/mobileNotifications';
 import { useResponsiveLayout } from './src/responsive';
 import { NGZ_THEME } from './src/theme';
 import { SriLankaNativeMap } from './src/components/SriLankaNativeMap';
@@ -130,7 +130,14 @@ export default function App() {
   const [homeLookupText, setHomeLookupText] = useState('');
   const [proposalFilter, setProposalFilter] = useState<'all' | 'ongoing' | 'pending' | 'returned' | 'terminated' | 'matured' | 'rejected'>('all');
   const [terminatedMap, setTerminatedMap] = useState<Record<string, { netRefundable?: number; reason?: string }>>({});
-  const [paymentsMap, setPaymentsMap] = useState<Record<string, Array<{ id: string; receiptNo: string; amount: number; paymentKind: string; paidAt: string; paymentMethod: string }>>>({});
+  const [paymentsMap, setPaymentsMap] = useState<Record<string, Array<{ id: string; receiptNo: string; amount: number; paymentKind: string; paidAt: string; paymentMethod: string; referenceNo?: string | null; notes?: string | null; receivedBy?: string }>>>({});
+  const [mobilePayOpen, setMobilePayOpen] = useState(false);
+  const [mobilePayKind, setMobilePayKind] = useState<'investment_capital' | 'capital_handover'>('investment_capital');
+  const [mobilePayAmount, setMobilePayAmount] = useState('');
+  const [mobilePayMethod, setMobilePayMethod] = useState<'Cash' | 'Bank Transfer' | 'Cheque' | 'Other'>('Cash');
+  const [mobilePayRef, setMobilePayRef] = useState('');
+  const [mobilePayNotes, setMobilePayNotes] = useState('');
+  const [mobilePayBusy, setMobilePayBusy] = useState(false);
   const [paymentSub, setPaymentSub] = useState<'month' | 'by_investor' | 'due' | 'paid' | 'commissions'>('month');
   const [mobileCalMonth, setMobileCalMonth] = useState<string>(new Date().toISOString().slice(0, 7));
   const [expandedMobileProposalIds, setExpandedMobileProposalIds] = useState<Record<string, boolean>>({});
@@ -3140,6 +3147,89 @@ export default function App() {
                             .filter((x) => x.paymentKind === 'capital_handover')
                             .reduce((s, x) => s + Number(x.amount || 0), 0);
                           const due = Math.max(0, Number(selectedProposal.principal_amount || 0) - capPaid);
+                          const canRecordMobPay =
+                            isAdminUser || canPerform(permissions, 'payouts', 'mark_paid');
+                          const agrNo = resolveProposalAgreementNo(selectedProposal, agreementMap);
+
+                          const handleSaveMobileCapitalPay = async () => {
+                            const amt = Number(mobilePayAmount);
+                            if (!Number.isFinite(amt) || amt <= 0) {
+                              Alert.alert('Invalid Amount', 'Please enter a valid positive payment amount.');
+                              return;
+                            }
+                            if (!currentUser) return;
+                            setMobilePayBusy(true);
+                            try {
+                              const { data: latestRow } = await supabaseMobile
+                                .from('system_settings')
+                                .select('value')
+                                .eq('key', 'proposal_payments_map')
+                                .maybeSingle();
+                              const liveMap =
+                                latestRow?.value && typeof latestRow.value === 'object'
+                                  ? ({ ...(latestRow.value as Record<string, typeof recs>) })
+                                  : { ...paymentsMap };
+                              const existing = Array.isArray(liveMap[selectedProposal.id]) ? liveMap[selectedProposal.id] : [];
+                              const totalCount = Object.values(liveMap).reduce(
+                                (s, arr) => s + (Array.isArray(arr) ? arr.length : 0),
+                                0
+                              );
+                              const prefix = mobilePayKind === 'capital_handover' ? 'NGZ-HND' : 'NGZ-RCP';
+                              const receiptNo = `${prefix}-${new Date().getFullYear()}-${String(totalCount + 1).padStart(4, '0')}`;
+                              const newRec = {
+                                id: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+                                receiptNo,
+                                proposalId: selectedProposal.id,
+                                agreementNo: agrNo,
+                                amount: amt,
+                                paymentMethod: mobilePayMethod,
+                                referenceNo: mobilePayRef.trim() || null,
+                                paidAt: new Date().toISOString(),
+                                receivedBy: currentUser.full_name,
+                                receivedById: currentUser.id,
+                                notes: mobilePayNotes.trim() || null,
+                                paymentKind: mobilePayKind,
+                              };
+                              const nextList = [...existing, newRec];
+                              const nextMap = { ...liveMap, [selectedProposal.id]: nextList };
+                              const { error: upErr } = await supabaseMobile
+                                .from('system_settings')
+                                .upsert({ key: 'proposal_payments_map', value: nextMap });
+                              if (upErr) throw new Error(upErr.message);
+
+                              setPaymentsMap(nextMap);
+                              setMobilePayOpen(false);
+                              setMobilePayRef('');
+                              setMobilePayNotes('');
+
+                              if (inv?.phone) {
+                                const newPaid = capPaid + (mobilePayKind === 'investment_capital' ? amt : 0);
+                                const newDue = Math.max(0, Number(selectedProposal.principal_amount || 0) - newPaid);
+                                const smsText =
+                                  mobilePayKind === 'capital_handover'
+                                    ? `Nova Green Zest: Capital Handover of ${formatLKR(amt)} for Agreement ${agrNo} (Receipt ${receiptNo}) has been disbursed. Thank you.`
+                                    : `Nova Green Zest: Received ${formatLKR(amt)} for Agreement ${agrNo} (Receipt ${receiptNo}). Total Paid: ${formatLKR(newPaid)}. Balance Due: ${formatLKR(newDue)}. Thank you.`;
+                                void sendMobileDirectSms({
+                                  sessionToken,
+                                  triggerEvent: 'benefit_paid',
+                                  templateId: 'custom',
+                                  recipients: [{ phone: inv.phone, name: inv.full_name }],
+                                  customText: smsText,
+                                  triggeredBy: currentUser.full_name,
+                                  actorId: currentUser.id,
+                                  actorRole: currentUser.role,
+                                  entityId: selectedProposal.id,
+                                  isAutoTrigger: false,
+                                });
+                              }
+                              Alert.alert('Receipt Saved', `Recorded ${receiptNo} and notified investor.`);
+                            } catch (err) {
+                              Alert.alert('Error', err instanceof Error ? err.message : 'Unable to save payment');
+                            } finally {
+                              setMobilePayBusy(false);
+                            }
+                          };
+
                           return (
                             <View style={styles.detailBox}>
                               <Text style={styles.detailHeading}>Capital Payments &amp; Handover ({recs.length})</Text>
@@ -3154,6 +3244,82 @@ export default function App() {
                                   Capital Handed Over: {formatLKR(handoverTotal)}
                                 </Text>
                               )}
+
+                              {canRecordMobPay && (
+                                <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+                                  <TouchableOpacity
+                                    onPress={() => {
+                                      setMobilePayKind('investment_capital');
+                                      setMobilePayAmount(String(due > 0 ? due : selectedProposal.principal_amount));
+                                      setMobilePayOpen((v) => !v || mobilePayKind !== 'investment_capital');
+                                    }}
+                                    style={{ flex: 1, backgroundColor: NGZ_THEME.forest, borderRadius: 10, paddingVertical: 8, alignItems: 'center' }}
+                                  >
+                                    <Text style={{ color: NGZ_THEME.lime, fontWeight: '800', fontSize: 11 }}>+ Record Payment</Text>
+                                  </TouchableOpacity>
+                                  <TouchableOpacity
+                                    onPress={() => {
+                                      setMobilePayKind('capital_handover');
+                                      setMobilePayAmount(String(capPaid || selectedProposal.principal_amount));
+                                      setMobilePayOpen((v) => !v || mobilePayKind !== 'capital_handover');
+                                    }}
+                                    style={{ flex: 1, backgroundColor: NGZ_THEME.creamAlt, borderWidth: 1, borderColor: NGZ_THEME.border, borderRadius: 10, paddingVertical: 8, alignItems: 'center' }}
+                                  >
+                                    <Text style={{ color: NGZ_THEME.forest, fontWeight: '800', fontSize: 11 }}>+ Capital Handover</Text>
+                                  </TouchableOpacity>
+                                </View>
+                              )}
+
+                              {mobilePayOpen && canRecordMobPay && (
+                                <View style={{ marginTop: 8, padding: 10, borderRadius: 10, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: NGZ_THEME.border, gap: 6 }}>
+                                  <Text style={{ fontSize: 11, fontWeight: '800', color: NGZ_THEME.forest }}>
+                                    {mobilePayKind === 'capital_handover' ? 'Record Capital Handover' : 'Record Investment Payment (Full / Partial)'}
+                                  </Text>
+                                  <TextInput
+                                    placeholder="Amount (LKR) *"
+                                    placeholderTextColor={NGZ_THEME.subtle}
+                                    keyboardType="numeric"
+                                    value={mobilePayAmount}
+                                    onChangeText={setMobilePayAmount}
+                                    style={[styles.input, { paddingVertical: 7, fontSize: 12 }]}
+                                  />
+                                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                                    {(['Cash', 'Bank Transfer', 'Cheque', 'Other'] as const).map((m) => (
+                                      <TouchableOpacity
+                                        key={m}
+                                        onPress={() => setMobilePayMethod(m)}
+                                        style={[styles.filterChip, mobilePayMethod === m && styles.filterChipActive]}
+                                      >
+                                        <Text style={[styles.filterChipText, mobilePayMethod === m && { color: NGZ_THEME.lime }]}>{m}</Text>
+                                      </TouchableOpacity>
+                                    ))}
+                                  </View>
+                                  <TextInput
+                                    placeholder="Bank / Cheque Ref (Optional)"
+                                    placeholderTextColor={NGZ_THEME.subtle}
+                                    value={mobilePayRef}
+                                    onChangeText={setMobilePayRef}
+                                    style={[styles.input, { paddingVertical: 7, fontSize: 12 }]}
+                                  />
+                                  <TextInput
+                                    placeholder="Notes (e.g. Half Payment / Final Balance)"
+                                    placeholderTextColor={NGZ_THEME.subtle}
+                                    value={mobilePayNotes}
+                                    onChangeText={setMobilePayNotes}
+                                    style={[styles.input, { paddingVertical: 7, fontSize: 12 }]}
+                                  />
+                                  <TouchableOpacity
+                                    disabled={mobilePayBusy}
+                                    onPress={() => void handleSaveMobileCapitalPay()}
+                                    style={{ backgroundColor: NGZ_THEME.forest, borderRadius: 10, paddingVertical: 9, alignItems: 'center' }}
+                                  >
+                                    <Text style={{ color: NGZ_THEME.lime, fontWeight: '800', fontSize: 12 }}>
+                                      {mobilePayBusy ? 'Saving & Sending SMS...' : 'Save Payment & Send SMS'}
+                                    </Text>
+                                  </TouchableOpacity>
+                                </View>
+                              )}
+
                               {recs.map((r) => (
                                 <View
                                   key={r.id}
@@ -3170,7 +3336,8 @@ export default function App() {
                                     {r.receiptNo} • {r.paymentKind === 'capital_handover' ? 'Capital Handover' : 'Investment Payment'} — {formatLKR(r.amount)}
                                   </Text>
                                   <Text style={{ fontSize: 10.5, color: NGZ_THEME.muted }}>
-                                    {r.paidAt.slice(0, 10)} • {r.paymentMethod}
+                                    {r.paidAt.slice(0, 10)} • Paid via {r.paymentMethod}
+                                    {r.referenceNo ? ` (${r.referenceNo})` : ''}
                                   </Text>
                                 </View>
                               ))}
