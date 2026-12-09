@@ -248,7 +248,18 @@ export default function App() {
         }
       }
 
-      const installedVer = (await AsyncStorage.getItem('ng_mobile_delta_ver')) || '1.0.0';
+      const nativeAppVer = '1.1.0';
+      const storedDeltaVer = (await AsyncStorage.getItem('ng_mobile_delta_ver')) || nativeAppVer;
+      const cmpVer = (a: string, b: string) => {
+        const pa = a.split('.').map((n) => parseInt(n, 10) || 0);
+        const pb = b.split('.').map((n) => parseInt(n, 10) || 0);
+        for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+          if ((pa[i] || 0) > (pb[i] || 0)) return 1;
+          if ((pa[i] || 0) < (pb[i] || 0)) return -1;
+        }
+        return 0;
+      };
+      const installedVer = cmpVer(nativeAppVer, storedDeltaVer) >= 0 ? nativeAppVer : storedDeltaVer;
 
       // Primary: GitHub Releases for https://github.com/saadromez/novagreen
       try {

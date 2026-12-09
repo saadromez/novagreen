@@ -131,7 +131,7 @@ export function SettingsView() {
     Array<{ name: string; displayName: string; isDefault: boolean }>
   >([]);
   const [isDesktopApp, setIsDesktopApp] = useState(false);
-  const [desktopVersion, setDesktopVersion] = useState('1.0.0');
+  const [desktopVersion, setDesktopVersion] = useState('1.1.0');
   const [scannerTestValue, setScannerTestValue] = useState('');
 
   // 3. GITHUB & DIFFERENTIAL OTA UPDATES STATE
@@ -1372,7 +1372,7 @@ export function SettingsView() {
                       ? `v${githubLatest.version}`
                       : mobileReleaseInfo?.latestVersion
                       ? `v${mobileReleaseInfo.latestVersion}`
-                      : 'v1.0.0 (Current)'}
+                      : 'v1.1.0 (Current)'}
                   </div>
                   <div className="text-slate-500">
                     {githubLatest?.androidApk
