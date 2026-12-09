@@ -156,7 +156,7 @@ export function SettingsView() {
     Array<{ name: string; displayName: string; isDefault: boolean }>
   >([]);
   const [isDesktopApp, setIsDesktopApp] = useState(false);
-  const [desktopVersion, setDesktopVersion] = useState('1.2.2');
+  const [desktopVersion, setDesktopVersion] = useState('1.2.3');
   const [scannerTestValue, setScannerTestValue] = useState('');
 
   // 3. GITHUB & DIFFERENTIAL OTA UPDATES STATE

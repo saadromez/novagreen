@@ -88,6 +88,15 @@ export interface MobilePreSignSignatures {
   managerSvg?: string;
 }
 
+export interface MobileProposalPaymentEntry {
+  receiptNo?: string;
+  amount: number;
+  paymentKind?: string;
+  paidAt?: string;
+  paymentMethod?: string;
+  referenceNo?: string | null;
+}
+
 export function buildMobilePreSignProposalHtml(params: {
   proposal: Proposal;
   investor?: Investor;
@@ -98,9 +107,21 @@ export function buildMobilePreSignProposalHtml(params: {
   zmOrRm?: UserProfile;
   agreementNo?: string;
   signatures?: MobilePreSignSignatures;
+  paymentRecords?: MobileProposalPaymentEntry[];
 }): string {
-  const { proposal, investor, nominees, plan, branch, bdo, zmOrRm, agreementNo, signatures } = params;
+  const { proposal, investor, nominees, plan, branch, bdo, zmOrRm, agreementNo, signatures, paymentRecords } = params;
   const ps = computePaymentStructureSummary(proposal);
+  const invPayments = (paymentRecords || []).filter((r) => !r.paymentKind || r.paymentKind === 'investment_capital');
+  const totalPaidNow = invPayments.reduce((s, r) => s + Number(r.amount || 0), 0);
+  const principalAmt = Number(proposal.principal_amount || 0);
+  const balanceRemaining = Math.max(0, principalAmt - totalPaidNow);
+  const payStatusLabel =
+    totalPaidNow <= 0
+      ? 'Not Paid Yet (Payable at / after Approval)'
+      : balanceRemaining <= 0
+      ? 'Full Investment Amount Received'
+      : 'Part Payment Received';
+  const latestPay = invPayments[invPayments.length - 1];
   const effectiveNominees: MobileNomineeRow[] =
     nominees.length > 0
       ? nominees
@@ -194,6 +215,13 @@ export function buildMobilePreSignProposalHtml(params: {
   <table>
     <tr><th>Account Holder Name</th><td>${esc(invExt?.bank_account_holder || investor?.full_name)}</td><th>Bank Name</th><td>${esc(investor?.bank_name)}</td></tr>
     <tr><th>Bank Branch</th><td>${esc(investor?.bank_branch)}</td><th>Account Number</th><td><strong>${esc(investor?.bank_account_no)}</strong></td></tr>
+  </table>
+
+  <h2>05. Investment Payment Details (At Proposal)</h2>
+  <table>
+    <tr><th>Payment Status</th><td><strong>${esc(payStatusLabel)}</strong></td><th>Payment Method</th><td>${esc(latestPay?.paymentMethod || '—')}</td></tr>
+    <tr><th>Amount Paid Now</th><td><strong>${esc(formatLKR(totalPaidNow))}</strong></td><th>Balance Due</th><td><strong>${esc(formatLKR(balanceRemaining))}</strong></td></tr>
+    <tr><th>Receipt / Ref No</th><td colspan="3">${esc(latestPay ? `${latestPay.receiptNo || '—'}${latestPay.referenceNo ? ` • Ref: ${latestPay.referenceNo}` : ''}` : 'No payment recorded yet')}</td></tr>
   </table>
 
   <div class="note">

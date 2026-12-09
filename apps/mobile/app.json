@@ -3,7 +3,7 @@
     "name": "Nova Green Zest",
     "slug": "novagreen-zest",
     "icon": "./assets/app-icon.png",
-    "version": "1.2.2",
+    "version": "1.2.3",
     "runtimeVersion": {
       "policy": "appVersion"
     },
@@ -19,7 +19,7 @@
     },
     "android": {
       "package": "com.novagreenzest.investment",
-      "versionCode": 6,
+      "versionCode": 7,
       "adaptiveIcon": {
         "foregroundImage": "./assets/app-icon.png",
         "backgroundColor": "#061B12"

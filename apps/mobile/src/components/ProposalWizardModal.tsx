@@ -93,6 +93,10 @@ export function ProposalWizardModal({
   const [rate, setRate] = useState(String(plans[0]?.annual_interest_rate || 30));
   const [tenure, setTenure] = useState(String(plans[0]?.default_tenure_months || 12));
   const [frequency, setFrequency] = useState<PayoutFrequency>('monthly');
+  const [initPayStatus, setInitPayStatus] = useState<'not_paid' | 'part' | 'full'>('not_paid');
+  const [initPayAmount, setInitPayAmount] = useState('');
+  const [initPayMethod, setInitPayMethod] = useState<'Cash' | 'Bank Transfer' | 'Cheque' | 'Other'>('Cash');
+  const [initPayRef, setInitPayRef] = useState('');
 
   // Step 3: Multi-Doc KYC Upload & Existing KYC Reuse
   const [selectedDocKind, setSelectedDocKind] = useState(MOBILE_PROP_KYC_KINDS[0]);
@@ -350,8 +354,61 @@ export function ProposalWizardModal({
 
       if (propErr || !propRow) throw new Error(propErr?.message || 'Proposal submission error');
 
-      // Note: Payment receipt SMS is ONLY sent when an actual payment (partial or full) is recorded,
-      // never prematurely on proposal submission.
+      // Record optional Part or Full Payment received at Proposal creation + send accurate receipt SMS
+      const paidNowNum =
+        initPayStatus === 'full'
+          ? Number(principal || 0)
+          : initPayStatus === 'part'
+          ? Number(initPayAmount || 0)
+          : 0;
+      if (initPayStatus !== 'not_paid' && paidNowNum > 0) {
+        try {
+          const { data: latestRow } = await supabaseMobile
+            .from('system_settings')
+            .select('value')
+            .eq('key', 'proposal_payments_map')
+            .maybeSingle();
+          const latestMap = ((latestRow?.value as Record<string, unknown[]>) || {}) as Record<string, unknown[]>;
+          const receiptNo = `NGZ-RCP-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
+          const newRec = {
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            receiptNo,
+            proposalId: propRow.id,
+            proposalNo: propNo,
+            investorId: targetInvId,
+            investorName: targetInvName,
+            amount: paidNowNum,
+            paymentKind: 'investment_capital',
+            paymentMethod: initPayMethod,
+            referenceNo: initPayRef.trim() || null,
+            notes: initPayStatus === 'full' ? 'Full investment payment at proposal' : 'Part investment payment at proposal',
+            paidAt: new Date().toISOString(),
+            receivedBy: currentUser.full_name,
+          };
+          await supabaseMobile.from('system_settings').upsert({
+            key: 'proposal_payments_map',
+            value: { ...latestMap, [propRow.id]: [...(latestMap[propRow.id] || []), newRec] },
+            updated_by: currentUser.id,
+            updated_at: new Date().toISOString(),
+          });
+          if (targetInvPhone) {
+            const balAfter = Math.max(0, Number(principal || 0) - paidNowNum);
+            void sendMobileDirectSms({
+              sessionToken,
+              triggerEvent: 'benefit_paid',
+              templateId: 'custom',
+              recipients: [{ phone: targetInvPhone, name: targetInvName }],
+              customText: `Nova Green Zest: Received ${formatLKR(paidNowNum)} via ${initPayMethod} for Proposal ${propNo} (Receipt: ${receiptNo}). ${balAfter > 0 ? `Balance Due: ${formatLKR(balAfter)}.` : 'Paid in Full.'} Thank you.`,
+              messageType: 0,
+              triggeredBy: currentUser.full_name,
+              actorId: currentUser.id,
+              actorRole: currentUser.role,
+              entityId: propRow.id,
+              isAutoTrigger: true,
+            });
+          }
+        } catch {}
+      }
 
       if (kycUploads.length > 0 && sessionToken) {
         for (const item of kycUploads) {
@@ -660,6 +717,85 @@ export function ProposalWizardModal({
                   <Text style={{ color: NGZ_THEME.lime, fontSize: 13.5, fontWeight: '900' }}>
                     Net Pool Capital: {formatLKR(preview.netCapitalForPool)}
                   </Text>
+                </View>
+
+                {/* 05. Optional Investment Payment at Proposal */}
+                <View style={{ backgroundColor: '#F0FDF4', borderRadius: 16, padding: 12, borderWidth: 1, borderColor: '#BBF7D0', gap: 8 }}>
+                  <Text style={{ fontSize: 11, fontWeight: '900', color: NGZ_THEME.forest }}>
+                    05. INVESTMENT PAYMENT AT PROPOSAL (OPTIONAL)
+                  </Text>
+                  <View style={{ flexDirection: 'row', gap: 6 }}>
+                    {(
+                      [
+                        { id: 'not_paid' as const, label: 'Not Paid Yet' },
+                        { id: 'part' as const, label: 'Part Payment' },
+                        { id: 'full' as const, label: 'Full Payment' },
+                      ]
+                    ).map((opt) => (
+                      <TouchableOpacity
+                        key={opt.id}
+                        onPress={() => {
+                          setInitPayStatus(opt.id);
+                          if (opt.id === 'full') setInitPayAmount(principal);
+                          if (opt.id === 'not_paid') setInitPayAmount('');
+                        }}
+                        style={{
+                          flex: 1,
+                          paddingVertical: 8,
+                          borderRadius: 10,
+                          alignItems: 'center',
+                          backgroundColor: initPayStatus === opt.id ? NGZ_THEME.forest : '#FFFFFF',
+                          borderWidth: 1,
+                          borderColor: initPayStatus === opt.id ? NGZ_THEME.forest : NGZ_THEME.border,
+                        }}
+                      >
+                        <Text style={{ fontSize: 11, fontWeight: '800', color: initPayStatus === opt.id ? NGZ_THEME.lime : NGZ_THEME.ink }}>
+                          {opt.label}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+
+                  {initPayStatus !== 'not_paid' && (
+                    <View style={{ gap: 8 }}>
+                      <TextInput
+                        placeholder="Amount Received Now (Rs.)"
+                        placeholderTextColor={NGZ_THEME.subtle}
+                        keyboardType="numeric"
+                        value={initPayStatus === 'full' ? principal : initPayAmount}
+                        editable={initPayStatus === 'part'}
+                        onChangeText={setInitPayAmount}
+                        style={[inpStyle, { backgroundColor: '#FFFFFF' }]}
+                      />
+                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                        {(['Cash', 'Bank Transfer', 'Cheque', 'Other'] as const).map((m) => (
+                          <TouchableOpacity
+                            key={m}
+                            onPress={() => setInitPayMethod(m)}
+                            style={{
+                              paddingHorizontal: 10,
+                              paddingVertical: 6,
+                              borderRadius: 9,
+                              backgroundColor: initPayMethod === m ? NGZ_THEME.forest : '#FFFFFF',
+                              borderWidth: 1,
+                              borderColor: initPayMethod === m ? NGZ_THEME.forest : NGZ_THEME.border,
+                            }}
+                          >
+                            <Text style={{ fontSize: 11, fontWeight: '700', color: initPayMethod === m ? NGZ_THEME.lime : NGZ_THEME.ink }}>
+                              {m}
+                            </Text>
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+                      <TextInput
+                        placeholder="Cheque No / Bank Slip Reference (optional)"
+                        placeholderTextColor={NGZ_THEME.subtle}
+                        value={initPayRef}
+                        onChangeText={setInitPayRef}
+                        style={[inpStyle, { backgroundColor: '#FFFFFF' }]}
+                      />
+                    </View>
+                  )}
                 </View>
               </>
             )}

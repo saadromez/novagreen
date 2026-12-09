@@ -289,6 +289,10 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
     bank_account_no: '',
     bank_account_holder: '',
   });
+  const [initPayStatus, setInitPayStatus] = useState<'not_paid' | 'part' | 'full'>('not_paid');
+  const [initPayAmount, setInitPayAmount] = useState('');
+  const [initPayMethod, setInitPayMethod] = useState<PaymentSettlementMethod>('Cash');
+  const [initPayRef, setInitPayRef] = useState('');
   const [kycFiles, setKycFiles] = useState<
     Array<{
       docType: DocType;
@@ -561,8 +565,30 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
 
       const allocatedAgrNo = await ensureAgreementNoForProposal(propData as Proposal).catch(() => '');
 
-      // Note: Payment receipt SMS is ONLY sent when an actual payment (partial or full) is recorded
-      // via /api/proposals/payments, never prematurely when a proposal is created for approval.
+      // Record optional Part or Full Payment received at Proposal creation via /api/proposals/payments
+      const paidNowNum =
+        initPayStatus === 'full'
+          ? Number(principalAmount || 0)
+          : initPayStatus === 'part'
+          ? Number(initPayAmount || 0)
+          : 0;
+      if (initPayStatus !== 'not_paid' && paidNowNum > 0) {
+        try {
+          await apiFetch('/api/proposals/payments', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'record',
+              proposalId: propData.id,
+              paymentKind: 'investment_capital',
+              amount: paidNowNum,
+              paymentMethod: initPayMethod,
+              referenceNo: initPayRef.trim() || undefined,
+              notes: initPayStatus === 'full' ? 'Full investment payment at proposal' : 'Part investment payment at proposal',
+            }),
+          });
+        } catch {}
+      }
 
       // Save attached KYC documents (auto-converted to WebP for images)
       for (const item of kycFiles) {
@@ -1715,6 +1741,84 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                       <div className="text-[11px] text-emerald-100">Deployable capital</div>
                     </div>
                   </div>
+
+                  {/* 05. Optional Investment Payment Received at Proposal */}
+                  <div className="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-extrabold uppercase text-[#0D4A1F]">
+                          05. Investment Payment at Proposal (Optional)
+                        </div>
+                        <div className="text-[11px] text-slate-600">
+                          Record if the investor paid part or full amount now (auto-populates Pre-Sign Proposal &amp; sends accurate Receipt SMS).
+                        </div>
+                      </div>
+                      <div className="flex gap-1.5">
+                        {(
+                          [
+                            { id: 'not_paid' as const, label: 'Not Paid Yet' },
+                            { id: 'part' as const, label: 'Part Payment' },
+                            { id: 'full' as const, label: 'Full Payment' },
+                          ]
+                        ).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => {
+                              setInitPayStatus(opt.id);
+                              if (opt.id === 'full') setInitPayAmount(String(principalAmount));
+                              if (opt.id === 'not_paid') setInitPayAmount('');
+                            }}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer border ${
+                              initPayStatus === opt.id
+                                ? 'bg-[#0D4A1F] text-[#C4E344] border-[#0D4A1F]'
+                                : 'bg-white text-slate-700 border-slate-200'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {initPayStatus !== 'not_paid' && (
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                        <label className="space-y-1">
+                          <span className="font-semibold text-slate-700">Amount Received Now (Rs.)</span>
+                          <input
+                            type="number"
+                            value={initPayStatus === 'full' ? principalAmount : initPayAmount}
+                            disabled={initPayStatus === 'full'}
+                            onChange={(e) => setInitPayAmount(e.target.value)}
+                            placeholder="e.g. 100000"
+                            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold disabled:bg-slate-100"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="font-semibold text-slate-700">Payment Method</span>
+                          <select
+                            value={initPayMethod}
+                            onChange={(e) => setInitPayMethod(e.target.value as PaymentSettlementMethod)}
+                            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                          >
+                            <option value="Cash">Cash</option>
+                            <option value="Bank Transfer">Bank Transfer</option>
+                            <option value="Cheque">Cheque</option>
+                            <option value="Other">Other</option>
+                          </select>
+                        </label>
+                        <label className="space-y-1">
+                          <span className="font-semibold text-slate-700">Cheque / Bank Slip Ref</span>
+                          <input
+                            value={initPayRef}
+                            onChange={(e) => setInitPayRef(e.target.value)}
+                            placeholder="Optional reference no"
+                            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                          />
+                        </label>
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -2274,6 +2378,12 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                             advisorRegion: reg?.name,
                             advisorZone: zn?.name,
                             status: selectedProposal.status,
+                            paymentMethod:
+                              (paymentsMap[selectedProposal.id] || []).find(
+                                (r) => !r.paymentKind || r.paymentKind === 'investment_capital'
+                              )?.paymentMethod === 'Cheque'
+                                ? 'Cheque'
+                                : 'Cash',
                             zmRmSignatureNote: docs.some((d) => d.file_name.startsWith('[ZM_RM_SIGNED_PROPOSAL]'))
                               ? 'Signed / Endorsed by ZM / RM (On File)'
                               : undefined,

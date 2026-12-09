@@ -436,7 +436,7 @@ export default function App() {
         }
       }
 
-      const nativeAppVer = '1.2.2';
+      const nativeAppVer = '1.2.3';
       const storedDeltaVer = (await AsyncStorage.getItem('ng_mobile_delta_ver')) || nativeAppVer;
       const cmpVer = (a: string, b: string) => {
         const pa = a.split('.').map((n) => parseInt(n, 10) || 0);
@@ -1108,6 +1108,7 @@ export default function App() {
             zmOrRm: zmUser,
             agreementNo: agrNo,
             signatures: drawnSigs,
+            paymentRecords: paymentsMap[prop.id] || [],
           })
         : buildMobilePreSignAgreementHtml({
             proposal: prop,
