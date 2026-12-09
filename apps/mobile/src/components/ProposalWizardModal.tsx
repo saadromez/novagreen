@@ -238,7 +238,7 @@ export function ProposalWizardModal({
     ]);
   };
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (submitMode: 'draft' | 'submit' = 'draft') => {
     setBusy(true);
     try {
       const propNo = `PROP-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
@@ -339,7 +339,7 @@ export function ProposalWizardModal({
           start_date: start.toISOString().slice(0, 10),
           maturity_date: mat.toISOString().slice(0, 10),
           approval_mode: 'direct_to_admin',
-          status: 'pending_admin',
+          status: submitMode === 'draft' ? 'draft' : 'pending_admin',
           bdo_commission_pct: pl?.bdo_commission_pct ?? 9.0,
           bm_commission_pct: pl?.bm_commission_pct ?? 3.5,
           rm_commission_pct: pl?.rm_commission_pct ?? 1.5,
@@ -394,21 +394,28 @@ export function ProposalWizardModal({
         }
       }
 
-      void sendMobileDirectEmail({
-        sessionToken,
-        eventType: 'proposal_submitted',
-        title: `Mobile Proposal ${propNo}`,
-        submittedByName: currentUser.full_name,
-        submittedByRole: currentUser.role,
-        referenceNo: propNo,
-        investorOrVendor: targetInvName,
-        amount: Number(principal),
-        documentName: kycUploads.map((k) => `${k.customName?.trim() || k.label}: ${k.name}`).join(', ') || undefined,
-        notes: `Submitted via Android App (${pl?.name || 'Custom Plan'})`,
-      });
+      if (submitMode === 'submit') {
+        void sendMobileDirectEmail({
+          sessionToken,
+          eventType: 'proposal_submitted',
+          title: `Mobile Proposal ${propNo}`,
+          submittedByName: currentUser.full_name,
+          submittedByRole: currentUser.role,
+          referenceNo: propNo,
+          investorOrVendor: targetInvName,
+          amount: Number(principal),
+          documentName: kycUploads.map((k) => `${k.customName?.trim() || k.label}: ${k.name}`).join(', ') || undefined,
+          notes: `Submitted via Android App (${pl?.name || 'Custom Plan'})`,
+        });
+      }
 
       await onSubmitted();
-      Alert.alert('Proposal Submitted', `Proposal ${propNo} sent to admins & notifications dispatched.`);
+      Alert.alert(
+        submitMode === 'draft' ? 'Saved as Draft' : 'Proposal Submitted',
+        submitMode === 'draft'
+          ? `Proposal ${propNo} saved as Draft. Open it from the DRAFT tab to print Pre-Sign Proposal & Agreement, collect signatures, upload, and submit to Admin.`
+          : `Proposal ${propNo} sent to admins & notifications dispatched.`
+      );
       resetAndClose();
     } catch (err: unknown) {
       Alert.alert('Submission Failed', err instanceof Error ? err.message : 'Unable to submit proposal');
@@ -908,11 +915,40 @@ export function ProposalWizardModal({
                   <Text style={{ fontWeight: '800', color: NGZ_THEME.lime }}>Continue Step →</Text>
                 </TouchableOpacity>
               ) : (
-                <TouchableOpacity disabled={busy} onPress={() => void handleSubmit()} style={{ flex: 1.5, backgroundColor: NGZ_THEME.lime, borderRadius: 14, paddingVertical: 13, alignItems: 'center' }}>
-                  <Text style={{ fontWeight: '800', color: NGZ_THEME.forest }}>
-                    {busy ? 'Submitting...' : 'Submit Directly to Admin'}
-                  </Text>
-                </TouchableOpacity>
+                <View style={{ flex: 2, flexDirection: 'row', gap: 8 }}>
+                  <TouchableOpacity
+                    disabled={busy}
+                    onPress={() => void handleSubmit('draft')}
+                    style={{
+                      flex: 1,
+                      backgroundColor: NGZ_THEME.amberBg,
+                      borderWidth: 1,
+                      borderColor: '#F59E0B',
+                      borderRadius: 14,
+                      paddingVertical: 13,
+                      alignItems: 'center',
+                    }}
+                  >
+                    <Text style={{ fontWeight: '800', color: NGZ_THEME.amberInk, fontSize: 12.5 }}>
+                      {busy ? 'Saving...' : 'Save as Draft'}
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    disabled={busy}
+                    onPress={() => void handleSubmit('submit')}
+                    style={{
+                      flex: 1.15,
+                      backgroundColor: NGZ_THEME.lime,
+                      borderRadius: 14,
+                      paddingVertical: 13,
+                      alignItems: 'center',
+                    }}
+                  >
+                    <Text style={{ fontWeight: '900', color: NGZ_THEME.forest, fontSize: 12.5 }}>
+                      {busy ? 'Submitting...' : 'Submit to Admin'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
               )}
             </View>
           </ScrollView>

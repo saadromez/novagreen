@@ -425,8 +425,8 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
     }
   };
 
-  const handleCreateProposal = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleCreateProposal = async (e?: React.FormEvent, saveAsDraft = false) => {
+    e?.preventDefault();
     if (!currentUser) return;
     setBusy(true);
     setFeedback(null);
@@ -456,7 +456,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
       const maturityDate = matDateObj.toISOString().slice(0, 10);
 
       const propNo = `PROP-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
-      const initialStatus: ProposalStatus = 'pending_admin';
+      const initialStatus: ProposalStatus = saveAsDraft ? 'draft' : 'pending_admin';
 
       const sb = getSupabaseBrowser();
 
@@ -1827,13 +1827,23 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                       Continue Step {createStep + 1} →
                     </button>
                   ) : (
-                    <button
-                      type="submit"
-                      disabled={busy}
-                      className="px-5 py-2.5 rounded-xl bg-[#0D4A1F] hover:bg-[#083615] text-[#C4E344] text-sm font-extrabold cursor-pointer disabled:opacity-50"
-                    >
-                      {busy ? 'Optimizing & Submitting...' : 'Submit Investment Proposal'}
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleCreateProposal(undefined, true)}
+                        className="px-4 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-sm font-extrabold cursor-pointer disabled:opacity-50"
+                      >
+                        {busy ? 'Saving...' : 'Save as Draft (Print & Sign First)'}
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={busy}
+                        className="px-5 py-2.5 rounded-xl bg-[#0D4A1F] hover:bg-[#083615] text-[#C4E344] text-sm font-extrabold cursor-pointer disabled:opacity-50"
+                      >
+                        {busy ? 'Optimizing & Submitting...' : 'Submit to Admin Now'}
+                      </button>
+                    </div>
                   )}
                 </div>
               </div>
@@ -3307,20 +3317,23 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                     </div>
                   )}
 
-                  {selectedProposal.status === 'returned' &&
+                  {(selectedProposal.status === 'draft' || selectedProposal.status === 'returned') &&
                     (currentUser?.id === selectedProposal.bdo_id ||
-                      canPerform(permissions, 'proposals', 'create')) && (
-                      <div className="p-4 rounded-xl bg-amber-50 border border-amber-300 space-y-3">
-                        <div className="text-xs font-bold text-amber-900">
-                          Returned for Re-do — Attach corrected document(s) above if needed, then resubmit for approval.
+                      canPerform(permissions, 'proposals', 'create') ||
+                      canPerform(permissions, 'proposals', 'approve_admin')) && (
+                      <div className={`p-4 rounded-xl border space-y-3 ${selectedProposal.status === 'draft' ? 'bg-emerald-50 border-emerald-300' : 'bg-amber-50 border-amber-300'}`}>
+                        <div className={`text-xs font-bold ${selectedProposal.status === 'draft' ? 'text-emerald-900' : 'text-amber-900'}`}>
+                          {selectedProposal.status === 'draft'
+                            ? 'DRAFT PROPOSAL — Download & print the Pre-Sign Proposal above, collect signatures, upload the signed copy, then submit to Admin for Approval.'
+                            : 'Returned for Re-do — Attach corrected document(s) above if needed, then resubmit for approval.'}
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
                           <input
                             type="text"
-                            placeholder="Correction notes for reviewer (optional)..."
+                            placeholder={selectedProposal.status === 'draft' ? 'Submission notes for Admin (optional)...' : 'Correction notes for reviewer (optional)...'}
                             value={remarks}
                             onChange={(e) => setRemarks(e.target.value)}
-                            className="flex-1 min-w-[220px] rounded-xl border border-amber-200 bg-white px-3 py-2 text-xs text-slate-900"
+                            className="flex-1 min-w-[220px] rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900"
                           />
                           <button
                             type="button"
@@ -3329,7 +3342,11 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0D4A1F] hover:bg-[#083615] text-[#C4E344] text-xs font-bold cursor-pointer disabled:opacity-50"
                           >
                             <CheckCircle2 className="w-4 h-4" />
-                            {busy ? 'Resubmitting...' : 'Resubmit for Approval'}
+                            {busy
+                              ? 'Submitting...'
+                              : selectedProposal.status === 'draft'
+                              ? 'Submit Draft to Admin for Approval'
+                              : 'Resubmit for Approval'}
                           </button>
                         </div>
                       </div>

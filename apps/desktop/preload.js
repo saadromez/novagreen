@@ -2,7 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('novagreenDesktop', {
   platform: process.platform,
-  appVersion: '1.2.1',
+  appVersion: '1.2.2',
   isDesktop: true,
   getAppVersion: () => ipcRenderer.invoke('desktop:get-app-version'),
   getUpdateStatus: () => ipcRenderer.invoke('desktop:get-update-status'),

@@ -95,6 +95,7 @@ import {
   MobileCompanyProfilePanel,
   MobileUsersManagerPanel,
 } from './src/components/AdminUsersAndCompanyPanels';
+import { SignaturePadModal, type DrawnSignaturesMap } from './src/components/SignaturePadModal';
 import {
   buildMobilePreSignAgreementHtml,
   buildMobilePreSignProposalHtml,
@@ -140,13 +141,19 @@ export default function App() {
   >({});
   const [reuploadBusyKey, setReuploadBusyKey] = useState<string | null>(null);
   const [reuploadedKeys, setReuploadedKeys] = useState<Record<string, boolean>>({});
+  const [drawnSigsByProposal, setDrawnSigsByProposal] = useState<Record<string, DrawnSignaturesMap>>({});
+  const [sigPadTarget, setSigPadTarget] = useState<{
+    proposalId: string;
+    role: 'investorSvg' | 'bdoSvg' | 'managerSvg';
+    title: string;
+  } | null>(null);
 
   // Navigation & Filters
   const [activeTab, setActiveTab] = useState<MobileTabId>('home');
   const [adminSub, setAdminSub] = useState<AdminSubId>('menu');
   const [searchText, setSearchText] = useState('');
   const [homeLookupText, setHomeLookupText] = useState('');
-  const [proposalFilter, setProposalFilter] = useState<'all' | 'ongoing' | 'pending' | 'returned' | 'terminated' | 'matured' | 'rejected'>('all');
+  const [proposalFilter, setProposalFilter] = useState<'all' | 'draft' | 'ongoing' | 'pending' | 'returned' | 'terminated' | 'matured' | 'rejected'>('all');
   const [terminatedMap, setTerminatedMap] = useState<Record<string, { netRefundable?: number; reason?: string }>>({});
   const [paymentsMap, setPaymentsMap] = useState<Record<string, Array<{ id: string; receiptNo: string; amount: number; paymentKind: string; paidAt: string; paymentMethod: string; referenceNo?: string | null; notes?: string | null; receivedBy?: string }>>>({});
   const [mobilePayOpen, setMobilePayOpen] = useState(false);
@@ -429,7 +436,7 @@ export default function App() {
         }
       }
 
-      const nativeAppVer = '1.2.1';
+      const nativeAppVer = '1.2.2';
       const storedDeltaVer = (await AsyncStorage.getItem('ng_mobile_delta_ver')) || nativeAppVer;
       const cmpVer = (a: string, b: string) => {
         const pa = a.split('.').map((n) => parseInt(n, 10) || 0);
@@ -1088,6 +1095,7 @@ export default function App() {
         ((br?.region_id && u.region_id === br.region_id) || (reg?.zone_id && u.zone_id === reg.zone_id))
     );
     const agrNo = agreementMap[prop.id];
+    const drawnSigs = drawnSigsByProposal[prop.id];
     const html =
       kind === 'proposal'
         ? buildMobilePreSignProposalHtml({
@@ -1099,6 +1107,7 @@ export default function App() {
             bdo: bdoUser,
             zmOrRm: zmUser,
             agreementNo: agrNo,
+            signatures: drawnSigs,
           })
         : buildMobilePreSignAgreementHtml({
             proposal: prop,
@@ -1108,6 +1117,7 @@ export default function App() {
             branch: br,
             bdo: bdoUser,
             agreementNo: agrNo,
+            signatures: drawnSigs,
           });
     const jobName =
       kind === 'proposal'
@@ -1405,6 +1415,7 @@ export default function App() {
       const isOngoing = p.status === 'approved' && !isTerminated && p.maturity_date >= todayIso;
       const isMatured = p.status === 'approved' && !isTerminated && p.maturity_date < todayIso;
 
+      if (proposalFilter === 'draft' && p.status !== 'draft') return false;
       if (proposalFilter === 'ongoing' && !isOngoing) return false;
       if (proposalFilter === 'pending' && !p.status.startsWith('pending')) return false;
       if (proposalFilter === 'returned' && p.status !== 'returned') return false;
@@ -2174,6 +2185,7 @@ export default function App() {
                   {(
                     [
                       { id: 'all', label: 'ALL' },
+                      { id: 'draft', label: 'DRAFT' },
                       { id: 'ongoing', label: 'ONGOING' },
                       { id: 'pending', label: 'PENDING' },
                       { id: 'returned', label: 'RETURNED' },
@@ -3334,8 +3346,46 @@ export default function App() {
                             Pre-Sign Documents (Print / Save PDF to Sign &amp; Upload)
                           </Text>
                           <Text style={{ fontSize: 11.5, color: NGZ_THEME.muted }}>
-                            Filled with Proposer, Nominee, Bank &amp; Plan details. Print or Save as PDF, collect signatures, then upload below.
+                            Optionally draw signatures on screen below, then tap Print / Save as PDF (signatures auto-embed on the PDF), or print blank &amp; sign on paper.
                           </Text>
+                          <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+                            {(
+                              [
+                                { role: 'investorSvg' as const, label: 'Sign Investor', title: 'Investor / Proposer Signature' },
+                                { role: 'bdoSvg' as const, label: 'Sign BDO', title: 'BDO Signature' },
+                                { role: 'managerSvg' as const, label: 'Sign BM/RM/ZM', title: 'Manager (BM / RM / ZM) Signature' },
+                              ]
+                            ).map((s) => {
+                              const hasSig = Boolean(drawnSigsByProposal[selectedProposal.id]?.[s.role]);
+                              return (
+                                <TouchableOpacity
+                                  key={s.role}
+                                  onPress={() =>
+                                    setSigPadTarget({
+                                      proposalId: selectedProposal.id,
+                                      role: s.role,
+                                      title: s.title,
+                                    })
+                                  }
+                                  style={{
+                                    flex: 1,
+                                    minWidth: 96,
+                                    backgroundColor: hasSig ? '#DCFCE7' : '#FFFFFF',
+                                    borderWidth: 1,
+                                    borderColor: hasSig ? '#16A34A' : '#86EFAC',
+                                    borderRadius: 10,
+                                    paddingVertical: 8,
+                                    paddingHorizontal: 6,
+                                    alignItems: 'center',
+                                  }}
+                                >
+                                  <Text style={{ fontSize: 11, fontWeight: '800', color: NGZ_THEME.forest }}>
+                                    {hasSig ? `✓ ${s.label}` : `✍ ${s.label}`}
+                                  </Text>
+                                </TouchableOpacity>
+                              );
+                            })}
+                          </View>
                           <View style={{ flexDirection: 'row', gap: 8 }}>
                             <TouchableOpacity
                               onPress={() => void printPreSignDocument('proposal', selectedProposal)}
@@ -4334,6 +4384,86 @@ export default function App() {
                                 </TouchableOpacity>
                               )}
                             </View>
+                          </View>
+                        )}
+
+                        {selectedProposal.status === 'draft' && (
+                          <View
+                            style={[
+                              styles.detailBox,
+                              { backgroundColor: '#F0FDF4', borderColor: '#86EFAC', gap: 10 },
+                            ]}
+                          >
+                            <Text style={{ fontWeight: '900', fontSize: 13, color: NGZ_THEME.forest }}>
+                              DRAFT PROPOSAL — Print, Sign, Upload &amp; Submit to Admin
+                            </Text>
+                            <Text style={{ fontSize: 11.5, color: NGZ_THEME.muted }}>
+                              1. Tap &quot;Pre-Sign Proposal (PDF)&quot; above to print/save &amp; collect Investor / BDO / BM / RM / ZM signatures.{'\n'}
+                              2. Snap or pick the signed copy below, then submit to Admin for approval.
+                            </Text>
+                            <View style={{ flexDirection: 'row', gap: 8 }}>
+                              <TouchableOpacity
+                                onPress={() => void pickProposalAgreementPhoto(true)}
+                                style={{
+                                  flex: 1,
+                                  backgroundColor: NGZ_THEME.limeSoft,
+                                  borderRadius: 10,
+                                  paddingVertical: 9,
+                                  alignItems: 'center',
+                                }}
+                              >
+                                <Text style={{ fontSize: 12, fontWeight: '800', color: NGZ_THEME.forest }}>
+                                  Snap Signed Copy
+                                </Text>
+                              </TouchableOpacity>
+                              <TouchableOpacity
+                                onPress={() => void pickProposalAgreementPhoto(false)}
+                                style={{
+                                  flex: 1,
+                                  backgroundColor: '#FFFFFF',
+                                  borderWidth: 1,
+                                  borderColor: NGZ_THEME.border,
+                                  borderRadius: 10,
+                                  paddingVertical: 9,
+                                  alignItems: 'center',
+                                }}
+                              >
+                                <Text style={{ fontSize: 12, fontWeight: '700', color: NGZ_THEME.ink }}>
+                                  Pick from Gallery
+                                </Text>
+                              </TouchableOpacity>
+                            </View>
+                            {approvalSignedPhoto && (
+                              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#FFFFFF', padding: 8, borderRadius: 10, borderWidth: 1, borderColor: '#BBF7D0' }}>
+                                <Text style={{ fontSize: 11.5, fontWeight: '700', color: NGZ_THEME.forest, flex: 1 }} numberOfLines={1}>
+                                  Attached: {approvalSignedPhoto.name}
+                                </Text>
+                                <TouchableOpacity onPress={() => setApprovalSignedPhoto(null)}>
+                                  <Text style={{ fontSize: 11, fontWeight: '800', color: NGZ_THEME.roseInk }}>Remove</Text>
+                                </TouchableOpacity>
+                              </View>
+                            )}
+                            <TextInput
+                              placeholder="Submission notes for Admin (optional)..."
+                              placeholderTextColor={NGZ_THEME.subtle}
+                              value={reviewRemarks}
+                              onChangeText={setReviewRemarks}
+                              style={[styles.input, { paddingVertical: 10, backgroundColor: '#FFFFFF' }]}
+                            />
+                            <TouchableOpacity
+                              disabled={actionBusy}
+                              onPress={() => void handleProposalAction(selectedProposal, 'submit')}
+                              style={{
+                                backgroundColor: NGZ_THEME.forest,
+                                borderRadius: 12,
+                                paddingVertical: 13,
+                                alignItems: 'center',
+                              }}
+                            >
+                              <Text style={{ color: NGZ_THEME.lime, fontWeight: '900', fontSize: 13 }}>
+                                {actionBusy ? 'Submitting to Admin...' : 'Submit Draft to Admin for Approval'}
+                              </Text>
+                            </TouchableOpacity>
                           </View>
                         )}
 
@@ -5397,6 +5527,22 @@ export default function App() {
           )}
         </View>
       </Modal>
+
+      <SignaturePadModal
+        visible={Boolean(sigPadTarget)}
+        title={sigPadTarget?.title || 'Draw Signature'}
+        onClose={() => setSigPadTarget(null)}
+        onSave={(svgMarkup) => {
+          if (!sigPadTarget) return;
+          setDrawnSigsByProposal((prev) => ({
+            ...prev,
+            [sigPadTarget.proposalId]: {
+              ...(prev[sigPadTarget.proposalId] || {}),
+              [sigPadTarget.role]: svgMarkup,
+            },
+          }));
+        }}
+      />
     </SafeAreaView>
   );
 }

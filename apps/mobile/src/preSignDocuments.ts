@@ -82,6 +82,12 @@ function computePaymentStructureSummary(proposal: Proposal): {
   };
 }
 
+export interface MobilePreSignSignatures {
+  investorSvg?: string;
+  bdoSvg?: string;
+  managerSvg?: string;
+}
+
 export function buildMobilePreSignProposalHtml(params: {
   proposal: Proposal;
   investor?: Investor;
@@ -91,8 +97,9 @@ export function buildMobilePreSignProposalHtml(params: {
   bdo?: UserProfile;
   zmOrRm?: UserProfile;
   agreementNo?: string;
+  signatures?: MobilePreSignSignatures;
 }): string {
-  const { proposal, investor, nominees, plan, branch, bdo, zmOrRm, agreementNo } = params;
+  const { proposal, investor, nominees, plan, branch, bdo, zmOrRm, agreementNo, signatures } = params;
   const ps = computePaymentStructureSummary(proposal);
   const effectiveNominees: MobileNomineeRow[] =
     nominees.length > 0
@@ -130,8 +137,9 @@ export function buildMobilePreSignProposalHtml(params: {
   td, th { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; vertical-align: top; }
   th { background: #f8fafc; font-weight: 700; width: 28%; color: #334155; }
   .sigs { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 22px; page-break-inside: avoid; }
-  .sig-box { border: 1px solid #94a3b8; border-radius: 6px; padding: 10px 12px; min-height: 74px; }
-  .sig-title { font-weight: 800; color: #0D4A1F; font-size: 11px; margin-bottom: 32px; }
+  .sig-box { border: 1px solid #94a3b8; border-radius: 6px; padding: 10px 12px; min-height: 84px; }
+  .sig-title { font-weight: 800; color: #0D4A1F; font-size: 11px; margin-bottom: 6px; }
+  .sig-pad { min-height: 52px; display: flex; align-items: flex-end; }
   .sig-line { border-top: 1px dashed #64748b; padding-top: 4px; font-size: 10px; color: #475569; }
   .note { background: #FFFBEB; border: 1px solid #FDE68A; padding: 8px 10px; border-radius: 6px; font-size: 10.5px; color: #78350F; margin-top: 10px; }
 </style>
@@ -195,18 +203,22 @@ export function buildMobilePreSignProposalHtml(params: {
   <div class="sigs">
     <div class="sig-box">
       <div class="sig-title">1. Proposer / Investor Signature</div>
+      <div class="sig-pad">${signatures?.investorSvg || ''}</div>
       <div class="sig-line">Name: ${esc(investor?.full_name)} &nbsp;|&nbsp; Date: ____/____/20____</div>
     </div>
     <div class="sig-box">
       <div class="sig-title">2. Business Development Officer (BDO)</div>
+      <div class="sig-pad">${signatures?.bdoSvg || ''}</div>
       <div class="sig-line">Name: ${esc(bdo?.full_name || '__________________')} &nbsp;|&nbsp; Date: ____/____/20____</div>
     </div>
     <div class="sig-box">
-      <div class="sig-title">3. Zonal / Regional Manager (ZM / RM) Review</div>
+      <div class="sig-title">3. Zonal / Regional / Branch Manager Review</div>
+      <div class="sig-pad">${signatures?.managerSvg || ''}</div>
       <div class="sig-line">Name: ${esc(zmOrRm?.full_name || '__________________')} &nbsp;|&nbsp; Date: ____/____/20____</div>
     </div>
     <div class="sig-box">
       <div class="sig-title">4. Head Office / Admin Approval &amp; Seal</div>
+      <div class="sig-pad"></div>
       <div class="sig-line">Authorized Signatory &nbsp;|&nbsp; Date: ____/____/20____</div>
     </div>
   </div>
@@ -222,8 +234,9 @@ export function buildMobilePreSignAgreementHtml(params: {
   branch?: Branch;
   bdo?: UserProfile;
   agreementNo?: string;
+  signatures?: MobilePreSignSignatures;
 }): string {
-  const { proposal, investor, nominees, plan, branch, bdo, agreementNo } = params;
+  const { proposal, investor, nominees, plan, branch, bdo, agreementNo, signatures } = params;
   const ps = computePaymentStructureSummary(proposal);
   const invExt = investor as unknown as {
     dob?: string | null;
@@ -258,8 +271,9 @@ export function buildMobilePreSignAgreementHtml(params: {
   th { background: #f8fafc; width: 32%; color: #334155; }
   .clause { margin-bottom: 8px; text-align: justify; }
   .sigs { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 22px; font-family: Arial, sans-serif; page-break-inside: avoid; }
-  .sig-box { border: 1px solid #94a3b8; border-radius: 6px; padding: 10px 12px; min-height: 78px; }
-  .sig-title { font-weight: 800; color: #0D4A1F; font-size: 11px; margin-bottom: 34px; }
+  .sig-box { border: 1px solid #94a3b8; border-radius: 6px; padding: 10px 12px; min-height: 86px; }
+  .sig-title { font-weight: 800; color: #0D4A1F; font-size: 11px; margin-bottom: 6px; }
+  .sig-pad { min-height: 52px; display: flex; align-items: flex-end; }
   .sig-line { border-top: 1px dashed #64748b; padding-top: 4px; font-size: 10px; color: #475569; }
 </style>
 </head>
@@ -300,18 +314,22 @@ export function buildMobilePreSignAgreementHtml(params: {
   <div class="sigs">
     <div class="sig-box">
       <div class="sig-title">Investor Signature</div>
+      <div class="sig-pad">${signatures?.investorSvg || ''}</div>
       <div class="sig-line">Name: ${esc(investor?.full_name)} &nbsp;|&nbsp; NIC: ${esc(investor?.nic_or_passport)}</div>
     </div>
     <div class="sig-box">
       <div class="sig-title">For &amp; On Behalf of Nova Green Zest (Pvt) Ltd.</div>
+      <div class="sig-pad"></div>
       <div class="sig-line">Authorized Director / Company Seal &nbsp;|&nbsp; Date: ____/____/20____</div>
     </div>
     <div class="sig-box">
       <div class="sig-title">Witness 1 (BDO / Branch Officer)</div>
+      <div class="sig-pad">${signatures?.bdoSvg || ''}</div>
       <div class="sig-line">Name: ${esc(bdo?.full_name || '__________________')} &nbsp;|&nbsp; NIC: ________________</div>
     </div>
     <div class="sig-box">
-      <div class="sig-title">Witness 2 (ZM / RM / Witness)</div>
+      <div class="sig-title">Witness 2 (ZM / RM / BM)</div>
+      <div class="sig-pad">${signatures?.managerSvg || ''}</div>
       <div class="sig-line">Name: __________________ &nbsp;|&nbsp; NIC: ________________</div>
     </div>
   </div>
