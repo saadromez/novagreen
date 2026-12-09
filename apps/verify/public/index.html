@@ -7,10 +7,13 @@
   <link rel="icon" href="/ngz-logo.png" type="image/png" />
   <style>
     :root {
+      --emerald-deep: #091d14;
       --emerald: #143627;
-      --emerald-light: #1f4f3a;
-      --gold: #b4924c;
-      --gold-soft: #f3e5c0;
+      --emerald-mid: #1c4a35;
+      --emerald-light: #256146;
+      --gold: #c6a152;
+      --gold-dark: #9a7b3c;
+      --gold-soft: #f5e6be;
       --cream: #fcfbf7;
       --ink: #1c1917;
       --muted: #57534e;
@@ -30,172 +33,582 @@
 
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-      background: linear-gradient(160deg, #0d261b 0%, #143627 45%, #1c4432 100%);
+      background: radial-gradient(circle at 18% 15%, #1d4d37 0%, #102d20 42%, #07160f 100%);
       color: var(--ink);
       min-height: 100vh;
-      padding: 20px 14px 36px;
+      padding: 24px 14px 44px;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: flex-start;
+      overflow-x: hidden;
+      position: relative;
+    }
+
+    /* Ambient animated background orbs & botanical shimmer */
+    .bg-scene {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+      z-index: 0;
+    }
+
+    .orb {
+      position: absolute;
+      border-radius: 50%;
+      filter: blur(60px);
+      opacity: 0.32;
+      animation: floatOrb 16s ease-in-out infinite alternate;
+    }
+
+    .orb-1 {
+      width: 340px;
+      height: 340px;
+      background: radial-gradient(circle, #c6a152 0%, transparent 70%);
+      top: -90px;
+      left: -80px;
+      animation-duration: 18s;
+    }
+
+    .orb-2 {
+      width: 420px;
+      height: 420px;
+      background: radial-gradient(circle, #2a7a55 0%, transparent 70%);
+      bottom: -140px;
+      right: -100px;
+      animation-duration: 22s;
+      animation-delay: -6s;
+    }
+
+    .orb-3 {
+      width: 240px;
+      height: 240px;
+      background: radial-gradient(circle, #d9b664 0%, transparent 72%);
+      top: 45%;
+      right: 12%;
+      opacity: 0.16;
+      animation-duration: 14s;
+      animation-delay: -3s;
+    }
+
+    .bg-grid {
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(198, 161, 82, 0.05) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(198, 161, 82, 0.05) 1px, transparent 1px);
+      background-size: 42px 42px;
+      mask-image: radial-gradient(ellipse at center, black 35%, transparent 80%);
+      -webkit-mask-image: radial-gradient(ellipse at center, black 35%, transparent 80%);
+    }
+
+    @keyframes floatOrb {
+      0% { transform: translate3d(0, 0, 0) scale(1); }
+      50% { transform: translate3d(28px, 20px, 0) scale(1.08); }
+      100% { transform: translate3d(-18px, 34px, 0) scale(0.96); }
+    }
+
+    /* Main Luxury Card */
+    .card-wrap {
+      position: relative;
+      z-index: 2;
+      width: 100%;
+      max-width: 580px;
+      animation: cardEnter 0.7s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+
+    @keyframes cardEnter {
+      0% { opacity: 0; transform: translateY(26px) scale(0.97); }
+      100% { opacity: 1; transform: translateY(0) scale(1); }
     }
 
     .card {
       width: 100%;
-      max-width: 560px;
       background: #ffffff;
-      border-radius: 14px;
+      border-radius: 18px;
       border: 2px solid var(--gold);
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+      box-shadow:
+        0 28px 70px rgba(0, 0, 0, 0.45),
+        0 0 0 1px rgba(245, 230, 190, 0.25),
+        0 0 40px rgba(198, 161, 82, 0.14);
+      overflow: hidden;
+      position: relative;
+    }
+
+    /* Header with subtle metallic sheen */
+    .header {
+      background: linear-gradient(180deg, #fffdf8 0%, #f8f4e8 100%);
+      padding: 26px 22px 20px;
+      text-align: center;
+      border-bottom: 1.5px solid var(--gold);
+      position: relative;
       overflow: hidden;
     }
 
-    .header {
-      background: var(--cream);
-      padding: 22px 22px 18px;
-      text-align: center;
-      border-bottom: 1.5px solid var(--gold);
+    .header::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: -120%;
+      width: 65%;
+      height: 100%;
+      background: linear-gradient(105deg, transparent 20%, rgba(255, 255, 255, 0.72) 50%, transparent 80%);
+      animation: goldSweep 5.5s ease-in-out infinite;
+      pointer-events: none;
+    }
+
+    @keyframes goldSweep {
+      0%, 55% { left: -120%; }
+      100% { left: 160%; }
+    }
+
+    .logo-ring {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 82px;
+      height: 82px;
+      border-radius: 50%;
+      background: #ffffff;
+      border: 1.5px solid rgba(198, 161, 82, 0.55);
+      box-shadow: 0 8px 22px rgba(20, 54, 39, 0.12);
+      margin-bottom: 10px;
+      position: relative;
+      animation: logoFloat 4.5s ease-in-out infinite;
+    }
+
+    .logo-ring::before {
+      content: "";
+      position: absolute;
+      inset: -5px;
+      border-radius: 50%;
+      border: 1px dashed rgba(198, 161, 82, 0.45);
+      animation: slowSpin 26s linear infinite;
+    }
+
+    @keyframes logoFloat {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-4px); }
+    }
+
+    @keyframes slowSpin {
+      to { transform: rotate(360deg); }
     }
 
     .logo {
-      width: 68px;
-      height: 68px;
+      width: 62px;
+      height: 62px;
       object-fit: contain;
-      margin-bottom: 8px;
     }
 
     .company-name {
       font-family: Georgia, "Times New Roman", serif;
-      font-size: 20px;
+      font-size: 20.5px;
       font-weight: 700;
       color: var(--emerald);
-      letter-spacing: 0.4px;
+      letter-spacing: 0.5px;
     }
 
     .tagline {
       font-size: 10px;
       font-weight: 700;
-      letter-spacing: 3px;
-      color: #9a7b3c;
-      margin-top: 4px;
+      letter-spacing: 3.4px;
+      color: var(--gold-dark);
+      margin-top: 5px;
       text-transform: uppercase;
     }
 
     .portal-bar {
-      background: var(--emerald);
+      background: linear-gradient(90deg, #102c20 0%, #17402e 50%, #102c20 100%);
       color: var(--gold-soft);
       text-align: center;
-      padding: 10px 16px;
-      font-size: 12px;
+      padding: 11px 16px;
+      font-size: 11.5px;
       font-weight: 700;
-      letter-spacing: 1.2px;
+      letter-spacing: 1.6px;
       text-transform: uppercase;
-    }
-
-    .body {
-      padding: 22px;
-    }
-
-    .status-banner {
-      border-radius: 10px;
-      padding: 14px 16px;
-      margin-bottom: 18px;
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      border: 1.5px solid transparent;
-    }
-
-    .status-ok { background: var(--ok-bg); color: var(--ok-fg); border-color: var(--ok-bd); }
-    .status-warn { background: var(--warn-bg); color: var(--warn-fg); border-color: var(--warn-bd); }
-    .status-err { background: var(--err-bg); color: var(--err-fg); border-color: var(--err-bd); }
-
-    .status-icon {
-      width: 36px;
-      height: 36px;
-      border-radius: 999px;
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 18px;
-      font-weight: 800;
-      flex-shrink: 0;
+      gap: 8px;
+      position: relative;
     }
-    .status-ok .status-icon { background: #059669; color: #fff; }
-    .status-warn .status-icon { background: #d97706; color: #fff; }
-    .status-err .status-icon { background: #dc2626; color: #fff; }
 
-    .status-title { font-size: 14px; font-weight: 800; letter-spacing: 0.3px; }
-    .status-sub { font-size: 12px; opacity: 0.9; margin-top: 2px; }
+    .live-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #34d399;
+      box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.7);
+      animation: livePulse 2s infinite;
+    }
 
+    @keyframes livePulse {
+      0% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.75); }
+      70% { box-shadow: 0 0 0 8px rgba(52, 211, 153, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0); }
+    }
+
+    .body {
+      padding: 24px 22px 22px;
+      position: relative;
+    }
+
+    /* Confetti burst canvas inside card */
+    .sparkle-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+      z-index: 10;
+    }
+
+    .sparkle {
+      position: absolute;
+      width: 7px;
+      height: 7px;
+      border-radius: 2px;
+      opacity: 0;
+      animation: sparkleBurst 1.15s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    @keyframes sparkleBurst {
+      0% {
+        opacity: 1;
+        transform: translate(0, 0) scale(0.5) rotate(0deg);
+      }
+      75% { opacity: 1; }
+      100% {
+        opacity: 0;
+        transform: translate(var(--dx), var(--dy)) scale(1.1) rotate(var(--rot));
+      }
+    }
+
+    /* Creative Radar Scanner Loader */
+    .scanner-wrap {
+      text-align: center;
+      padding: 28px 12px 24px;
+    }
+
+    .scanner-box {
+      width: 96px;
+      height: 96px;
+      margin: 0 auto 18px;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .scanner-ring {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      border: 2.5px solid rgba(20, 54, 39, 0.12);
+      border-top-color: var(--gold);
+      border-right-color: var(--emerald);
+      animation: spin 1.1s linear infinite;
+    }
+
+    .scanner-ring-2 {
+      position: absolute;
+      inset: 9px;
+      border-radius: 50%;
+      border: 2px dashed rgba(198, 161, 82, 0.55);
+      animation: spinReverse 3.2s linear infinite;
+    }
+
+    .scanner-doc {
+      width: 40px;
+      height: 48px;
+      border-radius: 6px;
+      background: #f5f5f4;
+      border: 1.5px solid var(--emerald);
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 5px;
+      padding: 7px;
+    }
+
+    .scanner-doc span {
+      display: block;
+      height: 3px;
+      background: #cbd5e1;
+      border-radius: 2px;
+    }
+
+    .scanner-doc span:first-child { width: 70%; background: var(--gold); }
+    .scanner-doc span:last-child { width: 55%; }
+
+    .scanner-beam {
+      position: absolute;
+      left: 0;
+      right: 0;
+      height: 3px;
+      background: linear-gradient(90deg, transparent, #10b981, var(--gold), #10b981, transparent);
+      box-shadow: 0 0 10px #10b981;
+      animation: scanBeam 1.25s ease-in-out infinite alternate;
+    }
+
+    @keyframes scanBeam {
+      0% { top: 4px; }
+      100% { top: calc(100% - 7px); }
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @keyframes spinReverse { to { transform: rotate(-360deg); } }
+
+    .scanner-title {
+      font-size: 15px;
+      font-weight: 800;
+      color: var(--emerald);
+      letter-spacing: 0.2px;
+    }
+
+    .scanner-step {
+      font-size: 12.5px;
+      color: var(--muted);
+      margin-top: 5px;
+      min-height: 18px;
+      transition: opacity 0.2s;
+    }
+
+    /* Status Banners */
+    .status-banner {
+      border-radius: 12px;
+      padding: 15px 16px;
+      margin-bottom: 18px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      border: 1.5px solid transparent;
+      animation: popIn 0.5s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+
+    .status-ok {
+      background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%);
+      color: var(--ok-fg);
+      border-color: var(--ok-bd);
+      box-shadow: 0 8px 24px rgba(5, 150, 105, 0.12);
+    }
+
+    .status-warn {
+      background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+      color: var(--warn-fg);
+      border-color: var(--warn-bd);
+    }
+
+    .status-err {
+      background: linear-gradient(135deg, #fef2f2 0%, #fee2e2 100%);
+      color: var(--err-fg);
+      border-color: var(--err-bd);
+      animation: shakeX 0.5s ease-in-out both;
+    }
+
+    @keyframes popIn {
+      0% { opacity: 0; transform: scale(0.94) translateY(8px); }
+      100% { opacity: 1; transform: scale(1) translateY(0); }
+    }
+
+    @keyframes shakeX {
+      0%, 100% { transform: translateX(0); }
+      18% { transform: translateX(-7px); }
+      36% { transform: translateX(7px); }
+      54% { transform: translateX(-5px); }
+      72% { transform: translateX(4px); }
+      88% { transform: translateX(-2px); }
+    }
+
+    /* Animated SVG Checkmark Seal */
+    .badge-seal {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      position: relative;
+    }
+
+    .status-ok .badge-seal {
+      background: linear-gradient(135deg, #10b981, #047857);
+      color: #fff;
+      box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55);
+      animation: sealPulse 2.2s ease-out infinite;
+    }
+
+    .status-warn .badge-seal { background: #d97706; color: #fff; font-size: 20px; font-weight: 800; }
+    .status-err .badge-seal { background: #dc2626; color: #fff; font-size: 20px; font-weight: 800; }
+
+    @keyframes sealPulse {
+      0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55); }
+      70% { box-shadow: 0 0 0 12px rgba(16, 185, 129, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+    }
+
+    .check-svg {
+      width: 24px;
+      height: 24px;
+      stroke: #ffffff;
+      stroke-width: 3.2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      fill: none;
+    }
+
+    .check-path {
+      stroke-dasharray: 42;
+      stroke-dashoffset: 42;
+      animation: drawCheck 0.65s 0.15s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    @keyframes drawCheck {
+      to { stroke-dashoffset: 0; }
+    }
+
+    .status-title { font-size: 14.5px; font-weight: 800; letter-spacing: 0.35px; }
+    .status-sub { font-size: 12px; opacity: 0.92; margin-top: 2px; line-height: 1.4; }
+
+    /* Highlighted Amount Hero Card */
     .amount-box {
-      background: var(--emerald);
+      background: linear-gradient(135deg, #102e21 0%, #194732 60%, #123324 100%);
       color: var(--gold-soft);
-      border-radius: 10px;
-      padding: 16px 18px;
+      border-radius: 12px;
+      border: 1px solid rgba(198, 161, 82, 0.45);
+      padding: 18px 18px;
       margin-bottom: 18px;
       display: flex;
       justify-content: space-between;
       align-items: center;
       gap: 12px;
+      position: relative;
+      overflow: hidden;
+      animation: slideUpFade 0.55s 0.08s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+
+    .amount-box::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: -100%;
+      width: 55%;
+      height: 100%;
+      background: linear-gradient(105deg, transparent 20%, rgba(245, 230, 190, 0.16) 50%, transparent 80%);
+      animation: goldSweep 4.8s 1s ease-in-out infinite;
+      pointer-events: none;
     }
 
     .amount-label {
-      font-size: 11px;
+      font-size: 10.5px;
       text-transform: uppercase;
-      letter-spacing: 1px;
-      color: #d6e4dc;
-      font-weight: 600;
+      letter-spacing: 1.2px;
+      color: #c8ded2;
+      font-weight: 700;
     }
 
     .amount-value {
-      font-size: 22px;
+      font-size: 25px;
       font-weight: 800;
       color: var(--gold-soft);
-      margin-top: 3px;
+      margin-top: 4px;
+      letter-spacing: 0.3px;
+      font-variant-numeric: tabular-nums;
     }
 
     .pill {
       display: inline-block;
-      padding: 5px 10px;
+      padding: 6px 12px;
       border-radius: 999px;
-      font-size: 11px;
-      font-weight: 700;
-      background: rgba(243, 229, 192, 0.18);
+      font-size: 10.5px;
+      font-weight: 800;
+      letter-spacing: 0.6px;
+      background: rgba(245, 230, 190, 0.16);
       color: var(--gold-soft);
-      border: 1px solid rgba(243, 229, 192, 0.45);
+      border: 1px solid rgba(245, 230, 190, 0.5);
       white-space: nowrap;
+      backdrop-filter: blur(4px);
     }
 
     .section-title {
       font-size: 11px;
-      font-weight: 700;
-      color: #9a7b3c;
-      letter-spacing: 1.2px;
+      font-weight: 800;
+      color: var(--gold-dark);
+      letter-spacing: 1.4px;
       text-transform: uppercase;
       padding-bottom: 6px;
-      border-bottom: 1px solid var(--border);
-      margin: 16px 0 8px;
+      border-bottom: 1.5px solid #efe9da;
+      margin: 18px 0 8px;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      animation: slideUpFade 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
     }
 
+    .section-title::before {
+      content: "";
+      width: 6px;
+      height: 6px;
+      border-radius: 2px;
+      background: var(--gold);
+      transform: rotate(45deg);
+    }
+
+    /* Staggered ledger rows */
     .kv-row {
       display: flex;
       justify-content: space-between;
       align-items: baseline;
       gap: 12px;
-      padding: 8px 0;
+      padding: 9px 6px;
       border-bottom: 1px solid #f5f5f4;
       font-size: 13.5px;
+      border-radius: 6px;
+      transition: background 0.18s ease, transform 0.18s ease;
+      opacity: 0;
+      animation: rowReveal 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      animation-delay: calc(var(--i, 0) * 45ms + 120ms);
+    }
+
+    .kv-row:hover {
+      background: #faf9f5;
+      transform: translateX(2px);
     }
 
     .kv-row:last-child { border-bottom: none; }
     .kv-label { color: var(--muted); flex-shrink: 0; }
     .kv-val { font-weight: 700; color: var(--ink); text-align: right; word-break: break-word; }
 
+    @keyframes rowReveal {
+      0% { opacity: 0; transform: translateY(8px); }
+      100% { opacity: 1; transform: translateY(0); }
+    }
+
+    @keyframes slideUpFade {
+      0% { opacity: 0; transform: translateY(12px); }
+      100% { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Interactive Form */
+    .form-intro {
+      font-size: 13px;
+      color: var(--muted);
+      margin-bottom: 16px;
+      line-height: 1.55;
+      background: #faf9f5;
+      border: 1px solid #efe9da;
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+
     .form-box {
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 14px;
     }
 
     .field label {
@@ -203,123 +616,218 @@
       font-size: 12px;
       font-weight: 700;
       color: var(--emerald);
-      margin-bottom: 5px;
+      margin-bottom: 6px;
+      letter-spacing: 0.2px;
     }
 
     .field input {
       width: 100%;
-      padding: 11px 13px;
+      padding: 12px 14px;
       border: 1.5px solid #d6d3d1;
-      border-radius: 8px;
-      font-size: 14px;
+      border-radius: 10px;
+      font-size: 14.5px;
       outline: none;
-      transition: border-color 0.15s;
+      background: #ffffff;
+      transition: border-color 0.2s, box-shadow 0.2s, transform 0.15s;
     }
 
-    .field input:focus { border-color: var(--emerald); }
+    .field input:focus {
+      border-color: var(--emerald);
+      box-shadow: 0 0 0 4px rgba(20, 54, 39, 0.11);
+      transform: translateY(-1px);
+    }
+
+    .btn-row {
+      display: flex;
+      gap: 10px;
+      margin-top: 16px;
+    }
 
     .btn {
       width: 100%;
-      padding: 12px 16px;
+      padding: 13px 16px;
       border: none;
-      border-radius: 8px;
-      background: var(--emerald);
+      border-radius: 10px;
+      background: linear-gradient(135deg, #143627 0%, #1e523b 100%);
       color: var(--gold-soft);
       font-size: 14px;
       font-weight: 700;
       letter-spacing: 0.5px;
       cursor: pointer;
+      position: relative;
+      overflow: hidden;
+      transition: transform 0.18s ease, box-shadow 0.2s ease;
+      box-shadow: 0 8px 20px rgba(20, 54, 39, 0.25);
     }
 
-    .btn:hover { background: var(--emerald-light); }
+    .btn::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: -100%;
+      width: 60%;
+      height: 100%;
+      background: linear-gradient(105deg, transparent, rgba(245, 230, 190, 0.24), transparent);
+      transition: left 0.55s ease;
+    }
+
+    .btn:hover {
+      transform: translateY(-1.5px);
+      box-shadow: 0 12px 26px rgba(20, 54, 39, 0.34);
+    }
+
+    .btn:hover::after { left: 140%; }
+    .btn:active { transform: translateY(0); }
+
     .btn-outline {
-      margin-top: 14px;
-      background: #f5f5f4;
+      background: #f8f7f3;
       color: var(--emerald);
-      border: 1px solid #d6d3d1;
+      border: 1.5px solid #d6d3d1;
+      box-shadow: none;
     }
 
-    .loader {
-      text-align: center;
-      padding: 36px 12px;
-      color: var(--muted);
-      font-size: 14px;
+    .btn-outline:hover {
+      background: #f1efe7;
+      border-color: var(--gold);
+      box-shadow: 0 4px 12px rgba(20, 54, 39, 0.08);
     }
 
-    .spinner {
-      width: 34px;
-      height: 34px;
-      border: 3px solid #e7e5e4;
-      border-top-color: var(--emerald);
-      border-radius: 50%;
-      animation: spin 0.8s linear infinite;
-      margin: 0 auto 12px;
-    }
-
-    @keyframes spin { to { transform: rotate(360deg); } }
-
-    .footer {
-      background: var(--cream);
-      border-top: 1px solid var(--border);
-      padding: 14px 20px;
-      text-align: center;
-      font-size: 11.5px;
-      color: var(--muted);
-      line-height: 1.6;
+    /* Official Seal Stamp */
+    .seal-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 1px dashed #e2dccb;
     }
 
     .verified-ts {
       font-size: 11px;
       color: #78716c;
+      line-height: 1.5;
+    }
+
+    .seal-stamp {
+      width: 58px;
+      height: 58px;
+      border-radius: 50%;
+      border: 2px solid var(--gold);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-size: 7.5px;
+      font-weight: 800;
+      letter-spacing: 0.7px;
+      color: var(--gold-dark);
+      background: radial-gradient(circle, #fffdf7 0%, #f7efd8 100%);
+      flex-shrink: 0;
+      transform: rotate(-10deg);
+      box-shadow: inset 0 0 0 2.5px #fff, inset 0 0 0 3.5px rgba(198, 161, 82, 0.65);
+      animation: stampDrop 0.55s 0.35s cubic-bezier(0.22, 1.4, 0.36, 1) both;
+    }
+
+    @keyframes stampDrop {
+      0% { opacity: 0; transform: scale(1.7) rotate(-25deg); }
+      100% { opacity: 1; transform: scale(1) rotate(-10deg); }
+    }
+
+    .footer {
+      background: linear-gradient(180deg, #fcfbf7 0%, #f5f0e3 100%);
+      border-top: 1px solid #e7e1d1;
+      padding: 15px 20px;
       text-align: center;
-      margin-top: 14px;
+      font-size: 11.5px;
+      color: var(--muted);
+      line-height: 1.65;
     }
 
     .hidden { display: none !important; }
+
+    @media (max-width: 440px) {
+      .amount-box { flex-direction: column; align-items: flex-start; }
+      .amount-value { font-size: 22px; }
+      .btn-row { flex-direction: column; }
+    }
+
+    @media print {
+      body { background: #fff; padding: 0; }
+      .bg-scene, .btn-row { display: none !important; }
+      .card { box-shadow: none; border: 2px solid var(--emerald); }
+      .kv-row { opacity: 1 !important; animation: none !important; }
+    }
   </style>
 </head>
 <body>
-  <div class="card">
-    <div class="header">
-      <img src="/ngz-logo.png" alt="Nova Green Zest Logo" class="logo" />
-      <div class="company-name" id="hdrCompany">NOVA GREEN ZEST (PVT) LTD.</div>
-      <div class="tagline">BE TODAY • BE NATURE</div>
-    </div>
+  <div class="bg-scene" aria-hidden="true">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+    <div class="bg-grid"></div>
+  </div>
 
-    <div class="portal-bar">Official Receipt Verification Portal</div>
-
-    <div class="body">
-      <!-- Loading State -->
-      <div id="viewLoading" class="loader hidden">
-        <div class="spinner"></div>
-        <div>Verifying official receipt record...</div>
+  <div class="card-wrap">
+    <div class="card">
+      <div class="header">
+        <div class="logo-ring">
+          <img src="/ngz-logo.png" alt="Nova Green Zest Logo" class="logo" />
+        </div>
+        <div class="company-name" id="hdrCompany">NOVA GREEN ZEST (PVT) LTD.</div>
+        <div class="tagline">BE TODAY • BE NATURE</div>
       </div>
 
-      <!-- Result State -->
-      <div id="viewResult" class="hidden"></div>
-
-      <!-- Manual Lookup Form -->
-      <div id="viewForm" class="hidden">
-        <p style="font-size: 13px; color: var(--muted); margin-bottom: 14px; line-height: 1.5;">
-          Scan the QR code printed on your official Nova Green Zest receipt, or enter the Receipt Number and Proposal Reference below to verify authenticity.
-        </p>
-        <form id="verifyForm" class="form-box">
-          <div class="field">
-            <label for="inpReceipt">Receipt Number</label>
-            <input id="inpReceipt" type="text" placeholder="e.g. RCP-2026-0001" required />
-          </div>
-          <div class="field">
-            <label for="inpProposal">Proposal Reference</label>
-            <input id="inpProposal" type="text" placeholder="e.g. PROP-2026-0001" required />
-          </div>
-          <button type="submit" class="btn">Verify Official Receipt</button>
-        </form>
+      <div class="portal-bar">
+        <span class="live-dot"></span>
+        <span>Official Live Receipt Verification Portal</span>
       </div>
-    </div>
 
-    <div class="footer" id="footerInfo">
-      No. 86/C/1/1, Barns Rathwaththa Mawatha, Balangoda • Reg No: PV 00349123<br />
-      Tel: +94 45 228 9814 • info@novagreenzest.com • www.novagreenzest.com
+      <div class="body">
+        <div id="sparkleLayer" class="sparkle-layer" aria-hidden="true"></div>
+
+        <!-- Animated Radar Scanner Loader -->
+        <div id="viewLoading" class="scanner-wrap hidden">
+          <div class="scanner-box">
+            <div class="scanner-ring"></div>
+            <div class="scanner-ring-2"></div>
+            <div class="scanner-doc">
+              <span></span>
+              <span></span>
+              <span></span>
+              <div class="scanner-beam"></div>
+            </div>
+          </div>
+          <div class="scanner-title">Authenticating Official Receipt</div>
+          <div class="scanner-step" id="scannerStep">Connecting to secure registry...</div>
+        </div>
+
+        <!-- Verification Result -->
+        <div id="viewResult" class="hidden"></div>
+
+        <!-- Manual Lookup Form -->
+        <div id="viewForm" class="hidden">
+          <div class="form-intro">
+            Scan the QR code printed on your official Nova Green Zest receipt for instant verification, or enter your <strong>Receipt Number</strong> and <strong>Proposal Reference</strong> below.
+          </div>
+          <form id="verifyForm" class="form-box">
+            <div class="field">
+              <label for="inpReceipt">Receipt Number</label>
+              <input id="inpReceipt" type="text" placeholder="e.g. NGZ-RCP-2026-0001" autocomplete="off" required />
+            </div>
+            <div class="field">
+              <label for="inpProposal">Proposal Reference</label>
+              <input id="inpProposal" type="text" placeholder="e.g. PROP-2026-0001" autocomplete="off" required />
+            </div>
+            <button type="submit" class="btn">Verify Official Receipt</button>
+          </form>
+        </div>
+      </div>
+
+      <div class="footer" id="footerInfo">
+        No. 86/C/1/1, Barns Rathwaththa Mawatha, Balangoda • Reg No: PV 00349123<br />
+        Tel: +94 45 228 9814 • info@novagreenzest.com • www.novagreenzest.com
+      </div>
     </div>
   </div>
 
@@ -330,6 +838,10 @@
     const verifyForm = document.getElementById('verifyForm');
     const inpReceipt = document.getElementById('inpReceipt');
     const inpProposal = document.getElementById('inpProposal');
+    const scannerStep = document.getElementById('scannerStep');
+    const sparkleLayer = document.getElementById('sparkleLayer');
+
+    let stepTimer = null;
 
     function esc(str) {
       return String(str ?? '')
@@ -357,6 +869,62 @@
       viewLoading.classList.toggle('hidden', which !== 'loading');
       viewResult.classList.toggle('hidden', which !== 'result');
       viewForm.classList.toggle('hidden', which !== 'form');
+      if (which !== 'loading' && stepTimer) {
+        clearInterval(stepTimer);
+        stepTimer = null;
+      }
+    }
+
+    function startScannerMessages() {
+      const steps = [
+        'Connecting to official registry...',
+        'Matching receipt & proposal reference...',
+        'Validating payment ledger integrity...',
+      ];
+      let idx = 0;
+      scannerStep.textContent = steps[0];
+      if (stepTimer) clearInterval(stepTimer);
+      stepTimer = setInterval(() => {
+        idx = (idx + 1) % steps.length;
+        scannerStep.textContent = steps[idx];
+      }, 650);
+    }
+
+    function launchGoldSparkles() {
+      sparkleLayer.innerHTML = '';
+      const colors = ['#c6a152', '#f5e6be', '#10b981', '#34d399', '#d9b664'];
+      for (let i = 0; i < 24; i++) {
+        const el = document.createElement('span');
+        el.className = 'sparkle';
+        const angle = (Math.PI * 2 * i) / 24 + (Math.random() - 0.5) * 0.35;
+        const dist = 55 + Math.random() * 115;
+        el.style.left = '54px';
+        el.style.top = '52px';
+        el.style.background = colors[i % colors.length];
+        el.style.setProperty('--dx', `${Math.cos(angle) * dist}px`);
+        el.style.setProperty('--dy', `${Math.sin(angle) * dist}px`);
+        el.style.setProperty('--rot', `${Math.round(Math.random() * 360)}deg`);
+        el.style.animationDelay = `${Math.round(Math.random() * 140)}ms`;
+        sparkleLayer.appendChild(el);
+      }
+      setTimeout(() => { sparkleLayer.innerHTML = ''; }, 1500);
+    }
+
+    function animateCountUp(el, target) {
+      const duration = 780;
+      const start = performance.now();
+      const finalVal = Number(target || 0);
+      function tick(now) {
+        const t = Math.min(1, (now - start) / duration);
+        const eased = 1 - Math.pow(1 - t, 3);
+        el.textContent = fmtLkr(finalVal * eased);
+        if (t < 1) {
+          requestAnimationFrame(tick);
+        } else {
+          el.textContent = fmtLkr(finalVal);
+        }
+      }
+      requestAnimationFrame(tick);
     }
 
     function updateCompanyBranding(company) {
@@ -370,20 +938,22 @@
     function renderError(message, receiptNo, proposalNo) {
       viewResult.innerHTML = `
         <div class="status-banner status-err">
-          <div class="status-icon">✕</div>
+          <div class="badge-seal">✕</div>
           <div>
             <div class="status-title">RECEIPT COULD NOT BE VERIFIED</div>
             <div class="status-sub">${esc(message)}</div>
           </div>
         </div>
         ${receiptNo || proposalNo ? `
-          <div class="kv-row"><span class="kv-label">Checked Receipt No</span><span class="kv-val">${esc(receiptNo || '—')}</span></div>
-          <div class="kv-row"><span class="kv-label">Checked Proposal Ref</span><span class="kv-val">${esc(proposalNo || '—')}</span></div>
+          <div class="kv-row" style="--i:0"><span class="kv-label">Checked Receipt No</span><span class="kv-val">${esc(receiptNo || '—')}</span></div>
+          <div class="kv-row" style="--i:1"><span class="kv-label">Checked Proposal Ref</span><span class="kv-val">${esc(proposalNo || '—')}</span></div>
         ` : ''}
-        <p style="font-size: 12.5px; color: var(--muted); margin-top: 12px; line-height: 1.5;">
+        <p style="font-size: 12.5px; color: var(--muted); margin-top: 14px; line-height: 1.55;">
           If you believe this receipt is genuine, please contact our Head Office hotline immediately with your receipt number.
         </p>
-        <button class="btn btn-outline" id="btnTryAgain">Check Another Receipt</button>
+        <div class="btn-row">
+          <button class="btn btn-outline" id="btnTryAgain">Check Another Receipt</button>
+        </div>
       `;
       showSection('result');
       document.getElementById('btnTryAgain').onclick = () => {
@@ -402,25 +972,55 @@
       const isOnHold = r.dealStatus === 'ON HOLD';
 
       let bannerClass = 'status-ok';
-      let bannerIcon = '✓';
+      let badgeHtml = `
+        <svg class="check-svg" viewBox="0 0 28 28" aria-hidden="true">
+          <path class="check-path" d="M6 14.5 L11.5 20 L22 8.5" />
+        </svg>
+      `;
       let bannerTitle = 'VERIFIED OFFICIAL RECEIPT';
       let bannerSub = 'Authentic payment record confirmed in Nova Green Zest official registry.';
 
       if (isTerminated) {
         bannerClass = 'status-warn';
-        bannerIcon = '!';
+        badgeHtml = '!';
         bannerTitle = 'RECEIPT VERIFIED — AGREEMENT TERMINATED';
         bannerSub = 'This payment receipt is authentic, however the underlying agreement has been terminated.';
       } else if (isOnHold) {
         bannerClass = 'status-warn';
-        bannerIcon = '!';
+        badgeHtml = '!';
         bannerTitle = 'RECEIPT VERIFIED — AGREEMENT ON HOLD';
         bannerSub = 'This payment receipt is authentic; the agreement is currently placed on hold.';
       }
 
+      const detailRows = [
+        ['Receipt No', r.receiptNo],
+        ['Investor Name', r.investorName],
+        ['Proposal Ref', r.proposalNo],
+        ['Agreement No', r.agreementNo],
+        ['Investment Plan', r.planName],
+        ['Payment Date', fmtDate(r.paidAt)],
+        ['Payment Method', r.paymentMethod],
+      ];
+      if (r.referenceNo) detailRows.push(['Bank / Cheque Ref', r.referenceNo]);
+
+      const summaryRows = [
+        ['Total Investment Value', fmtLkr(r.totalInvestmentValue)],
+        ['Previously Paid', fmtLkr(r.previouslyPaid)],
+        ['Remaining Balance Due', fmtLkr(r.balanceDue)],
+      ];
+
+      let rowIdx = 0;
+      const renderRows = (rows) =>
+        rows
+          .map(
+            ([label, val]) =>
+              `<div class="kv-row" style="--i:${rowIdx++}"><span class="kv-label">${esc(label)}</span><span class="kv-val">${esc(val)}</span></div>`
+          )
+          .join('');
+
       viewResult.innerHTML = `
         <div class="status-banner ${bannerClass}">
-          <div class="status-icon">${bannerIcon}</div>
+          <div class="badge-seal">${badgeHtml}</div>
           <div>
             <div class="status-title">${bannerTitle}</div>
             <div class="status-sub">${bannerSub}</div>
@@ -430,31 +1030,41 @@
         <div class="amount-box">
           <div>
             <div class="amount-label">${isHandover ? 'Capital Handover Amount' : 'Verified Amount Received'}</div>
-            <div class="amount-value">${esc(fmtLkr(r.currentAmount))}</div>
+            <div class="amount-value" id="animatedAmount">Rs. 0.00</div>
           </div>
           <span class="pill">${esc(r.paymentStatus)}</span>
         </div>
 
         <div class="section-title">Receipt & Agreement Details</div>
-        <div class="kv-row"><span class="kv-label">Receipt No</span><span class="kv-val">${esc(r.receiptNo)}</span></div>
-        <div class="kv-row"><span class="kv-label">Investor Name</span><span class="kv-val">${esc(r.investorName)}</span></div>
-        <div class="kv-row"><span class="kv-label">Proposal Ref</span><span class="kv-val">${esc(r.proposalNo)}</span></div>
-        <div class="kv-row"><span class="kv-label">Agreement No</span><span class="kv-val">${esc(r.agreementNo)}</span></div>
-        <div class="kv-row"><span class="kv-label">Investment Plan</span><span class="kv-val">${esc(r.planName)}</span></div>
-        <div class="kv-row"><span class="kv-label">Payment Date</span><span class="kv-val">${esc(fmtDate(r.paidAt))}</span></div>
-        <div class="kv-row"><span class="kv-label">Payment Method</span><span class="kv-val">${esc(r.paymentMethod)}</span></div>
-        ${r.referenceNo ? `<div class="kv-row"><span class="kv-label">Bank / Cheque Ref</span><span class="kv-val">${esc(r.referenceNo)}</span></div>` : ''}
+        ${renderRows(detailRows)}
 
         <div class="section-title">Investment Payment Summary</div>
-        <div class="kv-row"><span class="kv-label">Total Investment Value</span><span class="kv-val">${esc(fmtLkr(r.totalInvestmentValue))}</span></div>
-        <div class="kv-row"><span class="kv-label">Previously Paid</span><span class="kv-val">${esc(fmtLkr(r.previouslyPaid))}</span></div>
-        <div class="kv-row"><span class="kv-label">Remaining Balance Due</span><span class="kv-val">${esc(fmtLkr(r.balanceDue))}</span></div>
+        ${renderRows(summaryRows)}
 
-        <div class="verified-ts">Live verification completed at ${esc(new Date(data.verifiedAt).toLocaleString())}</div>
-        <button class="btn btn-outline" id="btnVerifyAnother">Verify Another Receipt</button>
+        <div class="seal-footer">
+          <div class="verified-ts">
+            <strong>Digital Authenticity Confirmed</strong><br />
+            Live check: ${esc(new Date(data.verifiedAt).toLocaleString())}
+          </div>
+          <div class="seal-stamp">
+            <span>OFFICIAL</span>
+            <span>VERIFIED</span>
+          </div>
+        </div>
+
+        <div class="btn-row">
+          <button class="btn" id="btnPrintProof">Print / Save Proof</button>
+          <button class="btn btn-outline" id="btnVerifyAnother">Verify Another</button>
+        </div>
       `;
 
       showSection('result');
+
+      const amountEl = document.getElementById('animatedAmount');
+      if (amountEl) animateCountUp(amountEl, r.currentAmount);
+      if (bannerClass === 'status-ok') launchGoldSparkles();
+
+      document.getElementById('btnPrintProof').onclick = () => window.print();
       document.getElementById('btnVerifyAnother').onclick = () => {
         inpReceipt.value = '';
         inpProposal.value = '';
@@ -465,11 +1075,15 @@
 
     async function runVerification(receiptNo, proposalNo) {
       showSection('loading');
+      startScannerMessages();
+      const minDelay = new Promise((resolve) => setTimeout(resolve, 650));
       try {
-        const res = await fetch(
-          `/api/verify?r=${encodeURIComponent(receiptNo)}&p=${encodeURIComponent(proposalNo)}`,
-          { cache: 'no-store' }
-        );
+        const [res] = await Promise.all([
+          fetch(`/api/verify?r=${encodeURIComponent(receiptNo)}&p=${encodeURIComponent(proposalNo)}`, {
+            cache: 'no-store',
+          }),
+          minDelay,
+        ]);
         const data = await res.json();
         if (data && data.verified) {
           renderVerified(data);
@@ -491,7 +1105,6 @@
       runVerification(r, p);
     });
 
-    // Auto-run if QR URL contains ?r=...&p=...
     (function init() {
       const params = new URLSearchParams(window.location.search);
       const r = (params.get('r') || '').trim();
