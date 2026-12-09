@@ -1252,7 +1252,7 @@ export function SettingsView() {
               <div className="flex items-center gap-2">
                 <Monitor className="w-5 h-5 text-emerald-600" />
                 <h3 className="font-bold text-slate-900">Software Updates</h3>
-                <InfoTip text="Checks GitHub Releases (saadromez/novagreen) and differential blockmap packages for Windows Desktop and Android." />
+                <InfoTip text="Checks Nova Green Zest Cloud Update Server for the latest Windows Desktop and Android releases." />
               </div>
               <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-xs font-bold">v{desktopVersion}</span>
             </div>
@@ -1281,7 +1281,7 @@ export function SettingsView() {
                   {updateCheckInfo.updateAvailable
                     ? `Update v${updateCheckInfo.latestVersion} Available`
                     : updateCheckInfo.feedStatus === 'offline'
-                    ? 'Unable to reach GitHub release feed'
+                    ? 'Unable to reach update server right now'
                     : updateCheckInfo.feedStatus === 'no_releases'
                     ? `Running v${desktopVersion} — no newer release published yet`
                     : `Up to date (v${desktopVersion})`}
@@ -1290,8 +1290,8 @@ export function SettingsView() {
                   <div className="text-slate-600 whitespace-pre-line">{updateCheckInfo.releaseNotes}</div>
                 )}
                 <div className="text-slate-500">
-                  Release Feed:{' '}
-                  <strong className="text-[#0D4A1F]">github.com/saadromez/novagreen</strong>
+                  Update Channel:{' '}
+                  <strong className="text-[#0D4A1F]">Nova Green Zest Official Cloud</strong>
                   {(updateCheckInfo.deltaBytes || 0) > 0 && (
                     <span>
                       {' '}
@@ -1312,16 +1312,6 @@ export function SettingsView() {
                     >
                       Download &amp; Apply Update
                     </button>
-                  )}
-                  {(githubLatest?.desktopInstaller?.downloadUrl || updateCheckInfo.githubRelease?.desktopInstaller?.downloadUrl) && (
-                    <a
-                      href={githubLatest?.desktopInstaller?.downloadUrl || updateCheckInfo.githubRelease?.desktopInstaller?.downloadUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:border-[#0D4A1F] text-[#0D4A1F] font-bold"
-                    >
-                      <Download className="w-3.5 h-3.5" /> Download Installer (.exe)
-                    </a>
                   )}
                 </div>
               </div>
@@ -1381,16 +1371,9 @@ export function SettingsView() {
                   </div>
                 </div>
               </div>
-              {githubLatest?.androidApk?.downloadUrl && (
-                <a
-                  href={githubLatest.androidApk.downloadUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0D4A1F] text-[#C4E344] font-bold"
-                >
-                  <Download className="w-3.5 h-3.5" /> Download APK
-                </a>
-              )}
+              <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-[#0D4A1F] font-bold">
+                In-App Auto-Update
+              </span>
             </div>
           </div>
 

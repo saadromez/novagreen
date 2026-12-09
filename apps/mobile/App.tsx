@@ -6,6 +6,8 @@ import {
   Image,
   Linking,
   Modal,
+  NativeEventEmitter,
+  NativeModules,
   SafeAreaView,
   ScrollView,
   Share,
@@ -208,9 +210,64 @@ export default function App() {
     mode: 'allocate' | 'revenue' | 'expense';
   }>({ project: null, mode: 'allocate' });
 
-  // Incremental OTA State
+  // Incremental OTA & In-App Update State
   const [updateBanner, setUpdateBanner] = useState<string | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [downloadingUpdate, setDownloadingUpdate] = useState(false);
+  const [pendingApkUpdate, setPendingApkUpdate] = useState<{
+    version: string;
+    downloadUrl: string;
+    fileName: string;
+  } | null>(null);
+
+  const startInAppApkUpdate = useCallback(
+    async (downloadUrl: string, version: string, fileName: string) => {
+      if (downloadingUpdate) return;
+      const updater = NativeModules?.AppUpdater;
+      if (!updater || typeof updater.downloadAndInstallApk !== 'function') {
+        Alert.alert(
+          'Update Ready',
+          `Version v${version} is ready. Please contact your administrator to install the updated package.`
+        );
+        return;
+      }
+      setDownloadingUpdate(true);
+      setUpdateBanner(`Downloading v${version}... 0%`);
+      const emitter = new NativeEventEmitter(updater);
+      const sub = emitter.addListener(
+        'AppUpdaterProgress',
+        (ev: { stage?: string; percent?: number }) => {
+          if (ev?.stage === 'downloading') {
+            setUpdateBanner(`Downloading v${version}... ${ev.percent ?? 0}%`);
+          } else if (ev?.stage === 'installing') {
+            setUpdateBanner(`Installing v${version}...`);
+          }
+        }
+      );
+      try {
+        const res = await updater.downloadAndInstallApk(downloadUrl, fileName);
+        if (res === 'PERMISSION_REQUIRED') {
+          setUpdateBanner(`Allow install permission, then tap here to install v${version}`);
+          Alert.alert(
+            'Allow App Updates',
+            'Please enable "Allow from this source" for Nova Green Zest, then tap the update banner to finish installing.'
+          );
+        } else {
+          setUpdateBanner(`Update v${version} ready — tap Install to apply`);
+        }
+      } catch (err) {
+        setUpdateBanner(`Update v${version} Ready — Tap to Retry`);
+        Alert.alert(
+          'Update Download Failed',
+          err instanceof Error ? err.message : 'Unable to download the update right now. Please try again.'
+        );
+      } finally {
+        sub.remove();
+        setDownloadingUpdate(false);
+      }
+    },
+    [downloadingUpdate]
+  );
 
   const permissions = useMemo(
     () => resolveEffectivePermissions(currentUser, roleTemplates),
@@ -289,17 +346,28 @@ export default function App() {
 
           if (isNewerGh) {
             const apkAsset = (rel.assets || []).find((a) => a.name.toLowerCase().endsWith('.apk'));
-            const dlUrl = apkAsset?.browser_download_url || rel.html_url || '';
-            setUpdateBanner(`Update v${ghVer} Ready — Tap to Install`);
+            const dlUrl = apkAsset?.browser_download_url || '';
+            const apkName = apkAsset?.name || `Nova-Green-Zest-${ghVer}.apk`;
+            if (dlUrl) {
+              setPendingApkUpdate({ version: ghVer, downloadUrl: dlUrl, fileName: apkName });
+            }
+            setUpdateBanner(`Update v${ghVer} Ready — Tap to Download & Install`);
             Alert.alert(
               `Nova Green Zest v${ghVer} Available`,
-              `${rel.body ? `${rel.body.slice(0, 220)}\n\n` : ''}A newer version of Nova Green Zest is available to download and install.`,
+              `${rel.body ? `${rel.body.slice(0, 220)}\n\n` : ''}A newer version of Nova Green Zest is available to download and install inside the app.`,
               [
                 { text: 'Later', style: 'cancel' },
                 {
-                  text: 'Download & Install Update',
+                  text: 'Download & Install Now',
                   onPress: () => {
-                    if (dlUrl) void Linking.openURL(dlUrl);
+                    if (dlUrl) {
+                      void startInAppApkUpdate(dlUrl, ghVer, apkName);
+                    } else {
+                      Alert.alert(
+                        'Update Preparing',
+                        'The Android update package is being prepared. Please try again in a few minutes.'
+                      );
+                    }
                   },
                 },
               ]
@@ -346,7 +414,7 @@ export default function App() {
     } finally {
       setCheckingUpdate(false);
     }
-  }, []);
+  }, [startInAppApkUpdate]);
 
   useEffect(() => {
     const activeInvId = selectedProposal?.investor_id || selectedInvestor360?.id;
@@ -1400,9 +1468,22 @@ export default function App() {
           }}
         >
           {updateBanner && (
-            <View style={styles.updateBanner}>
+            <TouchableOpacity
+              activeOpacity={0.8}
+              disabled={!pendingApkUpdate || downloadingUpdate}
+              onPress={() => {
+                if (pendingApkUpdate) {
+                  void startInAppApkUpdate(
+                    pendingApkUpdate.downloadUrl,
+                    pendingApkUpdate.version,
+                    pendingApkUpdate.fileName
+                  );
+                }
+              }}
+              style={styles.updateBanner}
+            >
               <Text style={styles.updateBannerText}>{updateBanner}</Text>
-            </View>
+            </TouchableOpacity>
           )}
 
           {(activeTab === 'deals' || activeTab === 'investors' || activeTab === 'payments') && (

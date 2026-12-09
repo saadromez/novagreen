@@ -19,7 +19,7 @@ async function postApiIfReachable(
   body: Record<string, unknown>
 ): Promise<{ reachable: true; ok: boolean; data: Record<string, unknown> } | { reachable: false }> {
   const base = await getConfiguredPortalUrl();
-  if (!base) return { reachable: false };
+  if (!base || /localhost|127\.0\.0\.1/i.test(base)) return { reachable: false };
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 2500);
@@ -33,6 +33,9 @@ async function postApiIfReachable(
       body: JSON.stringify(body),
       signal: controller.signal,
     });
+    if (res.status >= 500 || res.status === 404) {
+      return { reachable: false };
+    }
     const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     return { reachable: true, ok: res.ok, data };
   } catch {
@@ -40,6 +43,26 @@ async function postApiIfReachable(
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function runProposalUpdateWithRetry(
+  proposalId: string,
+  patch: Record<string, unknown>
+): Promise<{ error: { message: string } | null }> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await supabaseMobile.from('proposals').update(patch).eq('id', proposalId);
+      if (!res.error) return { error: null };
+      if (!/network request failed/i.test(res.error.message || '') || attempt === 1) {
+        return { error: res.error };
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Network request failed';
+      if (attempt === 1) return { error: { message: msg } };
+    }
+    await new Promise((r) => setTimeout(r, 700));
+  }
+  return { error: { message: 'Unable to save update right now. Please check your internet connection.' } };
 }
 
 export async function executeMobileProposalWorkflow(params: {
@@ -93,32 +116,39 @@ export async function executeMobileProposalWorkflow(params: {
     return { ok: true, status: String(apiRes.data.status || action) };
   }
 
-  // 2. Direct Supabase fallback (works anywhere on 4G/Wi-Fi without a Web/Vercel server)
+  // 2. Direct cloud fallback (works anywhere on 4G/Wi-Fi without a separate Web server)
   const currentStatus = proposal.status;
   const nowIso = new Date().toISOString();
 
   if (action === 'submit') {
     const nextStatus: ProposalStatus = 'pending_admin';
-    const { error } = await supabaseMobile
-      .from('proposals')
-      .update({ status: nextStatus, return_remarks: null, updated_at: nowIso })
-      .eq('id', proposal.id);
+    const { error } = await runProposalUpdateWithRetry(proposal.id, {
+      status: nextStatus,
+      return_remarks: null,
+      updated_at: nowIso,
+    });
     if (error) return { ok: false, error: error.message };
 
-    await supabaseMobile.from('proposal_approvals').insert({
-      proposal_id: proposal.id,
-      stage: currentStatus,
-      action: 'submitted',
-      actor_id: currentUser.id,
-      actor_role: currentUser.role,
-      remarks: remarks || 'Submitted for approval',
-    });
+    try {
+      await supabaseMobile.from('proposal_approvals').insert({
+        proposal_id: proposal.id,
+        stage: currentStatus,
+        action: 'submitted',
+        actor_id: currentUser.id,
+        actor_role: currentUser.role,
+        remarks: remarks || 'Submitted for approval',
+      });
+    } catch {}
 
-    const { data: inv } = await supabaseMobile
-      .from('investors')
-      .select('full_name')
-      .eq('id', proposal.investor_id)
-      .maybeSingle();
+    let invName = 'Investor';
+    try {
+      const { data: inv } = await supabaseMobile
+        .from('investors')
+        .select('full_name')
+        .eq('id', proposal.investor_id)
+        .maybeSingle();
+      if (inv?.full_name) invName = inv.full_name;
+    } catch {}
 
     void sendMobileDirectEmail({
       sessionToken,
@@ -127,7 +157,7 @@ export async function executeMobileProposalWorkflow(params: {
       submittedByName: currentUser.full_name,
       submittedByRole: currentUser.role,
       referenceNo: proposal.proposal_no,
-      investorOrVendor: inv?.full_name || 'Investor',
+      investorOrVendor: invName,
       amount: proposal.principal_amount,
       notes: remarks || 'Submitted for Admin Approval',
     });
@@ -137,36 +167,45 @@ export async function executeMobileProposalWorkflow(params: {
 
   if (action === 'return' || action === 'reject') {
     const nextStatus: ProposalStatus = action === 'return' ? 'returned' : 'rejected';
-    const { error } = await supabaseMobile
-      .from('proposals')
-      .update({ status: nextStatus, return_remarks: remarks, updated_at: nowIso })
-      .eq('id', proposal.id);
+    const { error } = await runProposalUpdateWithRetry(proposal.id, {
+      status: nextStatus,
+      return_remarks: remarks,
+      updated_at: nowIso,
+    });
     if (error) return { ok: false, error: error.message };
 
-    await supabaseMobile.from('proposal_approvals').insert({
-      proposal_id: proposal.id,
-      stage: currentStatus,
-      action: action === 'return' ? 'returned' : 'rejected',
-      actor_id: currentUser.id,
-      actor_role: currentUser.role,
-      remarks,
-    });
-    await supabaseMobile.from('audit_logs').insert({
-      actor_id: currentUser.id,
-      actor_name: currentUser.full_name,
-      actor_role: currentUser.role,
-      action: `PROPOSAL_${action.toUpperCase()}`,
-      entity_type: 'proposals',
-      entity_id: proposal.id,
-      details: { proposal_no: proposal.proposal_no, remarks },
-    });
+    try {
+      await supabaseMobile.from('proposal_approvals').insert({
+        proposal_id: proposal.id,
+        stage: currentStatus,
+        action: action === 'return' ? 'returned' : 'rejected',
+        actor_id: currentUser.id,
+        actor_role: currentUser.role,
+        remarks,
+      });
+    } catch {}
+    try {
+      await supabaseMobile.from('audit_logs').insert({
+        actor_id: currentUser.id,
+        actor_name: currentUser.full_name,
+        actor_role: currentUser.role,
+        action: `PROPOSAL_${action.toUpperCase()}`,
+        entity_type: 'proposals',
+        entity_id: proposal.id,
+        details: { proposal_no: proposal.proposal_no, remarks },
+      });
+    } catch {}
 
     const bdoUser = staffUsers.find((u) => u.id === (proposal.bdo_id || proposal.submitted_by));
-    const { data: inv } = await supabaseMobile
-      .from('investors')
-      .select('full_name')
-      .eq('id', proposal.investor_id)
-      .maybeSingle();
+    let inv: { full_name?: string } | null = null;
+    try {
+      const resInv = await supabaseMobile
+        .from('investors')
+        .select('full_name')
+        .eq('id', proposal.investor_id)
+        .maybeSingle();
+      inv = resInv.data;
+    } catch {}
 
     if (bdoUser?.email) {
       void sendMobileDirectEmail({
