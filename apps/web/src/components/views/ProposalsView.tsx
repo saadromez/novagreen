@@ -561,26 +561,8 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
 
       const allocatedAgrNo = await ensureAgreementNoForProposal(propData as Proposal).catch(() => '');
 
-      // Mandatory Investment Payment / Creation SMS
-      if (targetInvestorPhone) {
-        apiFetch('/api/sms/send', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            triggerEvent: 'investment_created',
-            templateId: 'investment_receipt',
-            recipients: [{ phone: targetInvestorPhone, name: targetInvestorName }],
-            vars: {
-              fullName: targetInvestorName,
-              amount: Number(principalAmount),
-              planName: selectedPlan?.name || 'Short term crop cultivation',
-              proposalNo: propNo,
-            },
-            entityId: propData.id,
-            isAutoTrigger: true,
-          }),
-        }).catch(() => {});
-      }
+      // Note: Payment receipt SMS is ONLY sent when an actual payment (partial or full) is recorded
+      // via /api/proposals/payments, never prematurely when a proposal is created for approval.
 
       // Save attached KYC documents (auto-converted to WebP for images)
       for (const item of kycFiles) {

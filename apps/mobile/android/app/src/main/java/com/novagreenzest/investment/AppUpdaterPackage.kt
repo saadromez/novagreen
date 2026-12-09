@@ -7,7 +7,7 @@ import com.facebook.react.uimanager.ViewManager
 
 class AppUpdaterPackage : ReactPackage {
   override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> {
-    return listOf(AppUpdaterModule(reactContext))
+    return listOf(AppUpdaterModule(reactContext), DocumentPrinterModule(reactContext))
   }
 
   override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> {

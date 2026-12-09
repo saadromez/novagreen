@@ -96,6 +96,16 @@ jobs:
           EXPO_PUBLIC_API_BASE_URL: ${{ secrets.EXPO_PUBLIC_API_BASE_URL }}
           EXPO_PUBLIC_BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
         run: |
+          if [ -z "$EXPO_PUBLIC_SUPABASE_URL" ] || [ -z "$EXPO_PUBLIC_SUPABASE_ANON_KEY" ]; then
+            echo "ERROR: Missing NEXT_PUBLIC_SUPABASE_URL or NEXT_PUBLIC_SUPABASE_ANON_KEY in GitHub Repository Secrets!"
+            exit 1
+          fi
+          cat <<EOF > apps/mobile/.env
+          EXPO_PUBLIC_SUPABASE_URL=${EXPO_PUBLIC_SUPABASE_URL}
+          EXPO_PUBLIC_SUPABASE_ANON_KEY=${EXPO_PUBLIC_SUPABASE_ANON_KEY}
+          EXPO_PUBLIC_API_BASE_URL=${EXPO_PUBLIC_API_BASE_URL}
+          EXPO_PUBLIC_BREVO_API_KEY=${EXPO_PUBLIC_BREVO_API_KEY}
+          EOF
           cd apps/mobile/android
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon

@@ -350,25 +350,8 @@ export function ProposalWizardModal({
 
       if (propErr || !propRow) throw new Error(propErr?.message || 'Proposal submission error');
 
-      if (targetInvPhone) {
-        void sendMobileDirectSms({
-          sessionToken,
-          triggerEvent: 'investment_created',
-          templateId: 'investment_receipt',
-          recipients: [{ phone: targetInvPhone, name: targetInvName }],
-          vars: {
-            fullName: targetInvName,
-            amount: Number(principal),
-            planName: pl?.name || 'Short term crop cultivation',
-            proposalNo: propNo,
-          },
-          triggeredBy: currentUser.full_name,
-          actorId: currentUser.id,
-          actorRole: currentUser.role,
-          entityId: propRow.id,
-          isAutoTrigger: true,
-        });
-      }
+      // Note: Payment receipt SMS is ONLY sent when an actual payment (partial or full) is recorded,
+      // never prematurely on proposal submission.
 
       if (kycUploads.length > 0 && sessionToken) {
         for (const item of kycUploads) {

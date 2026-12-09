@@ -91,6 +91,12 @@ import { InvestorWizardModal } from './src/components/InvestorWizardModal';
 import { ProposalWizardModal } from './src/components/ProposalWizardModal';
 import { StepPayoutModal } from './src/components/StepPayoutModal';
 import { AddExpenseModal, ProjectActionModal } from './src/components/AdminOpsModals';
+import {
+  buildMobilePreSignAgreementHtml,
+  buildMobilePreSignProposalHtml,
+  type MobileNomineeRow,
+} from './src/preSignDocuments';
+import { buildReturnRemarksWithDocs, parseReturnRemarksWithDocs } from './src/returnItems';
 
 type MobileTabId = 'home' | 'map' | 'deals' | 'investors' | 'payments' | 'admin';
 type AdminSubId = 'menu' | 'projects' | 'expenses' | 'territories';
@@ -115,6 +121,7 @@ export default function App() {
   const [staffUsers, setStaffUsers] = useState<UserProfile[]>([]);
   const [plans, setPlans] = useState<InvestmentPlan[]>([]);
   const [investors, setInvestors] = useState<Investor[]>([]);
+  const [investorNominees, setInvestorNominees] = useState<MobileNomineeRow[]>([]);
   const [investorDocuments, setInvestorDocuments] = useState<InvestorDocument[]>([]);
   const [proposals, setProposals] = useState<Proposal[]>([]);
   const [commissions, setCommissions] = useState<Commission[]>([]);
@@ -124,6 +131,11 @@ export default function App() {
   const [revenues, setRevenues] = useState<ProjectRevenue[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [agreementMap, setAgreementMap] = useState<Record<string, string>>({});
+  const [returnDocFlags, setReturnDocFlags] = useState<
+    Record<string, { selected: boolean; docName: string; reason: string }>
+  >({});
+  const [reuploadBusyKey, setReuploadBusyKey] = useState<string | null>(null);
+  const [reuploadedKeys, setReuploadedKeys] = useState<Record<string, boolean>>({});
 
   // Navigation & Filters
   const [activeTab, setActiveTab] = useState<MobileTabId>('home');
@@ -413,7 +425,7 @@ export default function App() {
         }
       }
 
-      const nativeAppVer = '1.1.1';
+      const nativeAppVer = '1.2.0';
       const storedDeltaVer = (await AsyncStorage.getItem('ng_mobile_delta_ver')) || nativeAppVer;
       const cmpVer = (a: string, b: string) => {
         const pa = a.split('.').map((n) => parseInt(n, 10) || 0);
@@ -566,6 +578,7 @@ export default function App() {
       revRes,
       expRes,
       docRes,
+      nomRes,
       agrSetRes,
     ] = await Promise.all([
       supabaseMobile.from('user_profiles').select('*').eq('id', userId).single(),
@@ -584,6 +597,7 @@ export default function App() {
       supabaseMobile.from('project_revenues').select('*'),
       supabaseMobile.from('expenses').select('*').order('expense_date', { ascending: false }),
       supabaseMobile.from('investor_documents').select('*').order('created_at', { ascending: false }),
+      supabaseMobile.from('investor_nominees').select('*'),
       supabaseMobile
         .from('system_settings')
         .select('key, value')
@@ -593,6 +607,7 @@ export default function App() {
     const currentProfile = (profRes.data as UserProfile) || null;
     if (currentProfile) setCurrentUser(currentProfile);
     if (rolesRes.data) setRoleTemplates(rolesRes.data as RoleTemplate[]);
+    if (nomRes.data) setInvestorNominees(nomRes.data as MobileNomineeRow[]);
 
     const rawZones = (zRes.data as Zone[]) || [];
     const rawRegions = (rRes.data as Region[]) || [];
@@ -1051,13 +1066,129 @@ export default function App() {
     }
   };
 
+  const printPreSignDocument = async (kind: 'proposal' | 'agreement', prop: Proposal) => {
+    const printer = NativeModules?.DocumentPrinter;
+    if (!printer || typeof printer.printHtmlDocument !== 'function') {
+      Alert.alert('Print Unavailable', 'Native document printer is not available on this device.');
+      return;
+    }
+    const inv = investors.find((i) => i.id === prop.investor_id);
+    const noms = investorNominees.filter((n) => n.investor_id === prop.investor_id);
+    const pl = plans.find((p) => p.id === prop.plan_id);
+    const br = branches.find((b) => b.id === prop.branch_id);
+    const reg = regions.find((r) => r.id === br?.region_id);
+    const bdoUser = staffUsers.find((u) => u.id === prop.bdo_id);
+    const zmUser = staffUsers.find(
+      (u) =>
+        (u.role === 'zonal_manager' || u.role === 'regional_manager') &&
+        ((br?.region_id && u.region_id === br.region_id) || (reg?.zone_id && u.zone_id === reg.zone_id))
+    );
+    const agrNo = agreementMap[prop.id];
+    const html =
+      kind === 'proposal'
+        ? buildMobilePreSignProposalHtml({
+            proposal: prop,
+            investor: inv,
+            nominees: noms,
+            plan: pl,
+            branch: br,
+            bdo: bdoUser,
+            zmOrRm: zmUser,
+            agreementNo: agrNo,
+          })
+        : buildMobilePreSignAgreementHtml({
+            proposal: prop,
+            investor: inv,
+            nominees: noms,
+            plan: pl,
+            branch: br,
+            bdo: bdoUser,
+            agreementNo: agrNo,
+          });
+    const jobName =
+      kind === 'proposal'
+        ? `NGZ_PreSign_Proposal_${prop.proposal_no}`
+        : `NGZ_PreSign_Agreement_${agrNo || prop.proposal_no}`;
+    try {
+      await printer.printHtmlDocument(jobName, html);
+    } catch (err) {
+      Alert.alert('Document Error', err instanceof Error ? err.message : 'Unable to open print / PDF preview.');
+    }
+  };
+
+  const reuploadFlaggedDocument = async (prop: Proposal, docName: string, useCamera: boolean) => {
+    if (!sessionToken || !currentUser) return;
+    const perm = useCamera
+      ? await ImagePicker.requestCameraPermissionsAsync()
+      : await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) {
+      Alert.alert('Permission Needed', 'Please allow Camera / Gallery permission to re-upload the document.');
+      return;
+    }
+    const res = useCamera
+      ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.8 })
+      : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
+    if (res.canceled || !res.assets?.[0]) return;
+
+    const asset = res.assets[0];
+    setReuploadBusyKey(docName);
+    try {
+      const safeClean = docName.replace(/[^a-zA-Z0-9._ -]/g, '').trim() || 'Document';
+      const uploadName = `[REUPLOAD] ${safeClean} (${new Date().toISOString().slice(0, 10)}).jpg`;
+      const up = await uploadMobileVaultFile({
+        uri: asset.uri,
+        name: uploadName,
+        mimeType: asset.mimeType || 'image/jpeg',
+        category: 'kyc',
+        entityId: prop.investor_id,
+        docType: /agreement|proposal/i.test(docName) ? 'signed_agreement' : 'other',
+        sessionToken,
+      });
+
+      const { error: dbErr } = await supabaseMobile.from('investor_documents').insert({
+        investor_id: prop.investor_id,
+        proposal_id: prop.id,
+        doc_type: /agreement|proposal/i.test(docName) ? 'signed_agreement' : 'other',
+        file_name: uploadName,
+        b2_file_id: up.fileId,
+        b2_file_name: up.fileName,
+        mime_type: asset.mimeType || 'image/jpeg',
+        file_size: asset.fileSize || 0,
+        uploaded_by: currentUser.id,
+      });
+      if (dbErr) throw new Error(dbErr.message);
+
+      setReuploadedKeys((prev) => ({ ...prev, [`${prop.id}:${docName}`]: true }));
+      await loadLiveCloud(currentUser.id);
+      Alert.alert('Replacement Uploaded', `Re-uploaded replacement for "${docName}".`);
+    } catch (err) {
+      Alert.alert('Upload Failed', err instanceof Error ? err.message : 'Unable to upload replacement.');
+    } finally {
+      setReuploadBusyKey(null);
+    }
+  };
+
   const handleProposalAction = async (
     prop: Proposal,
     action: 'submit' | 'approve' | 'return' | 'reject'
   ) => {
     if (!sessionToken || !currentUser) return;
-    if ((action === 'return' || action === 'reject') && !reviewRemarks.trim()) {
-      Alert.alert('Remarks Required', 'Please enter remarks before returning or rejecting.');
+    const selectedFlags = Object.values(returnDocFlags)
+      .filter((f) => f.selected)
+      .map((f) => ({ docName: f.docName, reason: f.reason }));
+
+    const effectiveRemarks =
+      action === 'return'
+        ? buildReturnRemarksWithDocs(selectedFlags, reviewRemarks.trim())
+        : reviewRemarks.trim();
+
+    if ((action === 'return' || action === 'reject') && !effectiveRemarks.trim()) {
+      Alert.alert(
+        'Remarks Required',
+        action === 'return'
+          ? 'Please select at least one document to re-do or enter return remarks.'
+          : 'Please enter remarks before rejecting.'
+      );
       return;
     }
     setActionBusy(true);
@@ -1070,7 +1201,7 @@ export default function App() {
       const wfRes = await executeMobileProposalWorkflow({
         proposal: prop,
         action,
-        remarks: reviewRemarks.trim(),
+        remarks: effectiveRemarks,
         currentUser,
         sessionToken,
         isAdminApprove,
@@ -1087,6 +1218,7 @@ export default function App() {
       await loadLiveCloud(currentUser.id);
       setSelectedProposal(null);
       setReviewRemarks('');
+      setReturnDocFlags({});
       setApprovalSignedPhoto(null);
       setExpandedCommTierPicker(null);
       Alert.alert('Updated', `Proposal ${prop.proposal_no} -> ${wfRes.status || action}.`);
@@ -3039,6 +3171,29 @@ export default function App() {
                       selectedProposal.status !== 'approved' &&
                       selectedProposal.status !== 'rejected' &&
                       canPerform(permissions, 'proposals', 'reject');
+                    const chosenPlan = plans.find((pl) => pl.id === selectedProposal.plan_id);
+                    const propBranch = branches.find((b) => b.id === selectedProposal.branch_id);
+                    const propBdo = staffUsers.find((u) => u.id === selectedProposal.bdo_id);
+                    const invNominees = investorNominees.filter((n) => n.investor_id === selectedProposal.investor_id);
+                    const displayNominees: MobileNomineeRow[] =
+                      invNominees.length > 0
+                        ? invNominees
+                        : inv?.nominee_name
+                        ? [
+                            {
+                              full_name: inv.nominee_name,
+                              nic_or_dob: (inv as unknown as { nominee_nic?: string | null }).nominee_nic || null,
+                              relationship: inv.nominee_relationship || null,
+                              phone: inv.nominee_phone || null,
+                            },
+                          ]
+                        : [];
+                    const invExt = inv as unknown as {
+                      dob?: string | null;
+                      occupation?: string | null;
+                      bank_account_holder?: string | null;
+                    };
+                    const parsedReturn = parseReturnRemarksWithDocs(selectedProposal.return_remarks);
                     return (
                       <>
                         {selectedProposal.return_remarks ? (
@@ -3050,6 +3205,7 @@ export default function App() {
                                   selectedProposal.status === 'returned' ? NGZ_THEME.amberBg : NGZ_THEME.roseBg,
                                 borderColor:
                                   selectedProposal.status === 'returned' ? '#FDE68A' : '#FECDD3',
+                                gap: 6,
                               },
                             ]}
                           >
@@ -3067,24 +3223,122 @@ export default function App() {
                                 ? 'AGREEMENT TERMINATED / REFUNDED'
                                 : 'PROPOSAL REJECTED'}
                             </Text>
-                            <Text style={{ fontSize: 12.5, color: NGZ_THEME.ink, marginTop: 2 }}>
-                              {selectedProposal.return_remarks}
-                            </Text>
+                            {parsedReturn.flaggedDocs.length > 0 && (
+                              <View style={{ gap: 4 }}>
+                                <Text style={{ fontSize: 11.5, fontWeight: '800', color: NGZ_THEME.amberInk }}>
+                                  Flagged Documents ({parsedReturn.flaggedDocs.length}):
+                                </Text>
+                                {parsedReturn.flaggedDocs.map((fd, idx) => (
+                                  <Text key={`${fd.docName}-${idx}`} style={{ fontSize: 12, color: NGZ_THEME.ink }}>
+                                    • <Text style={{ fontWeight: '800' }}>{fd.docName}</Text> — {fd.reason}
+                                  </Text>
+                                ))}
+                              </View>
+                            )}
+                            {Boolean(parsedReturn.generalRemarks) && (
+                              <Text style={{ fontSize: 12.5, color: NGZ_THEME.ink }}>
+                                {parsedReturn.generalRemarks}
+                              </Text>
+                            )}
                           </View>
                         ) : null}
 
-                        <View style={styles.detailBox}>
-                          <Text style={styles.detailHeading}>Investor &amp; Agreement Terms</Text>
-                          <Text style={{ fontWeight: '800', fontSize: 14.5, color: NGZ_THEME.ink }}>
+                        {/* Complete Investor, Nominee, Bank & Chosen Plan Summary (Visible to Admin, ZM/RM & BDO) */}
+                        <View style={[styles.detailBox, { gap: 6 }]}>
+                          <Text style={styles.detailHeading}>01. Proposer &amp; Chosen Plan</Text>
+                          <Text style={{ fontWeight: '900', fontSize: 15, color: NGZ_THEME.ink }}>
                             {inv?.full_name || 'Investor'} ({inv?.nic_or_passport || 'N/A'})
                           </Text>
-                          <Text style={styles.cardSub}>Phone: {inv?.phone} • {inv?.residential_address}</Text>
-                          <Text style={{ fontWeight: '900', fontSize: 19, color: NGZ_THEME.forest, marginTop: 6 }}>
+                          <Text style={styles.cardSub}>
+                            DOB: {invExt?.dob || '—'} • Occupation: {invExt?.occupation || '—'}
+                          </Text>
+                          <Text style={styles.cardSub}>
+                            Phone: {inv?.phone || '—'}{inv?.email ? ` • ${inv.email}` : ''}
+                          </Text>
+                          <Text style={styles.cardSub}>Address: {inv?.residential_address || '—'}</Text>
+
+                          <View style={{ height: 1, backgroundColor: NGZ_THEME.border, marginVertical: 4 }} />
+                          <Text style={{ fontWeight: '800', fontSize: 11.5, color: NGZ_THEME.forest }}>
+                            CHOSEN PLAN: {chosenPlan?.name || 'Short Term Crop Cultivation'}
+                          </Text>
+                          <Text style={{ fontWeight: '900', fontSize: 20, color: NGZ_THEME.forest }}>
                             {formatLKR(selectedProposal.principal_amount)}
                           </Text>
                           <Text style={styles.cardSub}>
-                            {selectedProposal.annual_interest_rate}% p.a. • {selectedProposal.tenure_months}M ({selectedProposal.payout_frequency})
+                            {selectedProposal.annual_interest_rate}% p.a. • {selectedProposal.tenure_months} Months • Payout: {selectedProposal.payout_frequency.replace(/_/g, ' ').toUpperCase()}
                           </Text>
+                          <Text style={styles.cardSub}>
+                            Branch: {propBranch?.name || 'Head Office'} • BDO: {propBdo?.full_name || '—'}
+                          </Text>
+
+                          <View style={{ height: 1, backgroundColor: NGZ_THEME.border, marginVertical: 4 }} />
+                          <Text style={{ fontWeight: '800', fontSize: 11.5, color: NGZ_THEME.forest }}>
+                            02. NOMINEE DETAILS ({displayNominees.length})
+                          </Text>
+                          {displayNominees.length === 0 ? (
+                            <Text style={styles.cardSub}>No nominee recorded.</Text>
+                          ) : (
+                            displayNominees.map((nm, idx) => (
+                              <Text key={`${nm.full_name}-${idx}`} style={styles.cardSub}>
+                                • <Text style={{ fontWeight: '700', color: NGZ_THEME.ink }}>{nm.full_name}</Text> ({nm.relationship || 'Nominee'}) • NIC/DOB: {nm.nic_or_dob || '—'}{nm.phone ? ` • ${nm.phone}` : ''}
+                              </Text>
+                            ))
+                          )}
+
+                          <View style={{ height: 1, backgroundColor: NGZ_THEME.border, marginVertical: 4 }} />
+                          <Text style={{ fontWeight: '800', fontSize: 11.5, color: NGZ_THEME.forest }}>
+                            04. BANK DETAILS
+                          </Text>
+                          <Text style={styles.cardSub}>
+                            Holder: <Text style={{ fontWeight: '700', color: NGZ_THEME.ink }}>{invExt?.bank_account_holder || inv?.full_name || '—'}</Text>
+                          </Text>
+                          <Text style={styles.cardSub}>
+                            Bank: {inv?.bank_name || '—'} ({inv?.bank_branch || '—'}) • A/C: <Text style={{ fontWeight: '800', color: NGZ_THEME.ink }}>{inv?.bank_account_no || '—'}</Text>
+                          </Text>
+                        </View>
+
+                        {/* Pre-Sign Proposal & Agreement Print / Save as PDF (For BDO, ZM/RM & Admin) */}
+                        <View style={[styles.detailBox, { backgroundColor: '#F0FDF4', borderColor: '#BBF7D0', gap: 8 }]}>
+                          <Text style={[styles.detailHeading, { color: NGZ_THEME.forest }]}>
+                            Pre-Sign Documents (Print / Save PDF to Sign &amp; Upload)
+                          </Text>
+                          <Text style={{ fontSize: 11.5, color: NGZ_THEME.muted }}>
+                            Filled with Proposer, Nominee, Bank &amp; Plan details. Print or Save as PDF, collect signatures, then upload below.
+                          </Text>
+                          <View style={{ flexDirection: 'row', gap: 8 }}>
+                            <TouchableOpacity
+                              onPress={() => void printPreSignDocument('proposal', selectedProposal)}
+                              style={{
+                                flex: 1,
+                                backgroundColor: NGZ_THEME.forest,
+                                borderRadius: 12,
+                                paddingVertical: 11,
+                                paddingHorizontal: 8,
+                                alignItems: 'center',
+                              }}
+                            >
+                              <Text style={{ color: NGZ_THEME.lime, fontWeight: '900', fontSize: 12 }}>
+                                Pre-Sign Proposal (PDF)
+                              </Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              onPress={() => void printPreSignDocument('agreement', selectedProposal)}
+                              style={{
+                                flex: 1,
+                                backgroundColor: '#FFFFFF',
+                                borderWidth: 1.5,
+                                borderColor: NGZ_THEME.forest,
+                                borderRadius: 12,
+                                paddingVertical: 11,
+                                paddingHorizontal: 8,
+                                alignItems: 'center',
+                              }}
+                            >
+                              <Text style={{ color: NGZ_THEME.forest, fontWeight: '900', fontSize: 12 }}>
+                                Pre-Sign Agreement (PDF)
+                              </Text>
+                            </TouchableOpacity>
+                          </View>
                         </View>
 
                         {/* Uploaded KYC & Scanned Agreements List */}
@@ -3932,8 +4186,87 @@ export default function App() {
                               </View>
                             )}
 
+                            {canAct && propDocs.length > 0 && (
+                              <View
+                                style={{
+                                  backgroundColor: '#FFFBEB',
+                                  borderWidth: 1,
+                                  borderColor: '#FDE68A',
+                                  borderRadius: 12,
+                                  padding: 10,
+                                  gap: 8,
+                                }}
+                              >
+                                <Text style={{ fontSize: 11.5, fontWeight: '800', color: NGZ_THEME.amberInk }}>
+                                  Returning? Select Specific Documents to Re-do (Optional)
+                                </Text>
+                                {propDocs.map((d) => {
+                                  const dLabel = docLabelFor(d.doc_type, d.file_name);
+                                  const cleanN = d.file_name.replace(
+                                    /^\[(ADMIN_SEALED_PROPOSAL|ADMIN_SEALED_AGREEMENT|ZM_RM_SIGNED_PROPOSAL|INVESTOR_SIGNED_PROPOSAL|INVESTOR_SIGNED_AGREEMENT|SIGNED_PROPOSAL|REUPLOAD|DRIVING_LICENSE|SIGNATURE)\]\s*/i,
+                                    ''
+                                  );
+                                  const displayKey = `${dLabel}: ${cleanN}`;
+                                  const flagState = returnDocFlags[d.id];
+                                  const isSel = Boolean(flagState?.selected);
+                                  return (
+                                    <View key={d.id} style={{ gap: 5 }}>
+                                      <TouchableOpacity
+                                        onPress={() =>
+                                          setReturnDocFlags((prev) => ({
+                                            ...prev,
+                                            [d.id]: {
+                                              selected: !prev[d.id]?.selected,
+                                              docName: displayKey,
+                                              reason: prev[d.id]?.reason || '',
+                                            },
+                                          }))
+                                        }
+                                        style={{
+                                          flexDirection: 'row',
+                                          alignItems: 'center',
+                                          gap: 8,
+                                          backgroundColor: isSel ? '#FEF3C7' : '#FFFFFF',
+                                          borderWidth: 1,
+                                          borderColor: isSel ? '#F59E0B' : NGZ_THEME.border,
+                                          borderRadius: 10,
+                                          paddingHorizontal: 10,
+                                          paddingVertical: 8,
+                                        }}
+                                      >
+                                        <Text style={{ fontSize: 14, fontWeight: '900', color: isSel ? NGZ_THEME.amberInk : NGZ_THEME.muted }}>
+                                          {isSel ? '☑' : '☐'}
+                                        </Text>
+                                        <Text style={{ flex: 1, fontSize: 11.5, fontWeight: '700', color: NGZ_THEME.ink }} numberOfLines={2}>
+                                          {displayKey}
+                                        </Text>
+                                      </TouchableOpacity>
+                                      {isSel && (
+                                        <TextInput
+                                          placeholder={`Why re-do "${dLabel}"? (e.g. blurry, missing signature)...`}
+                                          placeholderTextColor={NGZ_THEME.subtle}
+                                          value={flagState?.reason || ''}
+                                          onChangeText={(txt) =>
+                                            setReturnDocFlags((prev) => ({
+                                              ...prev,
+                                              [d.id]: {
+                                                selected: true,
+                                                docName: displayKey,
+                                                reason: txt,
+                                              },
+                                            }))
+                                          }
+                                          style={[styles.input, { paddingVertical: 8, fontSize: 12, backgroundColor: '#FFFFFF' }]}
+                                        />
+                                      )}
+                                    </View>
+                                  );
+                                })}
+                              </View>
+                            )}
+
                             <TextInput
-                              placeholder="Remarks (mandatory if returning/rejecting)..."
+                              placeholder="General remarks (mandatory if returning without flagged docs, or rejecting)..."
                               placeholderTextColor={NGZ_THEME.subtle}
                               value={reviewRemarks}
                               onChangeText={setReviewRemarks}
@@ -3979,18 +4312,88 @@ export default function App() {
                             <View
                               style={[
                                 styles.detailBox,
-                                { backgroundColor: NGZ_THEME.amberBg, borderColor: '#FDE68A', gap: 8 },
+                                { backgroundColor: NGZ_THEME.amberBg, borderColor: '#FDE68A', gap: 10 },
                               ]}
                             >
-                              <Text style={{ fontWeight: '800', fontSize: 12, color: NGZ_THEME.amberInk }}>
-                                Returned for Re-do — Attach corrected document above if needed, then resubmit.
+                              <Text style={{ fontWeight: '900', fontSize: 12.5, color: NGZ_THEME.amberInk }}>
+                                Returned for Re-do — Re-upload Flagged Items &amp; Resubmit
                               </Text>
+
+                              {parsedReturn.flaggedDocs.length > 0 && (
+                                <View style={{ gap: 8 }}>
+                                  {parsedReturn.flaggedDocs.map((fd, idx) => {
+                                    const doneKey = `${selectedProposal.id}:${fd.docName}`;
+                                    const isDone = Boolean(reuploadedKeys[doneKey]);
+                                    const isBusy = reuploadBusyKey === fd.docName;
+                                    return (
+                                      <View
+                                        key={`${fd.docName}-${idx}`}
+                                        style={{
+                                          backgroundColor: '#FFFFFF',
+                                          borderWidth: 1,
+                                          borderColor: isDone ? '#86EFAC' : '#F59E0B',
+                                          borderRadius: 12,
+                                          padding: 10,
+                                          gap: 6,
+                                        }}
+                                      >
+                                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                                          <Text style={{ flex: 1, fontSize: 12, fontWeight: '800', color: NGZ_THEME.ink }}>
+                                            {fd.docName}
+                                          </Text>
+                                          {isDone && (
+                                            <Text style={{ fontSize: 11, fontWeight: '900', color: NGZ_THEME.emeraldInk }}>
+                                              ✓ Re-uploaded
+                                            </Text>
+                                          )}
+                                        </View>
+                                        <Text style={{ fontSize: 11.5, color: NGZ_THEME.amberInk }}>
+                                          Reason: {fd.reason}
+                                        </Text>
+                                        <View style={{ flexDirection: 'row', gap: 8, marginTop: 2 }}>
+                                          <TouchableOpacity
+                                            disabled={isBusy}
+                                            onPress={() => void reuploadFlaggedDocument(selectedProposal, fd.docName, true)}
+                                            style={{
+                                              flex: 1,
+                                              backgroundColor: NGZ_THEME.forest,
+                                              borderRadius: 10,
+                                              paddingVertical: 8,
+                                              alignItems: 'center',
+                                            }}
+                                          >
+                                            <Text style={{ color: NGZ_THEME.lime, fontWeight: '800', fontSize: 11.5 }}>
+                                              {isBusy ? 'Uploading...' : 'Snap Replacement'}
+                                            </Text>
+                                          </TouchableOpacity>
+                                          <TouchableOpacity
+                                            disabled={isBusy}
+                                            onPress={() => void reuploadFlaggedDocument(selectedProposal, fd.docName, false)}
+                                            style={{
+                                              flex: 1,
+                                              backgroundColor: NGZ_THEME.creamAlt,
+                                              borderRadius: 10,
+                                              paddingVertical: 8,
+                                              alignItems: 'center',
+                                            }}
+                                          >
+                                            <Text style={{ color: NGZ_THEME.ink, fontWeight: '700', fontSize: 11.5 }}>
+                                              Pick from Gallery
+                                            </Text>
+                                          </TouchableOpacity>
+                                        </View>
+                                      </View>
+                                    );
+                                  })}
+                                </View>
+                              )}
+
                               <TextInput
                                 placeholder="Correction notes (optional)..."
                                 placeholderTextColor={NGZ_THEME.subtle}
                                 value={reviewRemarks}
                                 onChangeText={setReviewRemarks}
-                                style={[styles.input, { paddingVertical: 10 }]}
+                                style={[styles.input, { paddingVertical: 10, backgroundColor: '#FFFFFF' }]}
                               />
                               <TouchableOpacity
                                 disabled={actionBusy}
