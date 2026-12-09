@@ -1299,21 +1299,16 @@ export async function exportOfficialLegalReceiptPdf(params: {
   doc.text('COMPANY', sealCx, sealCy - 2, { align: 'center' });
   doc.text('SEAL', sealCx, sealCy + 8, { align: 'center' });
 
-  // Right Column: Scannable Verification QR Code (replacing Investor Acknowledgment)
+  // Right Column: Scannable Live Verification QR Code (Cloudflare Pages Portal)
   try {
-    const qrPayload = [
-      'NOVA GREEN ZEST (PVT) LTD.',
-      `Receipt: ${params.receiptNo}`,
-      `Proposal: ${params.proposalNo}`,
-      `Agreement: ${params.agreementNo}`,
-      `Investor: ${params.investorName}`,
-      `Amount: ${fmtLkrExact(params.currentAmount)}`,
-      `Balance: ${fmtLkrExact(params.balanceDue)}`,
-      `Date: ${dateStr}`,
-    ].join('\n');
+    const verifyBase = (
+      process.env.NEXT_PUBLIC_VERIFY_BASE_URL || 'https://ngz-verify.pages.dev'
+    ).replace(/\/+$/, '');
+    const qrPayload = `${verifyBase}/?r=${encodeURIComponent(params.receiptNo)}&p=${encodeURIComponent(params.proposalNo)}`;
     const qrDataUrl = await QRCode.toDataURL(qrPayload, {
-      width: 180,
+      width: 220,
       margin: 1,
+      errorCorrectionLevel: 'M',
       color: { dark: '#143627', light: '#FFFFFF' },
     });
     const qrSize = 68;

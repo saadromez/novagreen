@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Official Receipt Verification — Nova Green Zest (Pvt) Ltd.</title>
+  <link rel="icon" href="/ngz-logo.png" type="image/png" />
+  <style>
+    :root {
+      --emerald: #143627;
+      --emerald-light: #1f4f3a;
+      --gold: #b4924c;
+      --gold-soft: #f3e5c0;
+      --cream: #fcfbf7;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --border: #e7e5e4;
+      --ok-bg: #ecfdf5;
+      --ok-fg: #065f46;
+      --ok-bd: #6ee7b7;
+      --warn-bg: #fffbeb;
+      --warn-fg: #92400e;
+      --warn-bd: #fcd34d;
+      --err-bg: #fef2f2;
+      --err-fg: #991b1b;
+      --err-bd: #fca5a5;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background: linear-gradient(160deg, #0d261b 0%, #143627 45%, #1c4432 100%);
+      color: var(--ink);
+      min-height: 100vh;
+      padding: 20px 14px 36px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+    }
+
+    .card {
+      width: 100%;
+      max-width: 560px;
+      background: #ffffff;
+      border-radius: 14px;
+      border: 2px solid var(--gold);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+      overflow: hidden;
+    }
+
+    .header {
+      background: var(--cream);
+      padding: 22px 22px 18px;
+      text-align: center;
+      border-bottom: 1.5px solid var(--gold);
+    }
+
+    .logo {
+      width: 68px;
+      height: 68px;
+      object-fit: contain;
+      margin-bottom: 8px;
+    }
+
+    .company-name {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--emerald);
+      letter-spacing: 0.4px;
+    }
+
+    .tagline {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 3px;
+      color: #9a7b3c;
+      margin-top: 4px;
+      text-transform: uppercase;
+    }
+
+    .portal-bar {
+      background: var(--emerald);
+      color: var(--gold-soft);
+      text-align: center;
+      padding: 10px 16px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 1.2px;
+      text-transform: uppercase;
+    }
+
+    .body {
+      padding: 22px;
+    }
+
+    .status-banner {
+      border-radius: 10px;
+      padding: 14px 16px;
+      margin-bottom: 18px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      border: 1.5px solid transparent;
+    }
+
+    .status-ok { background: var(--ok-bg); color: var(--ok-fg); border-color: var(--ok-bd); }
+    .status-warn { background: var(--warn-bg); color: var(--warn-fg); border-color: var(--warn-bd); }
+    .status-err { background: var(--err-bg); color: var(--err-fg); border-color: var(--err-bd); }
+
+    .status-icon {
+      width: 36px;
+      height: 36px;
+      border-radius: 999px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      font-weight: 800;
+      flex-shrink: 0;
+    }
+    .status-ok .status-icon { background: #059669; color: #fff; }
+    .status-warn .status-icon { background: #d97706; color: #fff; }
+    .status-err .status-icon { background: #dc2626; color: #fff; }
+
+    .status-title { font-size: 14px; font-weight: 800; letter-spacing: 0.3px; }
+    .status-sub { font-size: 12px; opacity: 0.9; margin-top: 2px; }
+
+    .amount-box {
+      background: var(--emerald);
+      color: var(--gold-soft);
+      border-radius: 10px;
+      padding: 16px 18px;
+      margin-bottom: 18px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .amount-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: #d6e4dc;
+      font-weight: 600;
+    }
+
+    .amount-value {
+      font-size: 22px;
+      font-weight: 800;
+      color: var(--gold-soft);
+      margin-top: 3px;
+    }
+
+    .pill {
+      display: inline-block;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      background: rgba(243, 229, 192, 0.18);
+      color: var(--gold-soft);
+      border: 1px solid rgba(243, 229, 192, 0.45);
+      white-space: nowrap;
+    }
+
+    .section-title {
+      font-size: 11px;
+      font-weight: 700;
+      color: #9a7b3c;
+      letter-spacing: 1.2px;
+      text-transform: uppercase;
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--border);
+      margin: 16px 0 8px;
+    }
+
+    .kv-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+      padding: 8px 0;
+      border-bottom: 1px solid #f5f5f4;
+      font-size: 13.5px;
+    }
+
+    .kv-row:last-child { border-bottom: none; }
+    .kv-label { color: var(--muted); flex-shrink: 0; }
+    .kv-val { font-weight: 700; color: var(--ink); text-align: right; word-break: break-word; }
+
+    .form-box {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .field label {
+      display: block;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--emerald);
+      margin-bottom: 5px;
+    }
+
+    .field input {
+      width: 100%;
+      padding: 11px 13px;
+      border: 1.5px solid #d6d3d1;
+      border-radius: 8px;
+      font-size: 14px;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+
+    .field input:focus { border-color: var(--emerald); }
+
+    .btn {
+      width: 100%;
+      padding: 12px 16px;
+      border: none;
+      border-radius: 8px;
+      background: var(--emerald);
+      color: var(--gold-soft);
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      cursor: pointer;
+    }
+
+    .btn:hover { background: var(--emerald-light); }
+    .btn-outline {
+      margin-top: 14px;
+      background: #f5f5f4;
+      color: var(--emerald);
+      border: 1px solid #d6d3d1;
+    }
+
+    .loader {
+      text-align: center;
+      padding: 36px 12px;
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .spinner {
+      width: 34px;
+      height: 34px;
+      border: 3px solid #e7e5e4;
+      border-top-color: var(--emerald);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      margin: 0 auto 12px;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .footer {
+      background: var(--cream);
+      border-top: 1px solid var(--border);
+      padding: 14px 20px;
+      text-align: center;
+      font-size: 11.5px;
+      color: var(--muted);
+      line-height: 1.6;
+    }
+
+    .verified-ts {
+      font-size: 11px;
+      color: #78716c;
+      text-align: center;
+      margin-top: 14px;
+    }
+
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="header">
+      <img src="/ngz-logo.png" alt="Nova Green Zest Logo" class="logo" />
+      <div class="company-name" id="hdrCompany">NOVA GREEN ZEST (PVT) LTD.</div>
+      <div class="tagline">BE TODAY • BE NATURE</div>
+    </div>
+
+    <div class="portal-bar">Official Receipt Verification Portal</div>
+
+    <div class="body">
+      <!-- Loading State -->
+      <div id="viewLoading" class="loader hidden">
+        <div class="spinner"></div>
+        <div>Verifying official receipt record...</div>
+      </div>
+
+      <!-- Result State -->
+      <div id="viewResult" class="hidden"></div>
+
+      <!-- Manual Lookup Form -->
+      <div id="viewForm" class="hidden">
+        <p style="font-size: 13px; color: var(--muted); margin-bottom: 14px; line-height: 1.5;">
+          Scan the QR code printed on your official Nova Green Zest receipt, or enter the Receipt Number and Proposal Reference below to verify authenticity.
+        </p>
+        <form id="verifyForm" class="form-box">
+          <div class="field">
+            <label for="inpReceipt">Receipt Number</label>
+            <input id="inpReceipt" type="text" placeholder="e.g. RCP-2026-0001" required />
+          </div>
+          <div class="field">
+            <label for="inpProposal">Proposal Reference</label>
+            <input id="inpProposal" type="text" placeholder="e.g. PROP-2026-0001" required />
+          </div>
+          <button type="submit" class="btn">Verify Official Receipt</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="footer" id="footerInfo">
+      No. 86/C/1/1, Barns Rathwaththa Mawatha, Balangoda • Reg No: PV 00349123<br />
+      Tel: +94 45 228 9814 • info@novagreenzest.com • www.novagreenzest.com
+    </div>
+  </div>
+
+  <script>
+    const viewLoading = document.getElementById('viewLoading');
+    const viewResult = document.getElementById('viewResult');
+    const viewForm = document.getElementById('viewForm');
+    const verifyForm = document.getElementById('verifyForm');
+    const inpReceipt = document.getElementById('inpReceipt');
+    const inpProposal = document.getElementById('inpProposal');
+
+    function esc(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function fmtLkr(val) {
+      return 'Rs. ' + Number(val || 0).toLocaleString('en-US', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      });
+    }
+
+    function fmtDate(iso) {
+      if (!iso) return '—';
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return String(iso);
+      return d.toISOString().slice(0, 10) + ' • ' + d.toTimeString().slice(0, 5);
+    }
+
+    function showSection(which) {
+      viewLoading.classList.toggle('hidden', which !== 'loading');
+      viewResult.classList.toggle('hidden', which !== 'result');
+      viewForm.classList.toggle('hidden', which !== 'form');
+    }
+
+    function updateCompanyBranding(company) {
+      if (!company) return;
+      document.getElementById('hdrCompany').textContent = (company.name || 'NOVA GREEN ZEST (PVT) LTD.').toUpperCase();
+      document.getElementById('footerInfo').innerHTML =
+        `${esc(company.address)} • Reg No: ${esc(company.regNo)}<br />` +
+        `Tel: ${esc(company.hotline)} • ${esc(company.email)} • ${esc(company.website)}`;
+    }
+
+    function renderError(message, receiptNo, proposalNo) {
+      viewResult.innerHTML = `
+        <div class="status-banner status-err">
+          <div class="status-icon">✕</div>
+          <div>
+            <div class="status-title">RECEIPT COULD NOT BE VERIFIED</div>
+            <div class="status-sub">${esc(message)}</div>
+          </div>
+        </div>
+        ${receiptNo || proposalNo ? `
+          <div class="kv-row"><span class="kv-label">Checked Receipt No</span><span class="kv-val">${esc(receiptNo || '—')}</span></div>
+          <div class="kv-row"><span class="kv-label">Checked Proposal Ref</span><span class="kv-val">${esc(proposalNo || '—')}</span></div>
+        ` : ''}
+        <p style="font-size: 12.5px; color: var(--muted); margin-top: 12px; line-height: 1.5;">
+          If you believe this receipt is genuine, please contact our Head Office hotline immediately with your receipt number.
+        </p>
+        <button class="btn btn-outline" id="btnTryAgain">Check Another Receipt</button>
+      `;
+      showSection('result');
+      document.getElementById('btnTryAgain').onclick = () => {
+        inpReceipt.value = receiptNo || '';
+        inpProposal.value = proposalNo || '';
+        showSection('form');
+      };
+    }
+
+    function renderVerified(data) {
+      const r = data.receipt;
+      updateCompanyBranding(data.company);
+
+      const isHandover = r.receiptKind === 'capital_handover';
+      const isTerminated = r.dealStatus === 'TERMINATED';
+      const isOnHold = r.dealStatus === 'ON HOLD';
+
+      let bannerClass = 'status-ok';
+      let bannerIcon = '✓';
+      let bannerTitle = 'VERIFIED OFFICIAL RECEIPT';
+      let bannerSub = 'Authentic payment record confirmed in Nova Green Zest official registry.';
+
+      if (isTerminated) {
+        bannerClass = 'status-warn';
+        bannerIcon = '!';
+        bannerTitle = 'RECEIPT VERIFIED — AGREEMENT TERMINATED';
+        bannerSub = 'This payment receipt is authentic, however the underlying agreement has been terminated.';
+      } else if (isOnHold) {
+        bannerClass = 'status-warn';
+        bannerIcon = '!';
+        bannerTitle = 'RECEIPT VERIFIED — AGREEMENT ON HOLD';
+        bannerSub = 'This payment receipt is authentic; the agreement is currently placed on hold.';
+      }
+
+      viewResult.innerHTML = `
+        <div class="status-banner ${bannerClass}">
+          <div class="status-icon">${bannerIcon}</div>
+          <div>
+            <div class="status-title">${bannerTitle}</div>
+            <div class="status-sub">${bannerSub}</div>
+          </div>
+        </div>
+
+        <div class="amount-box">
+          <div>
+            <div class="amount-label">${isHandover ? 'Capital Handover Amount' : 'Verified Amount Received'}</div>
+            <div class="amount-value">${esc(fmtLkr(r.currentAmount))}</div>
+          </div>
+          <span class="pill">${esc(r.paymentStatus)}</span>
+        </div>
+
+        <div class="section-title">Receipt & Agreement Details</div>
+        <div class="kv-row"><span class="kv-label">Receipt No</span><span class="kv-val">${esc(r.receiptNo)}</span></div>
+        <div class="kv-row"><span class="kv-label">Investor Name</span><span class="kv-val">${esc(r.investorName)}</span></div>
+        <div class="kv-row"><span class="kv-label">Proposal Ref</span><span class="kv-val">${esc(r.proposalNo)}</span></div>
+        <div class="kv-row"><span class="kv-label">Agreement No</span><span class="kv-val">${esc(r.agreementNo)}</span></div>
+        <div class="kv-row"><span class="kv-label">Investment Plan</span><span class="kv-val">${esc(r.planName)}</span></div>
+        <div class="kv-row"><span class="kv-label">Payment Date</span><span class="kv-val">${esc(fmtDate(r.paidAt))}</span></div>
+        <div class="kv-row"><span class="kv-label">Payment Method</span><span class="kv-val">${esc(r.paymentMethod)}</span></div>
+        ${r.referenceNo ? `<div class="kv-row"><span class="kv-label">Bank / Cheque Ref</span><span class="kv-val">${esc(r.referenceNo)}</span></div>` : ''}
+
+        <div class="section-title">Investment Payment Summary</div>
+        <div class="kv-row"><span class="kv-label">Total Investment Value</span><span class="kv-val">${esc(fmtLkr(r.totalInvestmentValue))}</span></div>
+        <div class="kv-row"><span class="kv-label">Previously Paid</span><span class="kv-val">${esc(fmtLkr(r.previouslyPaid))}</span></div>
+        <div class="kv-row"><span class="kv-label">Remaining Balance Due</span><span class="kv-val">${esc(fmtLkr(r.balanceDue))}</span></div>
+
+        <div class="verified-ts">Live verification completed at ${esc(new Date(data.verifiedAt).toLocaleString())}</div>
+        <button class="btn btn-outline" id="btnVerifyAnother">Verify Another Receipt</button>
+      `;
+
+      showSection('result');
+      document.getElementById('btnVerifyAnother').onclick = () => {
+        inpReceipt.value = '';
+        inpProposal.value = '';
+        window.history.replaceState({}, '', '/');
+        showSection('form');
+      };
+    }
+
+    async function runVerification(receiptNo, proposalNo) {
+      showSection('loading');
+      try {
+        const res = await fetch(
+          `/api/verify?r=${encodeURIComponent(receiptNo)}&p=${encodeURIComponent(proposalNo)}`,
+          { cache: 'no-store' }
+        );
+        const data = await res.json();
+        if (data && data.verified) {
+          renderVerified(data);
+        } else {
+          renderError(data?.error || 'No matching official receipt found.', receiptNo, proposalNo);
+        }
+      } catch (_e) {
+        renderError('Network error while checking verification service. Please try again.', receiptNo, proposalNo);
+      }
+    }
+
+    verifyForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const r = inpReceipt.value.trim();
+      const p = inpProposal.value.trim();
+      if (!r || !p) return;
+      const qs = `?r=${encodeURIComponent(r)}&p=${encodeURIComponent(p)}`;
+      window.history.replaceState({}, '', qs);
+      runVerification(r, p);
+    });
+
+    // Auto-run if QR URL contains ?r=...&p=...
+    (function init() {
+      const params = new URLSearchParams(window.location.search);
+      const r = (params.get('r') || '').trim();
+      const p = (params.get('p') || '').trim();
+      if (r && p) {
+        runVerification(r, p);
+      } else {
+        if (r) inpReceipt.value = r;
+        if (p) inpProposal.value = p;
+        showSection('form');
+      }
+    })();
+  </script>
+</body>
+</html>
