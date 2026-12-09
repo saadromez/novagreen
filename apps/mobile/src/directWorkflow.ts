@@ -446,8 +446,15 @@ export async function executeMobileDirectDelete(params: {
   // Direct Supabase fallback when running without a hosted Web/Vercel API server
   try {
     if (params.entityType === 'investor_document') {
-      const { error } = await supabaseMobile.from('investor_documents').delete().eq('id', params.id);
+      const { data, error } = await supabaseMobile
+        .from('investor_documents')
+        .delete()
+        .eq('id', params.id)
+        .select('id');
       if (error) return { ok: false, error: error.message };
+      if (!data || data.length === 0) {
+        return { ok: false, error: 'Delete blocked by database permissions. Please run the Admin Delete RLS SQL migration.' };
+      }
       return { ok: true };
     }
     if (params.entityType === 'proposal') {
@@ -455,8 +462,15 @@ export async function executeMobileDirectDelete(params: {
       await supabaseMobile.from('commissions').delete().eq('proposal_id', params.id);
       await supabaseMobile.from('proposal_approvals').delete().eq('proposal_id', params.id);
       await supabaseMobile.from('investor_documents').delete().eq('proposal_id', params.id);
-      const { error } = await supabaseMobile.from('proposals').delete().eq('id', params.id);
+      const { data, error } = await supabaseMobile
+        .from('proposals')
+        .delete()
+        .eq('id', params.id)
+        .select('id');
       if (error) return { ok: false, error: error.message };
+      if (!data || data.length === 0) {
+        return { ok: false, error: 'Delete blocked by database permissions. Please run the Admin Delete RLS SQL migration.' };
+      }
       return { ok: true };
     }
     if (params.entityType === 'investor') {
@@ -469,22 +483,45 @@ export async function executeMobileDirectDelete(params: {
         await supabaseMobile.from('commissions').delete().eq('proposal_id', p.id);
         await supabaseMobile.from('proposal_approvals').delete().eq('proposal_id', p.id);
       }
+      await supabaseMobile.from('investor_nominees').delete().eq('investor_id', params.id);
       await supabaseMobile.from('investor_documents').delete().eq('investor_id', params.id);
       await supabaseMobile.from('proposals').delete().eq('investor_id', params.id);
-      const { error } = await supabaseMobile.from('investors').delete().eq('id', params.id);
+      const { data, error } = await supabaseMobile
+        .from('investors')
+        .delete()
+        .eq('id', params.id)
+        .select('id');
       if (error) return { ok: false, error: error.message };
+      if (!data || data.length === 0) {
+        return { ok: false, error: 'Delete blocked by database permissions. Please run the Admin Delete RLS SQL migration.' };
+      }
       return { ok: true };
     }
     if (params.entityType === 'plan') {
-      const { error } = await supabaseMobile.from('investment_plans').delete().eq('id', params.id);
+      await supabaseMobile.from('proposals').update({ plan_id: null }).eq('plan_id', params.id);
+      const { data, error } = await supabaseMobile
+        .from('investment_plans')
+        .delete()
+        .eq('id', params.id)
+        .select('id');
       if (error) return { ok: false, error: error.message };
+      if (!data || data.length === 0) {
+        return { ok: false, error: 'Delete blocked by database permissions. Please run the Admin Delete RLS SQL migration.' };
+      }
       return { ok: true };
     }
     if (params.entityType === 'project') {
       await supabaseMobile.from('project_allocations').delete().eq('project_id', params.id);
       await supabaseMobile.from('project_revenues').delete().eq('project_id', params.id);
-      const { error } = await supabaseMobile.from('projects').delete().eq('id', params.id);
+      const { data, error } = await supabaseMobile
+        .from('projects')
+        .delete()
+        .eq('id', params.id)
+        .select('id');
       if (error) return { ok: false, error: error.message };
+      if (!data || data.length === 0) {
+        return { ok: false, error: 'Delete blocked by database permissions. Please run the Admin Delete RLS SQL migration.' };
+      }
       return { ok: true };
     }
     if (params.entityType === 'employee') {

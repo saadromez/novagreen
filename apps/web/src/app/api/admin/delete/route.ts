@@ -10,7 +10,15 @@ async function pruneAgreementSettingsForProposals(
   proposalIds: string[]
 ) {
   if (proposalIds.length === 0) return;
-  const keys = ['agreement_numbers', 'agreement_custom_fields', 'terminated_agreements'];
+  const keys = [
+    'agreement_numbers',
+    'agreement_number_map',
+    'agreement_custom_fields',
+    'terminated_agreements',
+    'terminated_agreements_map',
+    'proposal_payments_map',
+    'on_hold_deals_map',
+  ];
   const { data: rows } = await admin.from('system_settings').select('key, value').in('key', keys);
   if (!rows) return;
   for (const row of rows as Array<{ key: string; value: Record<string, unknown> }>) {
