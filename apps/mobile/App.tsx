@@ -219,6 +219,58 @@ export default function App() {
     downloadUrl: string;
     fileName: string;
   } | null>(null);
+  const [updateModal, setUpdateModal] = useState<{
+    version: string;
+    fileName: string;
+    downloadUrl: string;
+    stage: 'downloading' | 'installing' | 'permission' | 'error';
+    percent: number;
+    downloadedMb: string;
+    totalMb: string;
+    message: string;
+  } | null>(null);
+
+  const launchCachedApkInstall = useCallback(async (version: string, fileName: string, downloadUrl: string) => {
+    const updater = NativeModules?.AppUpdater;
+    if (!updater || typeof updater.installCachedApk !== 'function') return;
+    try {
+      const res = await updater.installCachedApk(fileName);
+      if (res === 'PERMISSION_REQUIRED') {
+        setUpdateModal({
+          version,
+          fileName,
+          downloadUrl,
+          stage: 'permission',
+          percent: 100,
+          downloadedMb: '',
+          totalMb: '',
+          message: 'Please enable "Allow from this source" for Nova Green Zest, then return here and tap Install Now.',
+        });
+      } else {
+        setUpdateModal({
+          version,
+          fileName,
+          downloadUrl,
+          stage: 'installing',
+          percent: 100,
+          downloadedMb: '',
+          totalMb: '',
+          message: 'Opening Android installer... Tap Install to finish updating.',
+        });
+      }
+    } catch (err) {
+      setUpdateModal({
+        version,
+        fileName,
+        downloadUrl,
+        stage: 'error',
+        percent: 0,
+        downloadedMb: '',
+        totalMb: '',
+        message: err instanceof Error ? err.message : 'Unable to launch installer.',
+      });
+    }
+  }, []);
 
   const startInAppApkUpdate = useCallback(
     async (downloadUrl: string, version: string, fileName: string) => {
@@ -233,14 +285,47 @@ export default function App() {
       }
       setDownloadingUpdate(true);
       setUpdateBanner(`Downloading v${version}... 0%`);
+      setUpdateModal({
+        version,
+        fileName,
+        downloadUrl,
+        stage: 'downloading',
+        percent: 0,
+        downloadedMb: '0.0',
+        totalMb: '',
+        message: `Downloading Nova Green Zest v${version} inside the app...`,
+      });
       const emitter = new NativeEventEmitter(updater);
       const sub = emitter.addListener(
         'AppUpdaterProgress',
-        (ev: { stage?: string; percent?: number }) => {
+        (ev: { stage?: string; percent?: number; downloadedBytes?: number; totalBytes?: number }) => {
+          const pct = ev?.percent ?? 0;
+          const dlMb = ev?.downloadedBytes ? (ev.downloadedBytes / (1024 * 1024)).toFixed(1) : '0.0';
+          const totMb = ev?.totalBytes ? (ev.totalBytes / (1024 * 1024)).toFixed(1) : '';
           if (ev?.stage === 'downloading') {
-            setUpdateBanner(`Downloading v${version}... ${ev.percent ?? 0}%`);
+            setUpdateBanner(`Downloading v${version}... ${pct}%`);
+            setUpdateModal({
+              version,
+              fileName,
+              downloadUrl,
+              stage: 'downloading',
+              percent: pct,
+              downloadedMb: dlMb,
+              totalMb: totMb,
+              message: `Downloading Nova Green Zest v${version}...`,
+            });
           } else if (ev?.stage === 'installing') {
             setUpdateBanner(`Installing v${version}...`);
+            setUpdateModal({
+              version,
+              fileName,
+              downloadUrl,
+              stage: 'installing',
+              percent: 100,
+              downloadedMb: dlMb,
+              totalMb: totMb,
+              message: 'Download complete! Opening Android installer...',
+            });
           }
         }
       );
@@ -248,19 +333,42 @@ export default function App() {
         const res = await updater.downloadAndInstallApk(downloadUrl, fileName);
         if (res === 'PERMISSION_REQUIRED') {
           setUpdateBanner(`Allow install permission, then tap here to install v${version}`);
-          Alert.alert(
-            'Allow App Updates',
-            'Please enable "Allow from this source" for Nova Green Zest, then tap the update banner to finish installing.'
-          );
+          setUpdateModal({
+            version,
+            fileName,
+            downloadUrl,
+            stage: 'permission',
+            percent: 100,
+            downloadedMb: '',
+            totalMb: '',
+            message: 'Enable "Allow from this source" in Android Settings, then return and tap Install Now (already downloaded).',
+          });
         } else {
           setUpdateBanner(`Update v${version} ready — tap Install to apply`);
+          setUpdateModal({
+            version,
+            fileName,
+            downloadUrl,
+            stage: 'installing',
+            percent: 100,
+            downloadedMb: '',
+            totalMb: '',
+            message: 'Update downloaded! Tap Install in the Android prompt (or tap Install Now below).',
+          });
         }
       } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to download the update right now.';
         setUpdateBanner(`Update v${version} Ready — Tap to Retry`);
-        Alert.alert(
-          'Update Download Failed',
-          err instanceof Error ? err.message : 'Unable to download the update right now. Please try again.'
-        );
+        setUpdateModal({
+          version,
+          fileName,
+          downloadUrl,
+          stage: 'error',
+          percent: 0,
+          downloadedMb: '',
+          totalMb: '',
+          message: msg,
+        });
       } finally {
         sub.remove();
         setDownloadingUpdate(false);
@@ -305,7 +413,7 @@ export default function App() {
         }
       }
 
-      const nativeAppVer = '1.1.0';
+      const nativeAppVer = '1.1.1';
       const storedDeltaVer = (await AsyncStorage.getItem('ng_mobile_delta_ver')) || nativeAppVer;
       const cmpVer = (a: string, b: string) => {
         const pa = a.split('.').map((n) => parseInt(n, 10) || 0);
@@ -4713,6 +4821,146 @@ export default function App() {
               </>
             )}
           </View>
+        </View>
+      </Modal>
+
+      <Modal
+        visible={Boolean(updateModal)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (updateModal?.stage !== 'downloading') setUpdateModal(null);
+        }}
+      >
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: 'rgba(6, 27, 18, 0.72)',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 22,
+          }}
+        >
+          {updateModal && (
+            <View
+              style={{
+                width: '100%',
+                maxWidth: 380,
+                backgroundColor: '#FFFFFF',
+                borderRadius: 20,
+                padding: 20,
+                gap: 14,
+                borderWidth: 1,
+                borderColor: NGZ_THEME.border,
+              }}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                <Text style={{ fontSize: 16, fontWeight: '900', color: NGZ_THEME.forest }}>
+                  Nova Green Zest v{updateModal.version}
+                </Text>
+                <Text style={{ fontSize: 12, fontWeight: '800', color: NGZ_THEME.forest }}>
+                  {updateModal.stage === 'downloading' ? `${updateModal.percent}%` : updateModal.stage === 'error' ? 'Retry' : 'Ready'}
+                </Text>
+              </View>
+
+              <Text style={{ fontSize: 12.5, color: NGZ_THEME.ink, lineHeight: 18 }}>
+                {updateModal.message}
+              </Text>
+
+              {updateModal.stage !== 'error' && (
+                <View style={{ gap: 6 }}>
+                  <View
+                    style={{
+                      width: '100%',
+                      height: 10,
+                      borderRadius: 999,
+                      backgroundColor: '#E2E8F0',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    <View
+                      style={{
+                        width: `${Math.max(4, Math.min(100, updateModal.percent))}%`,
+                        height: '100%',
+                        backgroundColor: NGZ_THEME.forest,
+                        borderRadius: 999,
+                      }}
+                    />
+                  </View>
+                  {Boolean(updateModal.downloadedMb) && (
+                    <Text style={{ fontSize: 11, color: NGZ_THEME.muted, fontWeight: '600' }}>
+                      {updateModal.totalMb
+                        ? `${updateModal.downloadedMb} MB / ${updateModal.totalMb} MB`
+                        : `${updateModal.downloadedMb} MB downloaded`}
+                    </Text>
+                  )}
+                </View>
+              )}
+
+              <View style={{ flexDirection: 'row', gap: 10, marginTop: 4 }}>
+                {updateModal.stage !== 'downloading' && (
+                  <TouchableOpacity
+                    onPress={() => setUpdateModal(null)}
+                    style={{
+                      flex: 1,
+                      backgroundColor: NGZ_THEME.creamAlt,
+                      borderRadius: 12,
+                      paddingVertical: 11,
+                      alignItems: 'center',
+                    }}
+                  >
+                    <Text style={{ fontWeight: '700', color: NGZ_THEME.ink, fontSize: 12.5 }}>Close</Text>
+                  </TouchableOpacity>
+                )}
+
+                {(updateModal.stage === 'permission' || updateModal.stage === 'installing') && (
+                  <TouchableOpacity
+                    onPress={() =>
+                      void launchCachedApkInstall(
+                        updateModal.version,
+                        updateModal.fileName,
+                        updateModal.downloadUrl
+                      )
+                    }
+                    style={{
+                      flex: 1.4,
+                      backgroundColor: NGZ_THEME.forest,
+                      borderRadius: 12,
+                      paddingVertical: 11,
+                      alignItems: 'center',
+                    }}
+                  >
+                    <Text style={{ fontWeight: '800', color: NGZ_THEME.lime, fontSize: 12.5 }}>
+                      Install Now
+                    </Text>
+                  </TouchableOpacity>
+                )}
+
+                {updateModal.stage === 'error' && (
+                  <TouchableOpacity
+                    onPress={() =>
+                      void startInAppApkUpdate(
+                        updateModal.downloadUrl,
+                        updateModal.version,
+                        updateModal.fileName
+                      )
+                    }
+                    style={{
+                      flex: 1.4,
+                      backgroundColor: NGZ_THEME.forest,
+                      borderRadius: 12,
+                      paddingVertical: 11,
+                      alignItems: 'center',
+                    }}
+                  >
+                    <Text style={{ fontWeight: '800', color: NGZ_THEME.lime, fontSize: 12.5 }}>
+                      Retry Download
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            </View>
+          )}
         </View>
       </Modal>
     </SafeAreaView>

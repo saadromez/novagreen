@@ -152,6 +152,43 @@ class AppUpdaterModule(private val reactContext: ReactApplicationContext) :
   }
 
   @ReactMethod
+  fun installCachedApk(fileName: String, promise: Promise) {
+    try {
+      val updatesDir = File(reactContext.cacheDir, "updates")
+      val safeName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+      val apkFile = File(updatesDir, if (safeName.endsWith(".apk")) safeName else "$safeName.apk")
+      if (!apkFile.exists() || apkFile.length() < 100_000L) {
+        promise.reject("NO_CACHED_APK", "Update package not found in cache")
+        return
+      }
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+        !reactContext.packageManager.canRequestPackageInstalls()
+      ) {
+        val permIntent = Intent(
+          Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+          Uri.parse("package:${reactContext.packageName}")
+        ).apply {
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        reactContext.startActivity(permIntent)
+        promise.resolve("PERMISSION_REQUIRED")
+        return
+      }
+      val authority = "${reactContext.packageName}.updater.fileprovider"
+      val contentUri = FileProvider.getUriForFile(reactContext, authority, apkFile)
+      val installIntent = Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(contentUri, "application/vnd.android.package-archive")
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      }
+      reactContext.startActivity(installIntent)
+      promise.resolve("INSTALLING")
+    } catch (e: Exception) {
+      promise.reject("INSTALL_ERROR", e.message ?: "Unable to launch installer", e)
+    }
+  }
+
+  @ReactMethod
   fun addListener(eventName: String?) {
     // Required for NativeEventEmitter
   }
