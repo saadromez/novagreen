@@ -10,14 +10,14 @@ export interface AgreementNumberConfig {
 }
 
 export const DEFAULT_AGREEMENT_NUMBER_CONFIG: AgreementNumberConfig = {
-  prefix: 'NGZ-AGR',
-  separator: '-',
+  prefix: 'NGZ',
+  separator: '',
   includeYear: true,
-  yearFormat: 'YYYY',
+  yearFormat: 'YY',
   includeBranchCode: false,
   branchCodePosition: 'after_prefix',
   nextSequence: 101,
-  paddingDigits: 4,
+  paddingDigits: 7,
 };
 
 export function formatAgreementNumber(

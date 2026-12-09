@@ -245,7 +245,8 @@ export function ProposalWizardModal({
   const handleSubmit = async (submitMode: 'draft' | 'submit' = 'draft') => {
     setBusy(true);
     try {
-      const propNo = `PROP-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+      const yy = String(new Date().getFullYear()).slice(-2);
+      const propNo = `NGZ${yy}P${String(Math.floor(101 + Math.random() * 899)).padStart(7, '0')}`;
       const start = new Date();
       const mat = new Date();
       mat.setMonth(mat.getMonth() + Number(tenure || 12));
@@ -369,7 +370,11 @@ export function ProposalWizardModal({
             .eq('key', 'proposal_payments_map')
             .maybeSingle();
           const latestMap = ((latestRow?.value as Record<string, unknown[]>) || {}) as Record<string, unknown[]>;
-          const receiptNo = `NGZ-RCP-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
+          const totalExistingRcp = Object.values(latestMap).reduce(
+            (sum, arr) => sum + (Array.isArray(arr) ? arr.length : 0),
+            0
+          );
+          const receiptNo = `NGZ${yy}R${String(totalExistingRcp + 1).padStart(7, '0')}`;
           const newRec = {
             id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
             receiptNo,

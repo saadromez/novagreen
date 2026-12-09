@@ -67,10 +67,10 @@ export async function POST(req: Request) {
       (sum, arr) => sum + (Array.isArray(arr) ? arr.length : 0),
       0
     );
-    const seq = String(totalExistingReceipts + 1).padStart(4, '0');
-    const year = new Date().getFullYear();
-    const prefix = body.paymentKind === 'capital_handover' ? 'NGZ-HND' : 'NGZ-RCP';
-    const receiptNo = `${prefix}-${year}-${seq}`;
+    const seq = String(totalExistingReceipts + 1).padStart(7, '0');
+    const yy = String(new Date().getFullYear()).slice(-2);
+    const kindCode = body.paymentKind === 'capital_handover' ? 'H' : 'R';
+    const receiptNo = `NGZ${yy}${kindCode}${seq}`;
 
     const record: InvestmentPaymentRecord = {
       id: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,

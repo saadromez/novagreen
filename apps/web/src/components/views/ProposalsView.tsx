@@ -459,7 +459,9 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
       matDateObj.setMonth(matDateObj.getMonth() + Number(tenureMonths || 12));
       const maturityDate = matDateObj.toISOString().slice(0, 10);
 
-      const propNo = `PROP-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+      const yy = String(new Date().getFullYear()).slice(-2);
+      const nextPropSeq = proposals.length + 101;
+      const propNo = `NGZ${yy}P${String(nextPropSeq).padStart(7, '0')}`;
       const initialStatus: ProposalStatus = saveAsDraft ? 'draft' : 'pending_admin';
 
       const sb = getSupabaseBrowser();

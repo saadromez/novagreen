@@ -3,661 +3,262 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Official Receipt Verification — Nova Green Zest (Pvt) Ltd.</title>
+  <title>Verification — Nova Green Zest (Pvt) Ltd.</title>
   <link rel="icon" href="/ngz-logo.png" type="image/png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --emerald-deep: #091d14;
-      --emerald: #143627;
-      --emerald-mid: #1c4a35;
-      --emerald-light: #256146;
-      --gold: #c6a152;
-      --gold-dark: #9a7b3c;
-      --gold-soft: #f5e6be;
-      --cream: #fcfbf7;
-      --ink: #1c1917;
-      --muted: #57534e;
-      --border: #e7e5e4;
-      --ok-bg: #ecfdf5;
-      --ok-fg: #065f46;
-      --ok-bd: #6ee7b7;
-      --warn-bg: #fffbeb;
-      --warn-fg: #92400e;
-      --warn-bd: #fcd34d;
-      --err-bg: #fef2f2;
-      --err-fg: #991b1b;
-      --err-bd: #fca5a5;
+      --bg-deep: #07150f;
+      --bg-mid: #0e241a;
+      --surface: #fdfcf9;
+      --emerald: #123325;
+      --emerald-hover: #1a4734;
+      --gold: #b8954f;
+      --gold-hairline: rgba(184, 149, 79, 0.32);
+      --gold-soft: #efe0b9;
+      --ink: #181715;
+      --muted: #767168;
+      --line: #eae5da;
+      --ok: #0d6e4e;
+      --warn: #9a5b13;
+      --err: #992626;
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
 
+    html, body { height: 100%; }
+
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-      background: radial-gradient(circle at 18% 15%, #1d4d37 0%, #102d20 42%, #07160f 100%);
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: radial-gradient(ellipse at 50% 0%, #143627 0%, #091c14 55%, #050f0b 100%);
       color: var(--ink);
       min-height: 100vh;
-      padding: 24px 14px 44px;
+      padding: 36px 18px 44px;
       display: flex;
       flex-direction: column;
       align-items: center;
-      justify-content: flex-start;
-      overflow-x: hidden;
+      justify-content: center;
+      -webkit-font-smoothing: antialiased;
       position: relative;
+      overflow-x: hidden;
     }
 
-    /* Ambient animated background orbs & botanical shimmer */
-    .bg-scene {
+    /* Ultra-subtle quiet ambient light (no busy orbs or grids) */
+    body::before {
+      content: "";
       position: fixed;
-      inset: 0;
+      top: -30vh;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 90vw;
+      max-width: 900px;
+      height: 60vh;
+      background: radial-gradient(ellipse at center, rgba(184, 149, 79, 0.10) 0%, transparent 70%);
       pointer-events: none;
-      overflow: hidden;
-      z-index: 0;
+      animation: ambientBreath 10s ease-in-out infinite alternate;
     }
 
-    .orb {
-      position: absolute;
-      border-radius: 50%;
-      filter: blur(60px);
-      opacity: 0.32;
-      animation: floatOrb 16s ease-in-out infinite alternate;
+    @keyframes ambientBreath {
+      0% { opacity: 0.65; transform: translateX(-50%) scale(1); }
+      100% { opacity: 1; transform: translateX(-50%) scale(1.06); }
     }
 
-    .orb-1 {
-      width: 340px;
-      height: 340px;
-      background: radial-gradient(circle, #c6a152 0%, transparent 70%);
-      top: -90px;
-      left: -80px;
-      animation-duration: 18s;
-    }
-
-    .orb-2 {
-      width: 420px;
-      height: 420px;
-      background: radial-gradient(circle, #2a7a55 0%, transparent 70%);
-      bottom: -140px;
-      right: -100px;
-      animation-duration: 22s;
-      animation-delay: -6s;
-    }
-
-    .orb-3 {
-      width: 240px;
-      height: 240px;
-      background: radial-gradient(circle, #d9b664 0%, transparent 72%);
-      top: 45%;
-      right: 12%;
-      opacity: 0.16;
-      animation-duration: 14s;
-      animation-delay: -3s;
-    }
-
-    .bg-grid {
-      position: absolute;
-      inset: 0;
-      background-image:
-        linear-gradient(rgba(198, 161, 82, 0.05) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(198, 161, 82, 0.05) 1px, transparent 1px);
-      background-size: 42px 42px;
-      mask-image: radial-gradient(ellipse at center, black 35%, transparent 80%);
-      -webkit-mask-image: radial-gradient(ellipse at center, black 35%, transparent 80%);
-    }
-
-    @keyframes floatOrb {
-      0% { transform: translate3d(0, 0, 0) scale(1); }
-      50% { transform: translate3d(28px, 20px, 0) scale(1.08); }
-      100% { transform: translate3d(-18px, 34px, 0) scale(0.96); }
-    }
-
-    /* Main Luxury Card */
-    .card-wrap {
+    .shell {
+      width: 100%;
+      max-width: 480px;
       position: relative;
       z-index: 2;
-      width: 100%;
-      max-width: 580px;
-      animation: cardEnter 0.7s cubic-bezier(0.16, 1, 0.3, 1) both;
+      animation: glideIn 0.85s cubic-bezier(0.16, 1, 0.3, 1) both;
     }
 
-    @keyframes cardEnter {
-      0% { opacity: 0; transform: translateY(26px) scale(0.97); }
-      100% { opacity: 1; transform: translateY(0) scale(1); }
+    @keyframes glideIn {
+      0% { opacity: 0; transform: translateY(18px); }
+      100% { opacity: 1; transform: translateY(0); }
     }
 
+    /* Monolithic Minimal Luxury Card */
     .card {
-      width: 100%;
-      background: #ffffff;
-      border-radius: 18px;
-      border: 2px solid var(--gold);
+      background: var(--surface);
+      border: 1px solid var(--gold-hairline);
+      border-radius: 6px;
+      padding: 44px 40px 40px;
       box-shadow:
-        0 28px 70px rgba(0, 0, 0, 0.45),
-        0 0 0 1px rgba(245, 230, 190, 0.25),
-        0 0 40px rgba(198, 161, 82, 0.14);
-      overflow: hidden;
-      position: relative;
-    }
-
-    /* Header with subtle metallic sheen */
-    .header {
-      background: linear-gradient(180deg, #fffdf8 0%, #f8f4e8 100%);
-      padding: 26px 22px 20px;
-      text-align: center;
-      border-bottom: 1.5px solid var(--gold);
+        0 32px 80px rgba(0, 0, 0, 0.45),
+        0 1px 0 rgba(255, 255, 255, 0.85) inset;
       position: relative;
       overflow: hidden;
     }
 
-    .header::after {
+    /* Razor-thin top gold hairline accent */
+    .card::before {
       content: "";
       position: absolute;
       top: 0;
-      left: -120%;
-      width: 65%;
-      height: 100%;
-      background: linear-gradient(105deg, transparent 20%, rgba(255, 255, 255, 0.72) 50%, transparent 80%);
-      animation: goldSweep 5.5s ease-in-out infinite;
-      pointer-events: none;
+      left: 0;
+      right: 0;
+      height: 2px;
+      background: linear-gradient(90deg, transparent 5%, var(--gold) 50%, transparent 95%);
+      opacity: 0.85;
     }
 
-    @keyframes goldSweep {
-      0%, 55% { left: -120%; }
-      100% { left: 160%; }
-    }
-
-    .logo-ring {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 82px;
-      height: 82px;
-      border-radius: 50%;
-      background: #ffffff;
-      border: 1.5px solid rgba(198, 161, 82, 0.55);
-      box-shadow: 0 8px 22px rgba(20, 54, 39, 0.12);
-      margin-bottom: 10px;
-      position: relative;
-      animation: logoFloat 4.5s ease-in-out infinite;
-    }
-
-    .logo-ring::before {
-      content: "";
-      position: absolute;
-      inset: -5px;
-      border-radius: 50%;
-      border: 1px dashed rgba(198, 161, 82, 0.45);
-      animation: slowSpin 26s linear infinite;
-    }
-
-    @keyframes logoFloat {
-      0%, 100% { transform: translateY(0); }
-      50% { transform: translateY(-4px); }
-    }
-
-    @keyframes slowSpin {
-      to { transform: rotate(360deg); }
+    /* Brand Header — Pure Editorial Minimalism */
+    .brand {
+      text-align: center;
+      margin-bottom: 34px;
     }
 
     .logo {
-      width: 62px;
-      height: 62px;
+      width: 52px;
+      height: 52px;
       object-fit: contain;
-    }
-
-    .company-name {
-      font-family: Georgia, "Times New Roman", serif;
-      font-size: 20.5px;
-      font-weight: 700;
-      color: var(--emerald);
-      letter-spacing: 0.5px;
-    }
-
-    .tagline {
-      font-size: 10px;
-      font-weight: 700;
-      letter-spacing: 3.4px;
-      color: var(--gold-dark);
-      margin-top: 5px;
-      text-transform: uppercase;
-    }
-
-    .portal-bar {
-      background: linear-gradient(90deg, #102c20 0%, #17402e 50%, #102c20 100%);
-      color: var(--gold-soft);
-      text-align: center;
-      padding: 11px 16px;
-      font-size: 11.5px;
-      font-weight: 700;
-      letter-spacing: 1.6px;
-      text-transform: uppercase;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      position: relative;
-    }
-
-    .live-dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: #34d399;
-      box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.7);
-      animation: livePulse 2s infinite;
-    }
-
-    @keyframes livePulse {
-      0% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.75); }
-      70% { box-shadow: 0 0 0 8px rgba(52, 211, 153, 0); }
-      100% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0); }
-    }
-
-    .body {
-      padding: 24px 22px 22px;
-      position: relative;
-    }
-
-    /* Confetti burst canvas inside card */
-    .sparkle-layer {
-      position: absolute;
-      inset: 0;
-      pointer-events: none;
-      overflow: hidden;
-      z-index: 10;
-    }
-
-    .sparkle {
-      position: absolute;
-      width: 7px;
-      height: 7px;
-      border-radius: 2px;
-      opacity: 0;
-      animation: sparkleBurst 1.15s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-    }
-
-    @keyframes sparkleBurst {
-      0% {
-        opacity: 1;
-        transform: translate(0, 0) scale(0.5) rotate(0deg);
-      }
-      75% { opacity: 1; }
-      100% {
-        opacity: 0;
-        transform: translate(var(--dx), var(--dy)) scale(1.1) rotate(var(--rot));
-      }
-    }
-
-    /* Creative Radar Scanner Loader */
-    .scanner-wrap {
-      text-align: center;
-      padding: 28px 12px 24px;
-    }
-
-    .scanner-box {
-      width: 96px;
-      height: 96px;
-      margin: 0 auto 18px;
-      position: relative;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-
-    .scanner-ring {
-      position: absolute;
-      inset: 0;
-      border-radius: 50%;
-      border: 2.5px solid rgba(20, 54, 39, 0.12);
-      border-top-color: var(--gold);
-      border-right-color: var(--emerald);
-      animation: spin 1.1s linear infinite;
-    }
-
-    .scanner-ring-2 {
-      position: absolute;
-      inset: 9px;
-      border-radius: 50%;
-      border: 2px dashed rgba(198, 161, 82, 0.55);
-      animation: spinReverse 3.2s linear infinite;
-    }
-
-    .scanner-doc {
-      width: 40px;
-      height: 48px;
-      border-radius: 6px;
-      background: #f5f5f4;
-      border: 1.5px solid var(--emerald);
-      position: relative;
-      overflow: hidden;
-      display: flex;
-      flex-direction: column;
-      justify-content: center;
-      gap: 5px;
-      padding: 7px;
-    }
-
-    .scanner-doc span {
       display: block;
-      height: 3px;
-      background: #cbd5e1;
-      border-radius: 2px;
+      margin: 0 auto 16px;
     }
 
-    .scanner-doc span:first-child { width: 70%; background: var(--gold); }
-    .scanner-doc span:last-child { width: 55%; }
-
-    .scanner-beam {
-      position: absolute;
-      left: 0;
-      right: 0;
-      height: 3px;
-      background: linear-gradient(90deg, transparent, #10b981, var(--gold), #10b981, transparent);
-      box-shadow: 0 0 10px #10b981;
-      animation: scanBeam 1.25s ease-in-out infinite alternate;
-    }
-
-    @keyframes scanBeam {
-      0% { top: 4px; }
-      100% { top: calc(100% - 7px); }
-    }
-
-    @keyframes spin { to { transform: rotate(360deg); } }
-    @keyframes spinReverse { to { transform: rotate(-360deg); } }
-
-    .scanner-title {
-      font-size: 15px;
-      font-weight: 800;
+    .brand-name {
+      font-family: "Cormorant Garamond", Georgia, serif;
+      font-size: 24px;
+      font-weight: 600;
       color: var(--emerald);
-      letter-spacing: 0.2px;
+      letter-spacing: 1.4px;
+      line-height: 1.2;
     }
 
-    .scanner-step {
-      font-size: 12.5px;
-      color: var(--muted);
-      margin-top: 5px;
-      min-height: 18px;
-      transition: opacity 0.2s;
+    .brand-sub {
+      font-size: 10px;
+      font-weight: 500;
+      letter-spacing: 3.2px;
+      text-transform: uppercase;
+      color: var(--gold);
+      margin-top: 8px;
     }
 
-    /* Status Banners */
-    .status-banner {
-      border-radius: 12px;
-      padding: 15px 16px;
-      margin-bottom: 18px;
-      display: flex;
-      align-items: center;
-      gap: 14px;
-      border: 1.5px solid transparent;
-      animation: popIn 0.5s cubic-bezier(0.16, 1, 0.3, 1) both;
+    .hairline-divider {
+      height: 1px;
+      width: 48px;
+      background: var(--gold-hairline);
+      margin: 22px auto 0;
     }
 
-    .status-ok {
-      background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%);
-      color: var(--ok-fg);
-      border-color: var(--ok-bd);
-      box-shadow: 0 8px 24px rgba(5, 150, 105, 0.12);
+    /* Minimal Hairline Progress Loader */
+    .loader-wrap {
+      padding: 34px 0 28px;
+      text-align: center;
     }
 
-    .status-warn {
-      background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
-      color: var(--warn-fg);
-      border-color: var(--warn-bd);
-    }
-
-    .status-err {
-      background: linear-gradient(135deg, #fef2f2 0%, #fee2e2 100%);
-      color: var(--err-fg);
-      border-color: var(--err-bd);
-      animation: shakeX 0.5s ease-in-out both;
-    }
-
-    @keyframes popIn {
-      0% { opacity: 0; transform: scale(0.94) translateY(8px); }
-      100% { opacity: 1; transform: scale(1) translateY(0); }
-    }
-
-    @keyframes shakeX {
-      0%, 100% { transform: translateX(0); }
-      18% { transform: translateX(-7px); }
-      36% { transform: translateX(7px); }
-      54% { transform: translateX(-5px); }
-      72% { transform: translateX(4px); }
-      88% { transform: translateX(-2px); }
-    }
-
-    /* Animated SVG Checkmark Seal */
-    .badge-seal {
-      width: 44px;
-      height: 44px;
-      border-radius: 50%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-      position: relative;
-    }
-
-    .status-ok .badge-seal {
-      background: linear-gradient(135deg, #10b981, #047857);
-      color: #fff;
-      box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55);
-      animation: sealPulse 2.2s ease-out infinite;
-    }
-
-    .status-warn .badge-seal { background: #d97706; color: #fff; font-size: 20px; font-weight: 800; }
-    .status-err .badge-seal { background: #dc2626; color: #fff; font-size: 20px; font-weight: 800; }
-
-    @keyframes sealPulse {
-      0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55); }
-      70% { box-shadow: 0 0 0 12px rgba(16, 185, 129, 0); }
-      100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
-    }
-
-    .check-svg {
-      width: 24px;
-      height: 24px;
-      stroke: #ffffff;
-      stroke-width: 3.2;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-      fill: none;
-    }
-
-    .check-path {
-      stroke-dasharray: 42;
-      stroke-dashoffset: 42;
-      animation: drawCheck 0.65s 0.15s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-    }
-
-    @keyframes drawCheck {
-      to { stroke-dashoffset: 0; }
-    }
-
-    .status-title { font-size: 14.5px; font-weight: 800; letter-spacing: 0.35px; }
-    .status-sub { font-size: 12px; opacity: 0.92; margin-top: 2px; line-height: 1.4; }
-
-    /* Highlighted Amount Hero Card */
-    .amount-box {
-      background: linear-gradient(135deg, #102e21 0%, #194732 60%, #123324 100%);
-      color: var(--gold-soft);
-      border-radius: 12px;
-      border: 1px solid rgba(198, 161, 82, 0.45);
-      padding: 18px 18px;
-      margin-bottom: 18px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 12px;
+    .progress-track {
+      width: 100%;
+      height: 1.5px;
+      background: var(--line);
       position: relative;
       overflow: hidden;
-      animation: slideUpFade 0.55s 0.08s cubic-bezier(0.16, 1, 0.3, 1) both;
+      margin-bottom: 20px;
     }
 
-    .amount-box::after {
-      content: "";
+    .progress-bar {
       position: absolute;
       top: 0;
-      left: -100%;
-      width: 55%;
+      left: -45%;
+      width: 45%;
       height: 100%;
-      background: linear-gradient(105deg, transparent 20%, rgba(245, 230, 190, 0.16) 50%, transparent 80%);
-      animation: goldSweep 4.8s 1s ease-in-out infinite;
-      pointer-events: none;
+      background: linear-gradient(90deg, transparent, var(--gold), var(--emerald), transparent);
+      animation: hairlineSlide 1.3s cubic-bezier(0.4, 0, 0.2, 1) infinite;
     }
 
-    .amount-label {
-      font-size: 10.5px;
-      text-transform: uppercase;
-      letter-spacing: 1.2px;
-      color: #c8ded2;
-      font-weight: 700;
+    @keyframes hairlineSlide {
+      0% { left: -45%; }
+      100% { left: 100%; }
     }
 
-    .amount-value {
-      font-size: 25px;
-      font-weight: 800;
-      color: var(--gold-soft);
-      margin-top: 4px;
-      letter-spacing: 0.3px;
-      font-variant-numeric: tabular-nums;
-    }
-
-    .pill {
-      display: inline-block;
-      padding: 6px 12px;
-      border-radius: 999px;
-      font-size: 10.5px;
-      font-weight: 800;
-      letter-spacing: 0.6px;
-      background: rgba(245, 230, 190, 0.16);
-      color: var(--gold-soft);
-      border: 1px solid rgba(245, 230, 190, 0.5);
-      white-space: nowrap;
-      backdrop-filter: blur(4px);
-    }
-
-    .section-title {
+    .loader-text {
       font-size: 11px;
-      font-weight: 800;
-      color: var(--gold-dark);
-      letter-spacing: 1.4px;
+      letter-spacing: 2.2px;
       text-transform: uppercase;
-      padding-bottom: 6px;
-      border-bottom: 1.5px solid #efe9da;
-      margin: 18px 0 8px;
-      display: flex;
-      align-items: center;
-      gap: 7px;
-      animation: slideUpFade 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
-    }
-
-    .section-title::before {
-      content: "";
-      width: 6px;
-      height: 6px;
-      border-radius: 2px;
-      background: var(--gold);
-      transform: rotate(45deg);
-    }
-
-    /* Staggered ledger rows */
-    .kv-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      gap: 12px;
-      padding: 9px 6px;
-      border-bottom: 1px solid #f5f5f4;
-      font-size: 13.5px;
-      border-radius: 6px;
-      transition: background 0.18s ease, transform 0.18s ease;
-      opacity: 0;
-      animation: rowReveal 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-      animation-delay: calc(var(--i, 0) * 45ms + 120ms);
-    }
-
-    .kv-row:hover {
-      background: #faf9f5;
-      transform: translateX(2px);
-    }
-
-    .kv-row:last-child { border-bottom: none; }
-    .kv-label { color: var(--muted); flex-shrink: 0; }
-    .kv-val { font-weight: 700; color: var(--ink); text-align: right; word-break: break-word; }
-
-    @keyframes rowReveal {
-      0% { opacity: 0; transform: translateY(8px); }
-      100% { opacity: 1; transform: translateY(0); }
-    }
-
-    @keyframes slideUpFade {
-      0% { opacity: 0; transform: translateY(12px); }
-      100% { opacity: 1; transform: translateY(0); }
-    }
-
-    /* Interactive Form */
-    .form-intro {
-      font-size: 13px;
       color: var(--muted);
-      margin-bottom: 16px;
-      line-height: 1.55;
-      background: #faf9f5;
-      border: 1px solid #efe9da;
-      border-radius: 10px;
-      padding: 12px 14px;
+      font-weight: 500;
     }
 
+    /* Minimalist Architectural Form */
     .form-box {
       display: flex;
       flex-direction: column;
-      gap: 14px;
+      gap: 26px;
+    }
+
+    .field {
+      position: relative;
     }
 
     .field label {
       display: block;
-      font-size: 12px;
-      font-weight: 700;
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 1.8px;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 8px;
+      transition: color 0.25s ease;
+    }
+
+    .field:focus-within label {
       color: var(--emerald);
-      margin-bottom: 6px;
-      letter-spacing: 0.2px;
     }
 
     .field input {
       width: 100%;
-      padding: 12px 14px;
-      border: 1.5px solid #d6d3d1;
-      border-radius: 10px;
-      font-size: 14.5px;
+      border: none;
+      border-bottom: 1px solid #d9d3c5;
+      background: transparent;
+      padding: 10px 2px 11px;
+      font-family: "Inter", sans-serif;
+      font-size: 15px;
+      font-weight: 500;
+      letter-spacing: 0.6px;
+      color: var(--ink);
       outline: none;
-      background: #ffffff;
-      transition: border-color 0.2s, box-shadow 0.2s, transform 0.15s;
+      border-radius: 0;
     }
 
-    .field input:focus {
-      border-color: var(--emerald);
-      box-shadow: 0 0 0 4px rgba(20, 54, 39, 0.11);
-      transform: translateY(-1px);
+    .field input::placeholder {
+      color: #b7b1a5;
+      font-weight: 400;
     }
 
-    .btn-row {
-      display: flex;
-      gap: 10px;
-      margin-top: 16px;
+    .field-bar {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 1.5px;
+      background: var(--gold);
+      transform: scaleX(0);
+      transform-origin: center;
+      transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .field:focus-within .field-bar {
+      transform: scaleX(1);
     }
 
     .btn {
       width: 100%;
-      padding: 13px 16px;
-      border: none;
-      border-radius: 10px;
-      background: linear-gradient(135deg, #143627 0%, #1e523b 100%);
+      margin-top: 8px;
+      padding: 15px 20px;
+      background: var(--emerald);
       color: var(--gold-soft);
-      font-size: 14px;
-      font-weight: 700;
-      letter-spacing: 0.5px;
+      border: 1px solid var(--emerald);
+      border-radius: 4px;
+      font-family: "Inter", sans-serif;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 2.4px;
+      text-transform: uppercase;
       cursor: pointer;
       position: relative;
       overflow: hidden;
-      transition: transform 0.18s ease, box-shadow 0.2s ease;
-      box-shadow: 0 8px 20px rgba(20, 54, 39, 0.25);
+      transition: background 0.25s ease, transform 0.2s ease, box-shadow 0.25s ease;
     }
 
     .btn::after {
@@ -665,169 +266,284 @@
       position: absolute;
       top: 0;
       left: -100%;
-      width: 60%;
+      width: 55%;
       height: 100%;
-      background: linear-gradient(105deg, transparent, rgba(245, 230, 190, 0.24), transparent);
-      transition: left 0.55s ease;
+      background: linear-gradient(105deg, transparent, rgba(239, 224, 185, 0.18), transparent);
+      transition: left 0.65s ease;
     }
 
     .btn:hover {
-      transform: translateY(-1.5px);
-      box-shadow: 0 12px 26px rgba(20, 54, 39, 0.34);
+      background: var(--emerald-hover);
+      box-shadow: 0 12px 28px rgba(18, 51, 37, 0.22);
+      transform: translateY(-1px);
     }
 
-    .btn:hover::after { left: 140%; }
+    .btn:hover::after { left: 145%; }
     .btn:active { transform: translateY(0); }
 
-    .btn-outline {
-      background: #f8f7f3;
+    .btn-ghost {
+      background: transparent;
       color: var(--emerald);
-      border: 1.5px solid #d6d3d1;
+      border: 1px solid var(--line);
       box-shadow: none;
     }
 
-    .btn-outline:hover {
-      background: #f1efe7;
-      border-color: var(--gold);
-      box-shadow: 0 4px 12px rgba(20, 54, 39, 0.08);
+    .btn-ghost:hover {
+      background: #f6f3ec;
+      border-color: var(--gold-hairline);
+      box-shadow: none;
     }
 
-    /* Official Seal Stamp */
-    .seal-footer {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      margin-top: 16px;
-      padding-top: 14px;
-      border-top: 1px dashed #e2dccb;
+    .btn-pair {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 26px;
     }
 
-    .verified-ts {
-      font-size: 11px;
-      color: #78716c;
-      line-height: 1.5;
+    .btn-pair .btn { margin-top: 0; padding: 13px 12px; font-size: 10px; letter-spacing: 1.8px; }
+
+    /* Verified Result — Quiet Private Banking Aesthetic */
+    .verdict {
+      text-align: center;
+      padding-bottom: 24px;
+      border-bottom: 1px solid var(--line);
+      margin-bottom: 22px;
+      animation: fadeUp 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
     }
 
-    .seal-stamp {
-      width: 58px;
-      height: 58px;
+    .verdict-icon {
+      width: 44px;
+      height: 44px;
       border-radius: 50%;
-      border: 2px solid var(--gold);
+      margin: 0 auto 14px;
       display: flex;
-      flex-direction: column;
       align-items: center;
       justify-content: center;
-      font-size: 7.5px;
-      font-weight: 800;
-      letter-spacing: 0.7px;
-      color: var(--gold-dark);
-      background: radial-gradient(circle, #fffdf7 0%, #f7efd8 100%);
-      flex-shrink: 0;
-      transform: rotate(-10deg);
-      box-shadow: inset 0 0 0 2.5px #fff, inset 0 0 0 3.5px rgba(198, 161, 82, 0.65);
-      animation: stampDrop 0.55s 0.35s cubic-bezier(0.22, 1.4, 0.36, 1) both;
+      border: 1px solid rgba(13, 110, 78, 0.28);
+      background: rgba(13, 110, 78, 0.05);
     }
 
-    @keyframes stampDrop {
-      0% { opacity: 0; transform: scale(1.7) rotate(-25deg); }
-      100% { opacity: 1; transform: scale(1) rotate(-10deg); }
+    .verdict-icon.warn {
+      border-color: rgba(154, 91, 19, 0.35);
+      background: rgba(154, 91, 19, 0.06);
+      color: var(--warn);
+      font-weight: 600;
+      font-size: 18px;
     }
 
-    .footer {
-      background: linear-gradient(180deg, #fcfbf7 0%, #f5f0e3 100%);
-      border-top: 1px solid #e7e1d1;
-      padding: 15px 20px;
-      text-align: center;
-      font-size: 11.5px;
+    .verdict-icon.err {
+      border-color: rgba(153, 38, 38, 0.35);
+      background: rgba(153, 38, 38, 0.05);
+      color: var(--err);
+      font-weight: 600;
+      font-size: 17px;
+      animation: gentleShake 0.45s ease;
+    }
+
+    .check-svg {
+      width: 20px;
+      height: 20px;
+      stroke: var(--ok);
+      stroke-width: 2.2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      fill: none;
+    }
+
+    .check-path {
+      stroke-dasharray: 38;
+      stroke-dashoffset: 38;
+      animation: drawCheck 0.7s 0.15s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    @keyframes drawCheck { to { stroke-dashoffset: 0; } }
+
+    @keyframes gentleShake {
+      0%, 100% { transform: translateX(0); }
+      25% { transform: translateX(-5px); }
+      50% { transform: translateX(5px); }
+      75% { transform: translateX(-3px); }
+    }
+
+    .verdict-tag {
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 2.6px;
+      text-transform: uppercase;
+      color: var(--ok);
+    }
+
+    .verdict-tag.warn { color: var(--warn); }
+    .verdict-tag.err { color: var(--err); }
+
+    .verdict-amount {
+      font-family: "Cormorant Garamond", Georgia, serif;
+      font-size: 36px;
+      font-weight: 600;
+      color: var(--emerald);
+      margin-top: 10px;
+      letter-spacing: 0.4px;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.1;
+    }
+
+    .verdict-pill {
+      display: inline-block;
+      margin-top: 10px;
+      padding: 4px 12px;
+      border: 1px solid var(--gold-hairline);
+      border-radius: 999px;
+      font-size: 9.5px;
+      font-weight: 600;
+      letter-spacing: 1.8px;
+      text-transform: uppercase;
+      color: var(--gold);
+    }
+
+    .verdict-note {
+      font-size: 12.5px;
       color: var(--muted);
-      line-height: 1.65;
+      margin-top: 10px;
+      line-height: 1.6;
+    }
+
+    /* Minimal Hairline Ledger */
+    .ledger {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 16px;
+      padding: 10px 0;
+      border-bottom: 1px solid #f2eee6;
+      font-size: 13px;
+      opacity: 0;
+      animation: fadeUp 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      animation-delay: calc(var(--i, 0) * 40ms + 120ms);
+    }
+
+    .row:last-child { border-bottom: none; }
+
+    .row-k {
+      font-size: 11px;
+      letter-spacing: 0.4px;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+
+    .row-v {
+      font-weight: 500;
+      color: var(--ink);
+      text-align: right;
+      word-break: break-word;
+    }
+
+    .row.total {
+      margin-top: 6px;
+      padding-top: 13px;
+      border-top: 1px solid var(--gold-hairline);
+      border-bottom: none;
+    }
+
+    .row.total .row-k {
+      font-weight: 600;
+      color: var(--emerald);
+      text-transform: uppercase;
+      letter-spacing: 1.2px;
+      font-size: 10px;
+    }
+
+    .row.total .row-v {
+      font-weight: 600;
+      color: var(--emerald);
+      font-size: 14px;
+    }
+
+    .stamp-meta {
+      text-align: center;
+      font-size: 10.5px;
+      color: #9b958b;
+      margin-top: 20px;
+      letter-spacing: 0.4px;
+    }
+
+    @keyframes fadeUp {
+      0% { opacity: 0; transform: translateY(8px); }
+      100% { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Quiet Footer Outside the Card */
+    .ext-footer {
+      margin-top: 24px;
+      text-align: center;
+      font-size: 11px;
+      color: rgba(239, 224, 185, 0.56);
+      line-height: 1.75;
+      letter-spacing: 0.3px;
     }
 
     .hidden { display: none !important; }
 
-    @media (max-width: 440px) {
-      .amount-box { flex-direction: column; align-items: flex-start; }
-      .amount-value { font-size: 22px; }
-      .btn-row { flex-direction: column; }
+    @media (max-width: 480px) {
+      .card { padding: 34px 24px 30px; }
+      .brand-name { font-size: 21px; }
+      .verdict-amount { font-size: 31px; }
+      .btn-pair { grid-template-columns: 1fr; }
     }
 
     @media print {
       body { background: #fff; padding: 0; }
-      .bg-scene, .btn-row { display: none !important; }
-      .card { box-shadow: none; border: 2px solid var(--emerald); }
-      .kv-row { opacity: 1 !important; animation: none !important; }
+      body::before, .btn-pair, .ext-footer { display: none !important; }
+      .card { box-shadow: none; border: 1px solid #ccc; }
+      .row { opacity: 1 !important; animation: none !important; }
     }
   </style>
 </head>
 <body>
-  <div class="bg-scene" aria-hidden="true">
-    <div class="orb orb-1"></div>
-    <div class="orb orb-2"></div>
-    <div class="orb orb-3"></div>
-    <div class="bg-grid"></div>
-  </div>
-
-  <div class="card-wrap">
+  <div class="shell">
     <div class="card">
-      <div class="header">
-        <div class="logo-ring">
-          <img src="/ngz-logo.png" alt="Nova Green Zest Logo" class="logo" />
-        </div>
-        <div class="company-name" id="hdrCompany">NOVA GREEN ZEST (PVT) LTD.</div>
-        <div class="tagline">BE TODAY • BE NATURE</div>
+      <div class="brand">
+        <img src="/ngz-logo.png" alt="Nova Green Zest" class="logo" />
+        <div class="brand-name" id="hdrCompany">NOVA GREEN ZEST (PVT) LTD.</div>
+        <div class="brand-sub">Receipt Verification</div>
+        <div class="hairline-divider"></div>
       </div>
 
-      <div class="portal-bar">
-        <span class="live-dot"></span>
-        <span>Official Live Receipt Verification Portal</span>
+      <!-- Minimal Hairline Loader -->
+      <div id="viewLoading" class="loader-wrap hidden">
+        <div class="progress-track"><div class="progress-bar"></div></div>
+        <div class="loader-text">Verifying Official Record</div>
       </div>
 
-      <div class="body">
-        <div id="sparkleLayer" class="sparkle-layer" aria-hidden="true"></div>
+      <!-- Result View -->
+      <div id="viewResult" class="hidden"></div>
 
-        <!-- Animated Radar Scanner Loader -->
-        <div id="viewLoading" class="scanner-wrap hidden">
-          <div class="scanner-box">
-            <div class="scanner-ring"></div>
-            <div class="scanner-ring-2"></div>
-            <div class="scanner-doc">
-              <span></span>
-              <span></span>
-              <span></span>
-              <div class="scanner-beam"></div>
-            </div>
+      <!-- Minimal Lookup Form -->
+      <div id="viewForm" class="hidden">
+        <form id="verifyForm" class="form-box">
+          <div class="field">
+            <label for="inpReceipt">Receipt Number</label>
+            <input id="inpReceipt" type="text" placeholder="NGZ26R0000111" autocomplete="off" required />
+            <span class="field-bar"></span>
           </div>
-          <div class="scanner-title">Authenticating Official Receipt</div>
-          <div class="scanner-step" id="scannerStep">Connecting to secure registry...</div>
-        </div>
-
-        <!-- Verification Result -->
-        <div id="viewResult" class="hidden"></div>
-
-        <!-- Manual Lookup Form -->
-        <div id="viewForm" class="hidden">
-          <div class="form-intro">
-            Scan the QR code printed on your official Nova Green Zest receipt for instant verification, or enter your <strong>Receipt Number</strong> and <strong>Proposal Reference</strong> below.
+          <div class="field">
+            <label for="inpProposal">Proposal Reference</label>
+            <input id="inpProposal" type="text" placeholder="NGZ26P0000111" autocomplete="off" required />
+            <span class="field-bar"></span>
           </div>
-          <form id="verifyForm" class="form-box">
-            <div class="field">
-              <label for="inpReceipt">Receipt Number</label>
-              <input id="inpReceipt" type="text" placeholder="e.g. NGZ-RCP-2026-0001" autocomplete="off" required />
-            </div>
-            <div class="field">
-              <label for="inpProposal">Proposal Reference</label>
-              <input id="inpProposal" type="text" placeholder="e.g. PROP-2026-0001" autocomplete="off" required />
-            </div>
-            <button type="submit" class="btn">Verify Official Receipt</button>
-          </form>
-        </div>
+          <button type="submit" class="btn">Verify Receipt</button>
+        </form>
       </div>
+    </div>
 
-      <div class="footer" id="footerInfo">
-        No. 86/C/1/1, Barns Rathwaththa Mawatha, Balangoda • Reg No: PV 00349123<br />
-        Tel: +94 45 228 9814 • info@novagreenzest.com • www.novagreenzest.com
-      </div>
+    <div class="ext-footer" id="footerInfo">
+      No. 86/C/1/1, Barns Rathwaththa Mawatha, Balangoda &nbsp;•&nbsp; Reg No: PV 00349123<br />
+      +94 45 228 9814 &nbsp;•&nbsp; info@novagreenzest.com
     </div>
   </div>
 
@@ -838,10 +554,6 @@
     const verifyForm = document.getElementById('verifyForm');
     const inpReceipt = document.getElementById('inpReceipt');
     const inpProposal = document.getElementById('inpProposal');
-    const scannerStep = document.getElementById('scannerStep');
-    const sparkleLayer = document.getElementById('sparkleLayer');
-
-    let stepTimer = null;
 
     function esc(str) {
       return String(str ?? '')
@@ -862,67 +574,25 @@
       if (!iso) return '—';
       const d = new Date(iso);
       if (Number.isNaN(d.getTime())) return String(iso);
-      return d.toISOString().slice(0, 10) + ' • ' + d.toTimeString().slice(0, 5);
+      return d.toISOString().slice(0, 10) + '  •  ' + d.toTimeString().slice(0, 5);
     }
 
     function showSection(which) {
       viewLoading.classList.toggle('hidden', which !== 'loading');
       viewResult.classList.toggle('hidden', which !== 'result');
       viewForm.classList.toggle('hidden', which !== 'form');
-      if (which !== 'loading' && stepTimer) {
-        clearInterval(stepTimer);
-        stepTimer = null;
-      }
-    }
-
-    function startScannerMessages() {
-      const steps = [
-        'Connecting to official registry...',
-        'Matching receipt & proposal reference...',
-        'Validating payment ledger integrity...',
-      ];
-      let idx = 0;
-      scannerStep.textContent = steps[0];
-      if (stepTimer) clearInterval(stepTimer);
-      stepTimer = setInterval(() => {
-        idx = (idx + 1) % steps.length;
-        scannerStep.textContent = steps[idx];
-      }, 650);
-    }
-
-    function launchGoldSparkles() {
-      sparkleLayer.innerHTML = '';
-      const colors = ['#c6a152', '#f5e6be', '#10b981', '#34d399', '#d9b664'];
-      for (let i = 0; i < 24; i++) {
-        const el = document.createElement('span');
-        el.className = 'sparkle';
-        const angle = (Math.PI * 2 * i) / 24 + (Math.random() - 0.5) * 0.35;
-        const dist = 55 + Math.random() * 115;
-        el.style.left = '54px';
-        el.style.top = '52px';
-        el.style.background = colors[i % colors.length];
-        el.style.setProperty('--dx', `${Math.cos(angle) * dist}px`);
-        el.style.setProperty('--dy', `${Math.sin(angle) * dist}px`);
-        el.style.setProperty('--rot', `${Math.round(Math.random() * 360)}deg`);
-        el.style.animationDelay = `${Math.round(Math.random() * 140)}ms`;
-        sparkleLayer.appendChild(el);
-      }
-      setTimeout(() => { sparkleLayer.innerHTML = ''; }, 1500);
     }
 
     function animateCountUp(el, target) {
-      const duration = 780;
+      const duration = 700;
       const start = performance.now();
       const finalVal = Number(target || 0);
       function tick(now) {
         const t = Math.min(1, (now - start) / duration);
         const eased = 1 - Math.pow(1 - t, 3);
         el.textContent = fmtLkr(finalVal * eased);
-        if (t < 1) {
-          requestAnimationFrame(tick);
-        } else {
-          el.textContent = fmtLkr(finalVal);
-        }
+        if (t < 1) requestAnimationFrame(tick);
+        else el.textContent = fmtLkr(finalVal);
       }
       requestAnimationFrame(tick);
     }
@@ -931,28 +601,23 @@
       if (!company) return;
       document.getElementById('hdrCompany').textContent = (company.name || 'NOVA GREEN ZEST (PVT) LTD.').toUpperCase();
       document.getElementById('footerInfo').innerHTML =
-        `${esc(company.address)} • Reg No: ${esc(company.regNo)}<br />` +
-        `Tel: ${esc(company.hotline)} • ${esc(company.email)} • ${esc(company.website)}`;
+        `${esc(company.address)} &nbsp;•&nbsp; Reg No: ${esc(company.regNo)}<br />` +
+        `${esc(company.hotline)} &nbsp;•&nbsp; ${esc(company.email)}`;
     }
 
     function renderError(message, receiptNo, proposalNo) {
       viewResult.innerHTML = `
-        <div class="status-banner status-err">
-          <div class="badge-seal">✕</div>
-          <div>
-            <div class="status-title">RECEIPT COULD NOT BE VERIFIED</div>
-            <div class="status-sub">${esc(message)}</div>
-          </div>
+        <div class="verdict">
+          <div class="verdict-icon err">✕</div>
+          <div class="verdict-tag err">Record Not Found</div>
+          <div class="verdict-note">${esc(message)}</div>
         </div>
-        ${receiptNo || proposalNo ? `
-          <div class="kv-row" style="--i:0"><span class="kv-label">Checked Receipt No</span><span class="kv-val">${esc(receiptNo || '—')}</span></div>
-          <div class="kv-row" style="--i:1"><span class="kv-label">Checked Proposal Ref</span><span class="kv-val">${esc(proposalNo || '—')}</span></div>
-        ` : ''}
-        <p style="font-size: 12.5px; color: var(--muted); margin-top: 14px; line-height: 1.55;">
-          If you believe this receipt is genuine, please contact our Head Office hotline immediately with your receipt number.
-        </p>
-        <div class="btn-row">
-          <button class="btn btn-outline" id="btnTryAgain">Check Another Receipt</button>
+        <div class="ledger">
+          ${receiptNo ? `<div class="row" style="--i:0"><span class="row-k">Receipt No</span><span class="row-v">${esc(receiptNo)}</span></div>` : ''}
+          ${proposalNo ? `<div class="row" style="--i:1"><span class="row-k">Proposal Ref</span><span class="row-v">${esc(proposalNo)}</span></div>` : ''}
+        </div>
+        <div class="btn-pair" style="grid-template-columns:1fr;">
+          <button class="btn btn-ghost" id="btnTryAgain">Check Another Receipt</button>
         </div>
       `;
       showSection('result');
@@ -967,102 +632,76 @@
       const r = data.receipt;
       updateCompanyBranding(data.company);
 
-      const isHandover = r.receiptKind === 'capital_handover';
       const isTerminated = r.dealStatus === 'TERMINATED';
       const isOnHold = r.dealStatus === 'ON HOLD';
 
-      let bannerClass = 'status-ok';
-      let badgeHtml = `
-        <svg class="check-svg" viewBox="0 0 28 28" aria-hidden="true">
-          <path class="check-path" d="M6 14.5 L11.5 20 L22 8.5" />
-        </svg>
+      let iconHtml = `
+        <div class="verdict-icon">
+          <svg class="check-svg" viewBox="0 0 24 24" aria-hidden="true">
+            <path class="check-path" d="M5 12.5 L9.8 17.2 L19 7.5" />
+          </svg>
+        </div>
       `;
-      let bannerTitle = 'VERIFIED OFFICIAL RECEIPT';
-      let bannerSub = 'Authentic payment record confirmed in Nova Green Zest official registry.';
+      let tagClass = '';
+      let tagText = 'Verified Official Receipt';
 
       if (isTerminated) {
-        bannerClass = 'status-warn';
-        badgeHtml = '!';
-        bannerTitle = 'RECEIPT VERIFIED — AGREEMENT TERMINATED';
-        bannerSub = 'This payment receipt is authentic, however the underlying agreement has been terminated.';
+        iconHtml = `<div class="verdict-icon warn">!</div>`;
+        tagClass = 'warn';
+        tagText = 'Verified — Agreement Terminated';
       } else if (isOnHold) {
-        bannerClass = 'status-warn';
-        badgeHtml = '!';
-        bannerTitle = 'RECEIPT VERIFIED — AGREEMENT ON HOLD';
-        bannerSub = 'This payment receipt is authentic; the agreement is currently placed on hold.';
+        iconHtml = `<div class="verdict-icon warn">!</div>`;
+        tagClass = 'warn';
+        tagText = 'Verified — Agreement On Hold';
       }
 
-      const detailRows = [
+      const rows = [
         ['Receipt No', r.receiptNo],
-        ['Investor Name', r.investorName],
+        ['Investor', r.investorName],
         ['Proposal Ref', r.proposalNo],
         ['Agreement No', r.agreementNo],
-        ['Investment Plan', r.planName],
-        ['Payment Date', fmtDate(r.paidAt)],
-        ['Payment Method', r.paymentMethod],
-      ];
-      if (r.referenceNo) detailRows.push(['Bank / Cheque Ref', r.referenceNo]);
-
-      const summaryRows = [
-        ['Total Investment Value', fmtLkr(r.totalInvestmentValue)],
+        ['Plan', r.planName],
+        ['Date', fmtDate(r.paidAt)],
+        ['Method', r.referenceNo ? `${r.paymentMethod} (${r.referenceNo})` : r.paymentMethod],
+        ['Total Investment', fmtLkr(r.totalInvestmentValue)],
         ['Previously Paid', fmtLkr(r.previouslyPaid)],
-        ['Remaining Balance Due', fmtLkr(r.balanceDue)],
       ];
 
-      let rowIdx = 0;
-      const renderRows = (rows) =>
-        rows
-          .map(
-            ([label, val]) =>
-              `<div class="kv-row" style="--i:${rowIdx++}"><span class="kv-label">${esc(label)}</span><span class="kv-val">${esc(val)}</span></div>`
-          )
-          .join('');
+      let idx = 0;
+      const rowsHtml = rows
+        .map(
+          ([k, v]) =>
+            `<div class="row" style="--i:${idx++}"><span class="row-k">${esc(k)}</span><span class="row-v">${esc(v)}</span></div>`
+        )
+        .join('');
 
       viewResult.innerHTML = `
-        <div class="status-banner ${bannerClass}">
-          <div class="badge-seal">${badgeHtml}</div>
-          <div>
-            <div class="status-title">${bannerTitle}</div>
-            <div class="status-sub">${bannerSub}</div>
+        <div class="verdict">
+          ${iconHtml}
+          <div class="verdict-tag ${tagClass}">${tagText}</div>
+          <div class="verdict-amount" id="animatedAmount">Rs. 0.00</div>
+          <span class="verdict-pill">${esc(r.paymentStatus)}</span>
+        </div>
+
+        <div class="ledger">
+          ${rowsHtml}
+          <div class="row total" style="--i:${idx}">
+            <span class="row-k">Balance Due</span>
+            <span class="row-v">${esc(fmtLkr(r.balanceDue))}</span>
           </div>
         </div>
 
-        <div class="amount-box">
-          <div>
-            <div class="amount-label">${isHandover ? 'Capital Handover Amount' : 'Verified Amount Received'}</div>
-            <div class="amount-value" id="animatedAmount">Rs. 0.00</div>
-          </div>
-          <span class="pill">${esc(r.paymentStatus)}</span>
-        </div>
+        <div class="stamp-meta">Verified live • ${esc(new Date(data.verifiedAt).toLocaleString())}</div>
 
-        <div class="section-title">Receipt & Agreement Details</div>
-        ${renderRows(detailRows)}
-
-        <div class="section-title">Investment Payment Summary</div>
-        ${renderRows(summaryRows)}
-
-        <div class="seal-footer">
-          <div class="verified-ts">
-            <strong>Digital Authenticity Confirmed</strong><br />
-            Live check: ${esc(new Date(data.verifiedAt).toLocaleString())}
-          </div>
-          <div class="seal-stamp">
-            <span>OFFICIAL</span>
-            <span>VERIFIED</span>
-          </div>
-        </div>
-
-        <div class="btn-row">
-          <button class="btn" id="btnPrintProof">Print / Save Proof</button>
-          <button class="btn btn-outline" id="btnVerifyAnother">Verify Another</button>
+        <div class="btn-pair">
+          <button class="btn" id="btnPrintProof">Save / Print</button>
+          <button class="btn btn-ghost" id="btnVerifyAnother">Verify Another</button>
         </div>
       `;
 
       showSection('result');
-
       const amountEl = document.getElementById('animatedAmount');
       if (amountEl) animateCountUp(amountEl, r.currentAmount);
-      if (bannerClass === 'status-ok') launchGoldSparkles();
 
       document.getElementById('btnPrintProof').onclick = () => window.print();
       document.getElementById('btnVerifyAnother').onclick = () => {
@@ -1075,8 +714,7 @@
 
     async function runVerification(receiptNo, proposalNo) {
       showSection('loading');
-      startScannerMessages();
-      const minDelay = new Promise((resolve) => setTimeout(resolve, 650));
+      const minDelay = new Promise((resolve) => setTimeout(resolve, 450));
       try {
         const [res] = await Promise.all([
           fetch(`/api/verify?r=${encodeURIComponent(receiptNo)}&p=${encodeURIComponent(proposalNo)}`, {
@@ -1091,7 +729,7 @@
           renderError(data?.error || 'No matching official receipt found.', receiptNo, proposalNo);
         }
       } catch (_e) {
-        renderError('Network error while checking verification service. Please try again.', receiptNo, proposalNo);
+        renderError('Unable to reach verification service. Please try again.', receiptNo, proposalNo);
       }
     }
 
@@ -1100,8 +738,7 @@
       const r = inpReceipt.value.trim();
       const p = inpProposal.value.trim();
       if (!r || !p) return;
-      const qs = `?r=${encodeURIComponent(r)}&p=${encodeURIComponent(p)}`;
-      window.history.replaceState({}, '', qs);
+      window.history.replaceState({}, '', `?r=${encodeURIComponent(r)}&p=${encodeURIComponent(p)}`);
       runVerification(r, p);
     });
 
