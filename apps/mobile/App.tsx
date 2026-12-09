@@ -92,6 +92,10 @@ import { ProposalWizardModal } from './src/components/ProposalWizardModal';
 import { StepPayoutModal } from './src/components/StepPayoutModal';
 import { AddExpenseModal, ProjectActionModal } from './src/components/AdminOpsModals';
 import {
+  MobileCompanyProfilePanel,
+  MobileUsersManagerPanel,
+} from './src/components/AdminUsersAndCompanyPanels';
+import {
   buildMobilePreSignAgreementHtml,
   buildMobilePreSignProposalHtml,
   type MobileNomineeRow,
@@ -99,7 +103,7 @@ import {
 import { buildReturnRemarksWithDocs, parseReturnRemarksWithDocs } from './src/returnItems';
 
 type MobileTabId = 'home' | 'map' | 'deals' | 'investors' | 'payments' | 'admin';
-type AdminSubId = 'menu' | 'projects' | 'expenses' | 'territories';
+type AdminSubId = 'menu' | 'projects' | 'expenses' | 'territories' | 'users' | 'company';
 
 export default function App() {
   const layout = useResponsiveLayout();
@@ -425,7 +429,7 @@ export default function App() {
         }
       }
 
-      const nativeAppVer = '1.2.0';
+      const nativeAppVer = '1.2.1';
       const storedDeltaVer = (await AsyncStorage.getItem('ng_mobile_delta_ver')) || nativeAppVer;
       const cmpVer = (a: string, b: string) => {
         const pa = a.split('.').map((n) => parseInt(n, 10) || 0);
@@ -2686,7 +2690,11 @@ export default function App() {
                 <View style={styles.gridWrap}>
                   {[
                     ...(isMobileAdmin
-                      ? [{ id: 'projects' as const, title: 'Projects & Plantations', sub: `${projects.length} Ventures • Allocate & Harvest`, Icon: Sprout }]
+                      ? [
+                          { id: 'users' as const, title: 'Staff & User Accounts', sub: `${staffUsers.length} Staff • Create, Edit & Delete Users`, Icon: Users },
+                          { id: 'company' as const, title: 'Company Profile & Contacts', sub: 'Edit Company Mobile Numbers, Address & Email', Icon: Building2 },
+                          { id: 'projects' as const, title: 'Projects & Plantations', sub: `${projects.length} Ventures • Allocate & Harvest`, Icon: Sprout },
+                        ]
                       : []),
                     ...(isMobileAdmin || canPerform(permissions, 'expenses', 'view')
                       ? [{ id: 'expenses' as const, title: 'Expenses & Vouchers', sub: `${scopedExpenses.length} Vouchers • ${isMobileAdmin ? 'Record & Approve' : 'Scoped Branch'}`, Icon: Receipt }]
@@ -2727,6 +2735,29 @@ export default function App() {
                     </Text>
                   </TouchableOpacity>
                 </View>
+              )}
+
+              {adminSub === 'users' && isMobileAdmin && currentUser && (
+                <MobileUsersManagerPanel
+                  currentUser={currentUser}
+                  staffUsers={staffUsers}
+                  branches={branches}
+                  onRefresh={async () => {
+                    await loadLiveCloud(currentUser.id);
+                  }}
+                  onDeleteUser={(u) =>
+                    handleAdminDelete(
+                      'employee',
+                      u.id,
+                      `${u.full_name} (${u.email})`,
+                      'This staff account will be deactivated/removed from active access.'
+                    )
+                  }
+                />
+              )}
+
+              {adminSub === 'company' && isMobileAdmin && currentUser && (
+                <MobileCompanyProfilePanel currentUser={currentUser} />
               )}
 
               {adminSub === 'projects' && isMobileAdmin && (

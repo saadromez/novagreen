@@ -86,3 +86,17 @@ DROP POLICY IF EXISTS "admin_delete_expenses" ON public.expenses;
 CREATE POLICY "admin_delete_expenses"
   ON public.expenses FOR DELETE TO authenticated
   USING (public.is_app_admin());
+
+-- 11. Admin manage system_settings (Company Profile, Contacts, Address, Agreement Maps)
+DROP POLICY IF EXISTS "admin_upsert_system_settings" ON public.system_settings;
+CREATE POLICY "admin_upsert_system_settings"
+  ON public.system_settings FOR ALL TO authenticated
+  USING (public.is_app_admin())
+  WITH CHECK (public.is_app_admin());
+
+-- 12. Admin manage user_profiles (Create, Edit, Deactivate staff from Mobile & Desktop)
+DROP POLICY IF EXISTS "admin_manage_user_profiles" ON public.user_profiles;
+CREATE POLICY "admin_manage_user_profiles"
+  ON public.user_profiles FOR ALL TO authenticated
+  USING (public.is_app_admin())
+  WITH CHECK (public.is_app_admin());

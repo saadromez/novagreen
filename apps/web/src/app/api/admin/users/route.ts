@@ -37,9 +37,12 @@ export async function POST(req: Request) {
   try {
     const auth = await authenticateApiRequest(req);
     if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    if (auth.profile.role !== 'super_admin' || !canPerform(auth.permissions, 'admin', 'manage_users')) {
+    if (
+      auth.profile.role !== 'super_admin' &&
+      !canPerform(auth.permissions, 'admin', 'manage_users')
+    ) {
       return NextResponse.json(
-        { error: 'Forbidden: Only Super Admin accounts can create or manage staff users.' },
+        { error: 'Forbidden: Admin user management permission required.' },
         { status: 403 }
       );
     }
@@ -151,20 +154,30 @@ export async function PATCH(req: Request) {
     const auth = await authenticateApiRequest(req);
     if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     if (
-      auth.profile.role !== 'super_admin' ||
-      (!canPerform(auth.permissions, 'admin', 'manage_users') &&
-        !canPerform(auth.permissions, 'admin', 'manage_permissions'))
+      auth.profile.role !== 'super_admin' &&
+      !canPerform(auth.permissions, 'admin', 'manage_users') &&
+      !canPerform(auth.permissions, 'admin', 'manage_permissions')
     ) {
       return NextResponse.json(
-        { error: 'Forbidden: Only Super Admin accounts can update staff permissions or roles.' },
+        { error: 'Forbidden: Admin user management permission required.' },
         { status: 403 }
       );
     }
 
     const body = await req.json();
-    const { id, ...updates } = body;
+    const { id, new_password, ...updates } = body;
     if (!id) {
       return NextResponse.json({ error: 'User id is required' }, { status: 400 });
+    }
+
+    if (typeof new_password === 'string' && new_password.trim().length > 0) {
+      if (new_password.trim().length < 6) {
+        return NextResponse.json({ error: 'New password must be at least 6 characters.' }, { status: 400 });
+      }
+      const { error: pwErr } = await auth.supabaseAdmin.auth.admin.updateUserById(id, {
+        password: new_password.trim(),
+      });
+      if (pwErr) return NextResponse.json({ error: pwErr.message }, { status: 400 });
     }
 
     let targetRole = updates.role as RoleType | undefined;
@@ -180,6 +193,7 @@ export async function PATCH(req: Request) {
     const allowedFields: Record<string, unknown> = {};
     const keys = [
       'full_name',
+      'employee_code',
       'phone',
       'nic',
       'role',

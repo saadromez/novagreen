@@ -26,6 +26,7 @@ import {
 } from '@/lib/exports';
 import {
   Database,
+  Globe,
   Printer,
   RefreshCw,
   BookOpen,
@@ -108,10 +109,34 @@ export function SettingsView() {
     canPerform(permissions, 'admin', 'manage_hierarchy') ||
     canPerform(permissions, 'admin', 'manage_users');
 
-  const [tab, setTab] = useState<'backup' | 'printer' | 'updates' | 'fiscal' | 'emails'>(
-    isAdmin ? 'backup' : 'printer'
+  const [tab, setTab] = useState<'company' | 'backup' | 'printer' | 'updates' | 'fiscal' | 'emails'>(
+    isAdmin ? 'company' : 'printer'
   );
   const [notice, setNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+
+  // 0. COMPANY PROFILE & CONTACTS STATE
+  const [companyForm, setCompanyForm] = useState<{
+    company_name: string;
+    registration_no: string;
+    primary_phone: string;
+    mobile_numbers: string[];
+    email: string;
+    website: string;
+    address: string;
+    branch_notes: string;
+  }>({
+    company_name: 'Nova Green Zest (Pvt) Ltd.',
+    registration_no: '',
+    primary_phone: '',
+    mobile_numbers: [],
+    email: '',
+    website: '',
+    address: '',
+    branch_notes: '',
+  });
+  const [newCompanyMobile, setNewCompanyMobile] = useState('');
+  const [companyRawSettings, setCompanyRawSettings] = useState<Record<string, unknown>>({});
+  const [savingCompany, setSavingCompany] = useState(false);
 
   // 1. BACKUP & RESTORE STATE
   const [backupBusy, setBackupBusy] = useState<string | null>(null);
@@ -131,7 +156,7 @@ export function SettingsView() {
     Array<{ name: string; displayName: string; isDefault: boolean }>
   >([]);
   const [isDesktopApp, setIsDesktopApp] = useState(false);
-  const [desktopVersion, setDesktopVersion] = useState('1.2.0');
+  const [desktopVersion, setDesktopVersion] = useState('1.2.1');
   const [scannerTestValue, setScannerTestValue] = useState('');
 
   // 3. GITHUB & DIFFERENTIAL OTA UPDATES STATE
@@ -255,6 +280,7 @@ export function SettingsView() {
         .from('system_settings')
         .select('key, value')
         .in('key', [
+          'company_profile',
           'last_backup_meta',
           'fiscal_rates',
           'chart_of_accounts',
@@ -266,7 +292,22 @@ export function SettingsView() {
         ]);
       if (!data) return;
       for (const row of data) {
-        if (row.key === 'last_backup_meta' && row.value) {
+        if (row.key === 'company_profile' && row.value && typeof row.value === 'object') {
+          const cv = row.value as Record<string, unknown>;
+          setCompanyRawSettings(cv);
+          setCompanyForm({
+            company_name: String(cv.company_name || 'Nova Green Zest (Pvt) Ltd.'),
+            registration_no: String(cv.registration_no || ''),
+            primary_phone: String(cv.primary_phone || ''),
+            mobile_numbers: Array.isArray(cv.mobile_numbers)
+              ? cv.mobile_numbers.map((x) => String(x)).filter(Boolean)
+              : [],
+            email: String(cv.email || ''),
+            website: String(cv.website || ''),
+            address: String(cv.address || ''),
+            branch_notes: String(cv.branch_notes || ''),
+          });
+        } else if (row.key === 'last_backup_meta' && row.value) {
           setLastBackupMeta(row.value as Record<string, unknown>);
         } else if (row.key === 'fiscal_rates' && row.value) {
           const v = row.value as { whtRatePct?: number; citRatePct?: number };
@@ -922,7 +963,43 @@ export function SettingsView() {
     }
   };
 
+  const handleSaveCompanyProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingCompany(true);
+    setNotice(null);
+    try {
+      const sb = getSupabaseBrowser();
+      const nextPayload = {
+        ...companyRawSettings,
+        company_name: companyForm.company_name.trim() || 'Nova Green Zest (Pvt) Ltd.',
+        registration_no: companyForm.registration_no.trim(),
+        primary_phone: companyForm.primary_phone.trim(),
+        mobile_numbers: companyForm.mobile_numbers.map((m) => m.trim()).filter(Boolean),
+        email: companyForm.email.trim(),
+        website: companyForm.website.trim(),
+        address: companyForm.address.trim(),
+        branch_notes: companyForm.branch_notes.trim(),
+        updated_at: new Date().toISOString(),
+      };
+      const { error } = await sb.from('system_settings').upsert({
+        key: 'company_profile',
+        value: nextPayload,
+        updated_by: currentUser?.id || null,
+        updated_at: new Date().toISOString(),
+      });
+      if (error) throw new Error(error.message);
+      setCompanyRawSettings(nextPayload);
+      await refreshAll();
+      setNotice({ kind: 'ok', text: 'Company Profile, Mobile Numbers & Address saved and synced across Desktop & Mobile.' });
+    } catch (err) {
+      setNotice({ kind: 'err', text: err instanceof Error ? err.message : 'Unable to save company profile' });
+    } finally {
+      setSavingCompany(false);
+    }
+  };
+
   const tabs = [
+    { id: 'company', label: 'Company Profile & Contacts', icon: Globe, show: isAdmin },
     { id: 'backup', label: 'Backup & Restore', icon: Database, show: isAdmin },
     { id: 'printer', label: 'Printer & Devices', icon: Printer, show: true },
     { id: 'updates', label: 'Updates (Desktop & Mobile)', icon: RefreshCw, show: true },
@@ -934,7 +1011,7 @@ export function SettingsView() {
     <div className="space-y-6">
       <div className="flex items-center gap-2">
         <h1 className="text-2xl font-bold text-slate-900">Settings</h1>
-        <InfoTip text="Backups, printer setup, updates, admin SMS & email alerts, and fiscal accounts." />
+        <InfoTip text="Company profile, mobile numbers, address, backups, printer setup, updates, admin SMS & email alerts, and fiscal accounts." />
       </div>
 
       {notice && (
@@ -967,6 +1044,152 @@ export function SettingsView() {
           );
         })}
       </div>
+
+      {/* TAB 0: COMPANY PROFILE, MOBILE NUMBERS & ADDRESS */}
+      {tab === 'company' && isAdmin && (
+        <form onSubmit={handleSaveCompanyProfile} className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-5 max-w-3xl">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="font-bold text-slate-900">Company Profile, Mobile Numbers &amp; Address</h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Update official company details, hotline/mobile numbers, and head office address. Synced live to Desktop, Web &amp; Android.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+            <label className="space-y-1">
+              <span className="font-semibold text-slate-700">Company Legal Name</span>
+              <input
+                value={companyForm.company_name}
+                onChange={(e) => setCompanyForm({ ...companyForm, company_name: e.target.value })}
+                placeholder="Nova Green Zest (Pvt) Ltd."
+                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium"
+                required
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="font-semibold text-slate-700">Business Registration No</span>
+              <input
+                value={companyForm.registration_no}
+                onChange={(e) => setCompanyForm({ ...companyForm, registration_no: e.target.value })}
+                placeholder="e.g. PV 00291482"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="font-semibold text-slate-700">Primary Hotline / Mobile Number</span>
+              <input
+                value={companyForm.primary_phone}
+                onChange={(e) => setCompanyForm({ ...companyForm, primary_phone: e.target.value })}
+                placeholder="e.g. +94 77 123 4567"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="font-semibold text-slate-700">Official Email</span>
+              <input
+                type="email"
+                value={companyForm.email}
+                onChange={(e) => setCompanyForm({ ...companyForm, email: e.target.value })}
+                placeholder="info@novagreenzest.lk"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm"
+              />
+            </label>
+            <label className="space-y-1 sm:col-span-2">
+              <span className="font-semibold text-slate-700">Website</span>
+              <input
+                value={companyForm.website}
+                onChange={(e) => setCompanyForm({ ...companyForm, website: e.target.value })}
+                placeholder="https://novagreenzest.lk"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm"
+              />
+            </label>
+          </div>
+
+          <div className="space-y-2 text-xs">
+            <span className="font-semibold text-slate-700 block">Additional Company Mobile / Hotline Numbers</span>
+            <div className="flex gap-2">
+              <input
+                value={newCompanyMobile}
+                onChange={(e) => setNewCompanyMobile(e.target.value)}
+                placeholder="Add another mobile/WhatsApp number (e.g. +94 71 234 5678)"
+                className="flex-1 rounded-xl border border-slate-200 px-3 py-2 text-sm"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const clean = newCompanyMobile.trim();
+                  if (!clean) return;
+                  setCompanyForm((prev) => ({
+                    ...prev,
+                    mobile_numbers: [...prev.mobile_numbers, clean],
+                  }));
+                  setNewCompanyMobile('');
+                }}
+                className="px-4 py-2 rounded-xl bg-[#0D4A1F] text-[#C4E344] font-bold cursor-pointer"
+              >
+                + Add Number
+              </button>
+            </div>
+            {companyForm.mobile_numbers.length > 0 && (
+              <div className="flex flex-wrap gap-2 pt-1">
+                {companyForm.mobile_numbers.map((num, idx) => (
+                  <span
+                    key={`${num}-${idx}`}
+                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 font-semibold"
+                  >
+                    {num}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCompanyForm((prev) => ({
+                          ...prev,
+                          mobile_numbers: prev.mobile_numbers.filter((_, i) => i !== idx),
+                        }))
+                      }
+                      className="text-rose-600 hover:text-rose-800 font-black cursor-pointer"
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <label className="space-y-1 text-xs block">
+            <span className="font-semibold text-slate-700">Head Office Registered Address</span>
+            <textarea
+              rows={3}
+              value={companyForm.address}
+              onChange={(e) => setCompanyForm({ ...companyForm, address: e.target.value })}
+              placeholder="No. ..., Street, City, Sri Lanka"
+              className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm"
+            />
+          </label>
+
+          <label className="space-y-1 text-xs block">
+            <span className="font-semibold text-slate-700">Additional Branch / Office Notes (Optional)</span>
+            <textarea
+              rows={2}
+              value={companyForm.branch_notes}
+              onChange={(e) => setCompanyForm({ ...companyForm, branch_notes: e.target.value })}
+              placeholder="Regional office addresses or customer support hours..."
+              className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm"
+            />
+          </label>
+
+          <button
+            type="submit"
+            disabled={savingCompany}
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+          >
+            <Save className="w-4 h-4" />
+            {savingCompany ? 'Saving Company Profile...' : 'Save Company Profile & Contacts'}
+          </button>
+        </form>
+      )}
 
       {/* TAB 1: BACKUP & RESTORE */}
       {tab === 'backup' && isAdmin && (
