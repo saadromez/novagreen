@@ -363,16 +363,33 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const apiFetch = useCallback(
     async (path: string, init?: RequestInit) => {
-      const headers = new Headers(init?.headers || {});
+      const buildHeaders = (tok?: string) => {
+        const h = new Headers(init?.headers || {});
+        if (tok) h.set('Authorization', `Bearer ${tok}`);
+        return h;
+      };
+
       let token = session?.access_token;
-      if (!token && isSupabaseConfigured()) {
-        const { data } = await getSupabaseBrowser().auth.getSession();
-        token = data.session?.access_token;
+      if (isSupabaseConfigured()) {
+        try {
+          const { data } = await getSupabaseBrowser().auth.getSession();
+          if (data.session?.access_token) {
+            token = data.session.access_token;
+          }
+        } catch {}
       }
-      if (token) {
-        headers.set('Authorization', `Bearer ${token}`);
+
+      const res = await fetch(path, { ...init, headers: buildHeaders(token) });
+      if (res.status === 401 && isSupabaseConfigured()) {
+        try {
+          const { data: refreshed } = await getSupabaseBrowser().auth.refreshSession();
+          const freshToken = refreshed.session?.access_token;
+          if (freshToken && freshToken !== token) {
+            return fetch(path, { ...init, headers: buildHeaders(freshToken) });
+          }
+        } catch {}
       }
-      return fetch(path, { ...init, headers });
+      return res;
     },
     [session]
   );
