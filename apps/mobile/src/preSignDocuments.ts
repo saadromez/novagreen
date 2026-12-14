@@ -1,3 +1,4 @@
+import QRCode from 'qrcode';
 import {
   buildOfficialSinhalaAgreementContent,
   expandSinhalaRuns,
@@ -12,6 +13,8 @@ import {
   type SinhalaAgreementRun,
   type UserProfile,
 } from '@novagreen/shared';
+
+const VERIFY_BASE_URL = 'https://ngz-verify.pages.dev';
 
 export interface MobileNomineeRow {
   id?: string;
@@ -32,6 +35,26 @@ function esc(v: unknown): string {
 
 function formatRsEquals(amount: number): string {
   return `Rs.${Math.round(Number(amount || 0)).toLocaleString('en-US')}/=`;
+}
+
+function formatLkrExact(val: number): string {
+  return `Rs. ${Number(val || 0).toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
+async function generateQrSvg(url: string): Promise<string> {
+  try {
+    return await QRCode.toString(url, {
+      type: 'svg',
+      margin: 1,
+      errorCorrectionLevel: 'M',
+      color: { dark: '#143627', light: '#FFFFFF' },
+    });
+  } catch {
+    return '';
+  }
 }
 
 function renderRunsHtml(rawRuns: SinhalaAgreementRun[]): string {
@@ -278,10 +301,10 @@ export function buildMobilePreSignProposalHtml(params: {
 
 /**
  * Generates the exact 4-page official Nova Green Zest Legal Agreement (Legal 8.5" x 14")
- * matching Web/Desktop (`Schedule` Page 1 + Sinhala `බෝග වගා ආයෝජන ගිවිසුම` Pages 2–4)
- * using the bundled `4u_Ganganee_x.ttf` font and watermark logo in Android assets.
+ * matching Web/Desktop: luxury double emerald/gold border frame on every page,
+ * corner verification QR code on every page, Schedule (Page 1), and Sinhala Legal Clauses (Pages 2–4).
  */
-export function buildMobilePreSignAgreementHtml(params: {
+export async function buildMobilePreSignAgreementHtml(params: {
   proposal: Proposal;
   investor?: Investor;
   nominees: MobileNomineeRow[];
@@ -290,7 +313,7 @@ export function buildMobilePreSignAgreementHtml(params: {
   bdo?: UserProfile;
   agreementNo?: string;
   signatures?: MobilePreSignSignatures;
-}): string {
+}): Promise<string> {
   const { proposal, investor, nominees, plan, agreementNo, signatures } = params;
   const principal = Number(proposal.principal_amount || 0);
   const annualRate = Number(proposal.annual_interest_rate || 0);
@@ -402,6 +425,20 @@ export function buildMobilePreSignAgreementHtml(params: {
     ? `<div class="sig-inline">${signatures.investorSvg}</div>`
     : '';
 
+  const verifyUrl = `${VERIFY_BASE_URL}/?a=${encodeURIComponent(finalAgrNo)}${
+    proposal.proposal_no ? `&p=${encodeURIComponent(proposal.proposal_no)}` : ''
+  }`;
+  const qrSvg = await generateQrSvg(verifyUrl);
+  const cornerQrHtml = qrSvg
+    ? `<div class="qr-corner">${qrSvg}<div class="qr-lbl">Verify</div></div>`
+    : '';
+
+  const frameHtml = `
+    <div class="frame-outer"></div>
+    <div class="frame-inner"></div>
+    ${cornerQrHtml}
+  `;
+
   return `<!DOCTYPE html>
 <html>
 <head>
@@ -429,7 +466,7 @@ export function buildMobilePreSignAgreementHtml(params: {
     position: relative;
     width: 612pt;
     height: 1004pt;
-    padding: 58pt 64pt 48pt 64pt;
+    padding: 58pt 64pt 62pt 64pt;
     overflow: hidden;
     page-break-after: always;
     break-after: page;
@@ -437,6 +474,36 @@ export function buildMobilePreSignAgreementHtml(params: {
   .page:last-child {
     page-break-after: auto;
     break-after: auto;
+  }
+  /* Double Luxury Border Frame matching Receipt */
+  .frame-outer {
+    position: absolute;
+    left: 24pt;
+    top: 24pt;
+    right: 24pt;
+    bottom: 24pt;
+    border: 2pt solid #143627;
+    pointer-events: none;
+    z-index: 2;
+  }
+  .frame-inner {
+    position: absolute;
+    left: 29pt;
+    top: 29pt;
+    right: 29pt;
+    bottom: 29pt;
+    border: 1pt solid #b4924c;
+    pointer-events: none;
+    z-index: 2;
+  }
+  .p1-cream-band {
+    position: absolute;
+    left: 29pt;
+    top: 29pt;
+    right: 29pt;
+    height: 154pt;
+    background: #fcfbf7;
+    z-index: 0;
   }
   .wm {
     position: absolute;
@@ -453,12 +520,34 @@ export function buildMobilePreSignAgreementHtml(params: {
     position: relative;
     z-index: 1;
   }
-  .page-num {
+  .qr-corner {
     position: absolute;
-    right: 64pt;
-    bottom: 36pt;
-    font-size: 9.5pt;
-    color: #0f172a;
+    right: 40pt;
+    bottom: 42pt;
+    width: 44pt;
+    text-align: center;
+    z-index: 3;
+    background: #ffffff;
+  }
+  .qr-corner svg {
+    width: 44pt;
+    height: 44pt;
+    display: block;
+  }
+  .qr-lbl {
+    font-size: 6.2pt;
+    color: #78716c;
+    margin-top: 1.5pt;
+  }
+  .page-footer {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 38pt;
+    text-align: center;
+    font-size: 8.2pt;
+    color: #78716c;
+    z-index: 3;
   }
 
   /* Page 1: Schedule */
@@ -493,7 +582,7 @@ export function buildMobilePreSignAgreementHtml(params: {
     font-weight: 700;
   }
   .prod-title {
-    margin-top: 32pt;
+    margin-top: 30pt;
     margin-bottom: 14pt;
     font-size: 10.5pt;
     font-weight: 700;
@@ -530,17 +619,18 @@ export function buildMobilePreSignAgreementHtml(params: {
   .p1-sigs {
     position: absolute;
     left: 64pt;
-    right: 64pt;
-    bottom: 78pt;
+    right: 108pt;
+    bottom: 92pt;
     display: flex;
     justify-content: space-between;
-    font-size: 10pt;
+    font-size: 9.8pt;
     align-items: flex-end;
+    z-index: 3;
   }
   .sig-inline {
     display: inline-block;
-    width: 90pt;
-    height: 28pt;
+    width: 86pt;
+    height: 26pt;
     vertical-align: middle;
     margin-left: 4pt;
   }
@@ -608,7 +698,9 @@ export function buildMobilePreSignAgreementHtml(params: {
 
   <!-- PAGE 1: SCHEDULE -->
   <div class="page">
+    <div class="p1-cream-band"></div>
     <img src="ngz-logo.png" class="wm" style="top: 46%;" />
+    ${frameHtml}
     <div class="page-content">
       <div class="p1-header">
         <div>
@@ -669,15 +761,16 @@ export function buildMobilePreSignAgreementHtml(params: {
       </table>
     </div>
     <div class="p1-sigs">
-      <div>12. Vendor Signature : ..................................</div>
-      <div>Purchaser Signature : ${sigSlotHtml || '....................................'}</div>
+      <div>12. Vendor Signature : .............................</div>
+      <div>Purchaser Signature : ${sigSlotHtml || '...............................'}</div>
     </div>
-    <div class="page-num">1</div>
+    <div class="page-footer">Agreement: ${esc(finalAgrNo)} &nbsp;&nbsp;•&nbsp;&nbsp; Page 1 of 4</div>
   </div>
 
   <!-- PAGE 2: SINHALA AGREEMENT (CLAUSES 1-7) -->
   <div class="page">
     <img src="ngz-logo.png" class="wm" style="top: 50%;" />
+    ${frameHtml}
     <div class="page-content">
       <div class="si-hdr-right">
         <span class="si">${esc(siContent.headerLabelSi)}</span><strong class="en">: ${esc(finalAgrNo)}</strong>
@@ -697,12 +790,13 @@ export function buildMobilePreSignAgreementHtml(params: {
         )
         .join('')}
     </div>
-    <div class="page-num">2</div>
+    <div class="page-footer">Agreement: ${esc(finalAgrNo)} &nbsp;&nbsp;•&nbsp;&nbsp; Page 2 of 4</div>
   </div>
 
   <!-- PAGE 3: SINHALA AGREEMENT (CLAUSES 8-17) -->
   <div class="page">
     <img src="ngz-logo.png" class="wm" style="top: 50%;" />
+    ${frameHtml}
     <div class="page-content">
       <div class="clause-row">
         <span class="clause-num"></span>
@@ -715,12 +809,13 @@ export function buildMobilePreSignAgreementHtml(params: {
         )
         .join('')}
     </div>
-    <div class="page-num">3</div>
+    <div class="page-footer">Agreement: ${esc(finalAgrNo)} &nbsp;&nbsp;•&nbsp;&nbsp; Page 3 of 4</div>
   </div>
 
   <!-- PAGE 4: SINHALA AGREEMENT (CLAUSES 18-20 + SIGNATURES & WITNESSES) -->
   <div class="page">
     <img src="ngz-logo.png" class="wm" style="top: 57%;" />
+    ${frameHtml}
     <div class="page-content">
       ${siContent.page4Clauses
         .map(
@@ -758,9 +853,257 @@ export function buildMobilePreSignAgreementHtml(params: {
           .join('')}
       </div>
     </div>
-    <div class="page-num">4</div>
+    <div class="page-footer">Agreement: ${esc(finalAgrNo)} &nbsp;&nbsp;•&nbsp;&nbsp; Page 4 of 4</div>
   </div>
 
+</body>
+</html>`;
+}
+
+/**
+ * Generates the Luxury Wealth Edition Official Payment / Handover Receipt (A4)
+ * for Android Print / Save PDF, matching Desktop 1:1:
+ * - Tick-only checkbox on Payment Method
+ * - Low-opacity empty double seal guide circle (no "COMPANY SEAL" words)
+ * - Scannable Live Verification QR code
+ */
+export async function buildMobileOfficialReceiptHtml(params: {
+  receiptNo: string;
+  receiptKind: 'investment_capital' | 'capital_handover';
+  agreementNo: string;
+  proposalNo: string;
+  planName: string;
+  investorName: string;
+  nicOrPassport: string;
+  address?: string;
+  phone?: string;
+  purposeOfPayment: string;
+  businessAmount: number;
+  previouslyPaid: number;
+  currentAmount: number;
+  balanceDue: number;
+  paymentMethod: string;
+  referenceNo?: string | null;
+  paidAt: string;
+}): Promise<string> {
+  const isHandover = params.receiptKind === 'capital_handover';
+  const dt = params.paidAt ? new Date(params.paidAt) : new Date();
+  const dateStr = Number.isNaN(dt.getTime()) ? String(params.paidAt || '').slice(0, 10) : dt.toISOString().slice(0, 10);
+  const timeStr = Number.isNaN(dt.getTime()) ? '00:00' : dt.toTimeString().slice(0, 5);
+
+  const payStatusText = isHandover
+    ? 'CAPITAL HANDOVER'
+    : params.balanceDue <= 0.01
+    ? 'PAID IN FULL'
+    : 'PARTIAL INSTALLMENT';
+
+  const cleanPurpose =
+    !params.purposeOfPayment ||
+    /direct counter|treasury|cultivation investment capital payment/i.test(params.purposeOfPayment)
+      ? 'Short Term Crop Harvest'
+      : params.purposeOfPayment;
+
+  const verifyUrl = `${VERIFY_BASE_URL}/?r=${encodeURIComponent(params.receiptNo)}&p=${encodeURIComponent(params.proposalNo)}`;
+  const qrSvg = await generateQrSvg(verifyUrl);
+
+  const methods: Array<{ key: string; label: string }> = [
+    { key: 'Cash', label: 'CASH' },
+    { key: 'Bank Transfer', label: 'Bank Transfer' },
+    { key: 'Cheque', label: 'Cheque' },
+    { key: 'Other', label: 'Other' },
+  ];
+
+  const methodCheckSvg = `<svg viewBox="0 0 12 12" style="width:9pt;height:9pt;display:block;"><path d="M2 6.3 L4.8 9.2 L10.2 2.8" stroke="#143627" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+  const methodsHtml = methods
+    .map((m) => {
+      const active = (params.paymentMethod || '').toLowerCase() === m.key.toLowerCase();
+      return `<span class="pm-opt ${active ? 'active' : ''}">
+        <span class="pm-box">${active ? methodCheckSvg : ''}</span>
+        <span>${esc(m.label)}</span>
+      </span>`;
+    })
+    .join('');
+
+  return `<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  @page { size: A4; margin: 0; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #ffffff; color: #1c1917; font-family: Arial, Helvetica, sans-serif; }
+  .sheet {
+    position: relative;
+    width: 595pt;
+    height: 840pt;
+    overflow: hidden;
+    padding: 46pt 52pt 40pt;
+  }
+  .cream-top {
+    position: absolute; left: 29pt; top: 29pt; right: 29pt; height: 165pt; background: #fcfbf7; z-index: 0;
+  }
+  .frame-outer {
+    position: absolute; left: 24pt; top: 24pt; right: 24pt; bottom: 24pt; border: 2pt solid #143627; z-index: 2; pointer-events: none;
+  }
+  .frame-inner {
+    position: absolute; left: 29pt; top: 29pt; right: 29pt; bottom: 29pt; border: 1pt solid #b4924c; z-index: 2; pointer-events: none;
+  }
+  .wm {
+    position: absolute; left: 50%; top: 52%; transform: translate(-50%, -50%); width: 280pt; height: 280pt; opacity: 0.08; z-index: 0; pointer-events: none;
+  }
+  .content { position: relative; z-index: 1; }
+  .hdr { display: flex; align-items: center; gap: 16pt; padding-bottom: 14pt; border-bottom: 1.2pt solid #b4924c; }
+  .logo { width: 68pt; height: 68pt; object-fit: contain; }
+  .hdr-text { flex: 1; text-align: center; padding-right: 40pt; }
+  .co-name { font-family: Georgia, "Times New Roman", serif; font-size: 17pt; font-weight: 700; color: #143627; }
+  .co-tag { font-size: 8.2pt; font-weight: 700; letter-spacing: 2.6pt; color: #9a7b3c; margin-top: 3pt; }
+  .co-addr { font-size: 8pt; color: #57534e; margin-top: 4pt; line-height: 1.45; }
+  .banner {
+    margin-top: 14pt; background: #143627; padding: 10pt 14pt; display: flex; justify-content: space-between; align-items: center;
+  }
+  .banner-title { font-family: Georgia, serif; font-size: 11.2pt; font-weight: 700; color: #f3e5c0; }
+  .banner-meta { text-align: right; font-size: 8.5pt; color: #ffffff; line-height: 1.45; }
+  .banner-meta strong { color: #f3e5c0; }
+  .grid { display: flex; gap: 22pt; margin-top: 18pt; }
+  .col { flex: 1; }
+  .col-hd { font-size: 8.2pt; font-weight: 700; color: #9a7b3c; letter-spacing: 0.6pt; padding-bottom: 4pt; border-bottom: 0.8pt solid #e7e5e4; margin-bottom: 8pt; }
+  .kv { display: flex; justify-content: space-between; gap: 10pt; font-size: 8.8pt; margin-bottom: 5pt; }
+  .kv-l { color: #57534e; flex-shrink: 0; }
+  .kv-v { font-weight: 700; color: #1c1917; text-align: right; }
+  table.fin { width: 100%; border-collapse: collapse; margin-top: 16pt; }
+  table.fin th {
+    background: #f5f5f4; color: #143627; font-size: 8.6pt; font-weight: 700; padding: 8pt 10pt;
+    border-top: 1.5pt solid #143627; border-bottom: 1.5pt solid #143627; text-align: left;
+  }
+  table.fin td {
+    font-size: 9.2pt; padding: 8.5pt 10pt; border-bottom: 0.7pt solid #e7e5e4; color: #1c1917;
+  }
+  table.fin tr.hi td {
+    background: #143627; color: #f3e5c0; font-weight: 700; font-size: 10.2pt; border: none;
+  }
+  table.fin tr.bal td {
+    background: #fafaf9; font-weight: 700; border-bottom: 1.5pt solid #143627;
+  }
+  .paybox {
+    margin-top: 14pt; background: #fafaf9; border: 0.8pt solid #d6d3d1; padding: 10pt 12pt;
+  }
+  .pm-row { display: flex; align-items: center; gap: 16pt; font-size: 8.6pt; padding-bottom: 8pt; border-bottom: 0.7pt solid #e7e5e4; }
+  .pm-opt { display: inline-flex; align-items: center; gap: 5pt; color: #78716c; }
+  .pm-opt.active { color: #143627; font-weight: 700; }
+  .pm-box {
+    width: 9.5pt; height: 9.5pt; border: 0.8pt solid #78716c; display: inline-flex; align-items: center; justify-content: center;
+  }
+  .pm-opt.active .pm-box { border: 1.2pt solid #143627; }
+  .words-row { padding-top: 8pt; font-size: 8.6pt; color: #57534e; }
+  .words-row strong { color: #1c1917; margin-left: 6pt; }
+  .legal { margin-top: 12pt; font-size: 8pt; font-style: italic; color: #57534e; }
+  .bottom {
+    position: absolute; left: 52pt; right: 52pt; bottom: 72pt; display: flex; align-items: flex-end; justify-content: space-between; z-index: 3;
+  }
+  .sig-col { width: 155pt; text-align: center; }
+  .sig-line { border-top: 0.9pt solid #1c1917; padding-top: 5pt; font-size: 9pt; font-weight: 700; }
+  .seal-guide {
+    width: 64pt; height: 64pt; border-radius: 50%; border: 0.8pt solid rgba(180, 146, 76, 0.28);
+    display: flex; align-items: center; justify-content: center; margin-bottom: 4pt;
+  }
+  .seal-guide-inner {
+    width: 55pt; height: 55pt; border-radius: 50%; border: 0.5pt solid rgba(180, 146, 76, 0.25);
+  }
+  .qr-col { text-align: center; width: 68pt; }
+  .qr-col svg { width: 64pt; height: 64pt; display: block; margin: 0 auto; }
+  .qr-cap { font-size: 6.8pt; color: #78716c; margin-top: 3pt; }
+  .footer {
+    position: absolute; left: 52pt; right: 52pt; bottom: 38pt; border-top: 0.7pt solid #e7e5e4;
+    padding-top: 7pt; text-align: center; font-size: 7.8pt; color: #78716c; z-index: 3;
+  }
+</style>
+</head>
+<body>
+<div class="sheet">
+  <div class="cream-top"></div>
+  <img src="ngz-logo.png" class="wm" />
+  <div class="frame-outer"></div>
+  <div class="frame-inner"></div>
+  <div class="content">
+    <div class="hdr">
+      <img src="ngz-logo.png" class="logo" />
+      <div class="hdr-text">
+        <div class="co-name">NOVA GREEN ZEST (PVT) LTD.</div>
+        <div class="co-tag">BE TODAY • BE NATURE</div>
+        <div class="co-addr">
+          No. 86/C/1/1, Barns Rathwaththa Mawatha, Balangoda • Reg No: PV 00349123<br/>
+          Tel: +94 45 228 9814 • info@novagreenzest.com • www.novagreenzest.com
+        </div>
+      </div>
+    </div>
+
+    <div class="banner">
+      <div class="banner-title">${isHandover ? 'CULTIVATION CAPITAL HANDOVER RECEIPT' : 'CULTIVATION INVESTMENT PAYMENT RECEIPT'}</div>
+      <div class="banner-meta">
+        Receipt No: <strong>${esc(params.receiptNo)}</strong><br/>
+        Date: ${esc(dateStr)} • ${esc(timeStr)}
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="col">
+        <div class="col-hd">INVESTOR DETAILS</div>
+        <div class="kv"><span class="kv-l">Investor Name:</span><span class="kv-v">${esc(params.investorName)}</span></div>
+        <div class="kv"><span class="kv-l">NIC / Passport:</span><span class="kv-v">${esc(params.nicOrPassport)}</span></div>
+        <div class="kv"><span class="kv-l">Telephone:</span><span class="kv-v">${esc(params.phone)}</span></div>
+        <div class="kv"><span class="kv-l">Address:</span><span class="kv-v">${esc(params.address)}</span></div>
+      </div>
+      <div class="col" style="padding-top:16pt;">
+        <div class="kv"><span class="kv-l">Proposal Ref:</span><span class="kv-v">${esc(params.proposalNo)}</span></div>
+        <div class="kv"><span class="kv-l">Agreement No:</span><span class="kv-v">${esc(params.agreementNo)}</span></div>
+        <div class="kv"><span class="kv-l">Investment Plan:</span><span class="kv-v">${esc(params.planName)}</span></div>
+        <div class="kv"><span class="kv-l">Payment Status:</span><span class="kv-v">${esc(payStatusText)}</span></div>
+      </div>
+    </div>
+
+    <table class="fin">
+      <thead>
+        <tr>
+          <th style="width:68%">DESCRIPTION OF PAYMENT</th>
+          <th style="width:32%;text-align:right">AMOUNT (LKR)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>Purpose: ${esc(cleanPurpose)}</td><td style="text-align:right">—</td></tr>
+        <tr><td>Total Cultivation Investment Value</td><td style="text-align:right">${esc(formatLkrExact(params.businessAmount))}</td></tr>
+        <tr><td>Less: Cumulative Amount Previously Paid</td><td style="text-align:right">${esc(formatLkrExact(params.previouslyPaid))}</td></tr>
+        <tr class="hi"><td>${isHandover ? 'CURRENT CAPITAL HANDOVER' : 'CURRENT PAYMENT RECEIVED'}</td><td style="text-align:right">${esc(formatLkrExact(params.currentAmount))}</td></tr>
+        <tr class="bal"><td>REMAINING BALANCE DUE</td><td style="text-align:right">${esc(formatLkrExact(params.balanceDue))}</td></tr>
+      </tbody>
+    </table>
+
+    <div class="paybox">
+      <div class="pm-row">
+        <strong style="color:#1c1917;">Payment Method:</strong>
+        ${methodsHtml}
+      </div>
+      <div class="words-row">
+        Amount in Words: <strong>${esc(numberToWordsLKR(params.currentAmount).toUpperCase())}</strong>
+        ${params.referenceNo ? `<div style="margin-top:4pt;font-size:8pt;">Bank / Cheque Reference: ${esc(params.referenceNo)}</div>` : ''}
+      </div>
+    </div>
+
+    <div class="legal">
+      Issued subject to realization of cheques/transfers and governed by the Nova Green Zest (Pvt) Ltd. Cultivation Investment Agreement.
+    </div>
+  </div>
+
+  <div class="bottom">
+    <div class="sig-col"><div class="sig-line">Authorised Signatory</div></div>
+    <div class="seal-guide"><div class="seal-guide-inner"></div></div>
+    <div class="qr-col">${qrSvg}<div class="qr-cap">Scan to Verify Receipt</div></div>
+  </div>
+
+  <div class="footer">
+    Nova Green Zest (Pvt) Ltd. (Reg: PV 00349123) • Official System-Generated Legal Receipt
+  </div>
+</div>
 </body>
 </html>`;
 }

@@ -11,7 +11,6 @@
   <style>
     :root {
       --bg-deep: #07150f;
-      --bg-mid: #0e241a;
       --surface: #fdfcf9;
       --emerald: #123325;
       --emerald-hover: #1a4734;
@@ -27,7 +26,6 @@
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
-
     html, body { height: 100%; }
 
     body {
@@ -45,7 +43,6 @@
       overflow-x: hidden;
     }
 
-    /* Ultra-subtle quiet ambient light (no busy orbs or grids) */
     body::before {
       content: "";
       position: fixed;
@@ -78,7 +75,6 @@
       100% { opacity: 1; transform: translateY(0); }
     }
 
-    /* Monolithic Minimal Luxury Card */
     .card {
       background: var(--surface);
       border: 1px solid var(--gold-hairline);
@@ -91,7 +87,6 @@
       overflow: hidden;
     }
 
-    /* Razor-thin top gold hairline accent */
     .card::before {
       content: "";
       position: absolute;
@@ -103,10 +98,9 @@
       opacity: 0.85;
     }
 
-    /* Brand Header — Pure Editorial Minimalism */
     .brand {
       text-align: center;
-      margin-bottom: 34px;
+      margin-bottom: 30px;
     }
 
     .logo {
@@ -139,10 +133,52 @@
       height: 1px;
       width: 48px;
       background: var(--gold-hairline);
-      margin: 22px auto 0;
+      margin: 20px auto 0;
     }
 
-    /* Minimal Hairline Progress Loader */
+    /* Mode Switcher (Minimalist Underline Tabs) */
+    .mode-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      border-bottom: 1px solid var(--line);
+      margin-bottom: 26px;
+    }
+
+    .mode-tab {
+      background: transparent;
+      border: none;
+      padding: 0 0 11px;
+      font-family: "Inter", sans-serif;
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      color: #a49e93;
+      cursor: pointer;
+      position: relative;
+      transition: color 0.25s ease;
+    }
+
+    .mode-tab.active {
+      color: var(--emerald);
+    }
+
+    .mode-tab::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: -1px;
+      height: 1.5px;
+      background: var(--gold);
+      transform: scaleX(0);
+      transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .mode-tab.active::after {
+      transform: scaleX(1);
+    }
+
     .loader-wrap {
       padding: 34px 0 28px;
       text-align: center;
@@ -180,16 +216,13 @@
       font-weight: 500;
     }
 
-    /* Minimalist Architectural Form */
     .form-box {
       display: flex;
       flex-direction: column;
-      gap: 26px;
+      gap: 24px;
     }
 
-    .field {
-      position: relative;
-    }
+    .field { position: relative; }
 
     .field label {
       display: block;
@@ -202,9 +235,7 @@
       transition: color 0.25s ease;
     }
 
-    .field:focus-within label {
-      color: var(--emerald);
-    }
+    .field:focus-within label { color: var(--emerald); }
 
     .field input {
       width: 100%;
@@ -221,10 +252,7 @@
       border-radius: 0;
     }
 
-    .field input::placeholder {
-      color: #b7b1a5;
-      font-weight: 400;
-    }
+    .field input::placeholder { color: #b7b1a5; font-weight: 400; }
 
     .field-bar {
       position: absolute;
@@ -238,9 +266,7 @@
       transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
     }
 
-    .field:focus-within .field-bar {
-      transform: scaleX(1);
-    }
+    .field:focus-within .field-bar { transform: scaleX(1); }
 
     .btn {
       width: 100%;
@@ -303,7 +329,6 @@
 
     .btn-pair .btn { margin-top: 0; padding: 13px 12px; font-size: 10px; letter-spacing: 1.8px; }
 
-    /* Verified Result — Quiet Private Banking Aesthetic */
     .verdict {
       text-align: center;
       padding-bottom: 24px;
@@ -408,11 +433,7 @@
       line-height: 1.6;
     }
 
-    /* Minimal Hairline Ledger */
-    .ledger {
-      display: flex;
-      flex-direction: column;
-    }
+    .ledger { display: flex; flex-direction: column; }
 
     .row {
       display: flex;
@@ -428,20 +449,8 @@
     }
 
     .row:last-child { border-bottom: none; }
-
-    .row-k {
-      font-size: 11px;
-      letter-spacing: 0.4px;
-      color: var(--muted);
-      flex-shrink: 0;
-    }
-
-    .row-v {
-      font-weight: 500;
-      color: var(--ink);
-      text-align: right;
-      word-break: break-word;
-    }
+    .row-k { font-size: 11px; letter-spacing: 0.4px; color: var(--muted); flex-shrink: 0; }
+    .row-v { font-weight: 500; color: var(--ink); text-align: right; word-break: break-word; }
 
     .row.total {
       margin-top: 6px;
@@ -458,11 +467,7 @@
       font-size: 10px;
     }
 
-    .row.total .row-v {
-      font-weight: 600;
-      color: var(--emerald);
-      font-size: 14px;
-    }
+    .row.total .row-v { font-weight: 600; color: var(--emerald); font-size: 14px; }
 
     .stamp-meta {
       text-align: center;
@@ -477,7 +482,6 @@
       100% { opacity: 1; transform: translateY(0); }
     }
 
-    /* Quiet Footer Outside the Card */
     .ext-footer {
       margin-top: 24px;
       text-align: center;
@@ -510,33 +514,35 @@
       <div class="brand">
         <img src="/ngz-logo.png" alt="Nova Green Zest" class="logo" />
         <div class="brand-name" id="hdrCompany">NOVA GREEN ZEST (PVT) LTD.</div>
-        <div class="brand-sub">Receipt Verification</div>
+        <div class="brand-sub" id="brandSub">Document Verification</div>
         <div class="hairline-divider"></div>
       </div>
 
-      <!-- Minimal Hairline Loader -->
       <div id="viewLoading" class="loader-wrap hidden">
         <div class="progress-track"><div class="progress-bar"></div></div>
-        <div class="loader-text">Verifying Official Record</div>
+        <div class="loader-text" id="loaderText">Verifying Official Record</div>
       </div>
 
-      <!-- Result View -->
       <div id="viewResult" class="hidden"></div>
 
-      <!-- Minimal Lookup Form -->
       <div id="viewForm" class="hidden">
+        <div class="mode-tabs">
+          <button type="button" class="mode-tab active" id="tabReceipt">Receipt</button>
+          <button type="button" class="mode-tab" id="tabAgreement">Agreement</button>
+        </div>
+
         <form id="verifyForm" class="form-box">
           <div class="field">
-            <label for="inpReceipt">Receipt Number</label>
-            <input id="inpReceipt" type="text" placeholder="NGZ26R0000111" autocomplete="off" required />
+            <label for="inpPrimary" id="lblPrimary">Receipt Number</label>
+            <input id="inpPrimary" type="text" placeholder="NGZ26R0000101" autocomplete="off" required />
             <span class="field-bar"></span>
           </div>
           <div class="field">
-            <label for="inpProposal">Proposal Reference</label>
-            <input id="inpProposal" type="text" placeholder="NGZ26P0000111" autocomplete="off" required />
+            <label for="inpProposal" id="lblProposal">Proposal Reference</label>
+            <input id="inpProposal" type="text" placeholder="NGZ26P0000101" autocomplete="off" required />
             <span class="field-bar"></span>
           </div>
-          <button type="submit" class="btn">Verify Receipt</button>
+          <button type="submit" class="btn" id="btnSubmit">Verify Receipt</button>
         </form>
       </div>
     </div>
@@ -552,8 +558,16 @@
     const viewResult = document.getElementById('viewResult');
     const viewForm = document.getElementById('viewForm');
     const verifyForm = document.getElementById('verifyForm');
-    const inpReceipt = document.getElementById('inpReceipt');
+    const inpPrimary = document.getElementById('inpPrimary');
     const inpProposal = document.getElementById('inpProposal');
+    const lblPrimary = document.getElementById('lblPrimary');
+    const lblProposal = document.getElementById('lblProposal');
+    const btnSubmit = document.getElementById('btnSubmit');
+    const brandSub = document.getElementById('brandSub');
+    const tabReceipt = document.getElementById('tabReceipt');
+    const tabAgreement = document.getElementById('tabAgreement');
+
+    let activeMode = 'receipt'; // 'receipt' | 'agreement'
 
     function esc(str) {
       return String(str ?? '')
@@ -576,6 +590,30 @@
       if (Number.isNaN(d.getTime())) return String(iso);
       return d.toISOString().slice(0, 10) + '  •  ' + d.toTimeString().slice(0, 5);
     }
+
+    function setMode(mode) {
+      activeMode = mode;
+      tabReceipt.classList.toggle('active', mode === 'receipt');
+      tabAgreement.classList.toggle('active', mode === 'agreement');
+      if (mode === 'agreement') {
+        lblPrimary.textContent = 'Agreement Number';
+        inpPrimary.placeholder = 'NGZ260000101';
+        lblProposal.textContent = 'Proposal Reference (Optional)';
+        inpProposal.required = false;
+        btnSubmit.textContent = 'Verify Agreement';
+        brandSub.textContent = 'Agreement Verification';
+      } else {
+        lblPrimary.textContent = 'Receipt Number';
+        inpPrimary.placeholder = 'NGZ26R0000101';
+        lblProposal.textContent = 'Proposal Reference';
+        inpProposal.required = true;
+        btnSubmit.textContent = 'Verify Receipt';
+        brandSub.textContent = 'Receipt Verification';
+      }
+    }
+
+    tabReceipt.onclick = () => setMode('receipt');
+    tabAgreement.onclick = () => setMode('agreement');
 
     function showSection(which) {
       viewLoading.classList.toggle('hidden', which !== 'loading');
@@ -605,7 +643,8 @@
         `${esc(company.hotline)} &nbsp;•&nbsp; ${esc(company.email)}`;
     }
 
-    function renderError(message, receiptNo, proposalNo) {
+    function renderError(message, primaryVal, proposalVal, mode) {
+      brandSub.textContent = mode === 'agreement' ? 'Agreement Verification' : 'Receipt Verification';
       viewResult.innerHTML = `
         <div class="verdict">
           <div class="verdict-icon err">✕</div>
@@ -613,23 +652,25 @@
           <div class="verdict-note">${esc(message)}</div>
         </div>
         <div class="ledger">
-          ${receiptNo ? `<div class="row" style="--i:0"><span class="row-k">Receipt No</span><span class="row-v">${esc(receiptNo)}</span></div>` : ''}
-          ${proposalNo ? `<div class="row" style="--i:1"><span class="row-k">Proposal Ref</span><span class="row-v">${esc(proposalNo)}</span></div>` : ''}
+          ${primaryVal ? `<div class="row" style="--i:0"><span class="row-k">${mode === 'agreement' ? 'Agreement No' : 'Receipt No'}</span><span class="row-v">${esc(primaryVal)}</span></div>` : ''}
+          ${proposalVal ? `<div class="row" style="--i:1"><span class="row-k">Proposal Ref</span><span class="row-v">${esc(proposalVal)}</span></div>` : ''}
         </div>
         <div class="btn-pair" style="grid-template-columns:1fr;">
-          <button class="btn btn-ghost" id="btnTryAgain">Check Another Receipt</button>
+          <button class="btn btn-ghost" id="btnTryAgain">Check Another Document</button>
         </div>
       `;
       showSection('result');
       document.getElementById('btnTryAgain').onclick = () => {
-        inpReceipt.value = receiptNo || '';
-        inpProposal.value = proposalNo || '';
+        setMode(mode);
+        inpPrimary.value = primaryVal || '';
+        inpProposal.value = proposalVal || '';
         showSection('form');
       };
     }
 
-    function renderVerified(data) {
+    function renderVerifiedReceipt(data) {
       const r = data.receipt;
+      brandSub.textContent = 'Receipt Verification';
       updateCompanyBranding(data.company);
 
       const isTerminated = r.dealStatus === 'TERMINATED';
@@ -667,8 +708,62 @@
         ['Previously Paid', fmtLkr(r.previouslyPaid)],
       ];
 
+      renderLedgerAndMeta({
+        iconHtml,
+        tagClass,
+        tagText,
+        heroAmount: r.currentAmount,
+        pillText: r.paymentStatus,
+        rows,
+        totalLabel: 'Balance Due',
+        totalVal: fmtLkr(r.balanceDue),
+        verifiedAt: data.verifiedAt,
+        resetMode: 'receipt',
+      });
+    }
+
+    function renderVerifiedAgreement(data) {
+      const a = data.agreement;
+      brandSub.textContent = 'Agreement Verification';
+      updateCompanyBranding(data.company);
+
+      const isWarn = a.dealStatus !== 'ACTIVE';
+      const iconHtml = isWarn
+        ? `<div class="verdict-icon warn">!</div>`
+        : `<div class="verdict-icon"><svg class="check-svg" viewBox="0 0 24 24" aria-hidden="true"><path class="check-path" d="M5 12.5 L9.8 17.2 L19 7.5" /></svg></div>`;
+      const tagClass = isWarn ? 'warn' : '';
+      const tagText =
+        a.dealStatus === 'ACTIVE'
+          ? 'Verified Official Agreement'
+          : `Agreement Status — ${a.dealStatus}`;
+
+      const rows = [
+        ['Agreement No', a.agreementNo],
+        ['Proposal Ref', a.proposalNo],
+        ['Investor', a.investorName],
+        ['Product', a.productTitle],
+        ['Term & Payout', `${a.termLabel} • ${a.payoutFrequency}`],
+        ['Duration', `${a.startDate} → ${a.maturityDate}`],
+        ['Capital Paid', fmtLkr(a.totalCapitalPaid)],
+      ];
+
+      renderLedgerAndMeta({
+        iconHtml,
+        tagClass,
+        tagText,
+        heroAmount: a.principalAmount,
+        pillText: a.dealStatus,
+        rows,
+        totalLabel: 'Capital Balance Due',
+        totalVal: fmtLkr(a.balanceDue),
+        verifiedAt: data.verifiedAt,
+        resetMode: 'agreement',
+      });
+    }
+
+    function renderLedgerAndMeta(cfg) {
       let idx = 0;
-      const rowsHtml = rows
+      const rowsHtml = cfg.rows
         .map(
           ([k, v]) =>
             `<div class="row" style="--i:${idx++}"><span class="row-k">${esc(k)}</span><span class="row-v">${esc(v)}</span></div>`
@@ -677,21 +772,21 @@
 
       viewResult.innerHTML = `
         <div class="verdict">
-          ${iconHtml}
-          <div class="verdict-tag ${tagClass}">${tagText}</div>
+          ${cfg.iconHtml}
+          <div class="verdict-tag ${cfg.tagClass}">${esc(cfg.tagText)}</div>
           <div class="verdict-amount" id="animatedAmount">Rs. 0.00</div>
-          <span class="verdict-pill">${esc(r.paymentStatus)}</span>
+          <span class="verdict-pill">${esc(cfg.pillText)}</span>
         </div>
 
         <div class="ledger">
           ${rowsHtml}
           <div class="row total" style="--i:${idx}">
-            <span class="row-k">Balance Due</span>
-            <span class="row-v">${esc(fmtLkr(r.balanceDue))}</span>
+            <span class="row-k">${esc(cfg.totalLabel)}</span>
+            <span class="row-v">${esc(cfg.totalVal)}</span>
           </div>
         </div>
 
-        <div class="stamp-meta">Verified live • ${esc(new Date(data.verifiedAt).toLocaleString())}</div>
+        <div class="stamp-meta">Verified live • ${esc(new Date(cfg.verifiedAt).toLocaleString())}</div>
 
         <div class="btn-pair">
           <button class="btn" id="btnPrintProof">Save / Print</button>
@@ -701,55 +796,67 @@
 
       showSection('result');
       const amountEl = document.getElementById('animatedAmount');
-      if (amountEl) animateCountUp(amountEl, r.currentAmount);
+      if (amountEl) animateCountUp(amountEl, cfg.heroAmount);
 
       document.getElementById('btnPrintProof').onclick = () => window.print();
       document.getElementById('btnVerifyAnother').onclick = () => {
-        inpReceipt.value = '';
+        inpPrimary.value = '';
         inpProposal.value = '';
+        setMode(cfg.resetMode || 'receipt');
         window.history.replaceState({}, '', '/');
         showSection('form');
       };
     }
 
-    async function runVerification(receiptNo, proposalNo) {
+    async function runVerification(mode, primaryVal, proposalVal) {
       showSection('loading');
-      const minDelay = new Promise((resolve) => setTimeout(resolve, 450));
+      const minDelay = new Promise((resolve) => setTimeout(resolve, 420));
+      const apiUrl =
+        mode === 'agreement'
+          ? `/api/verify?a=${encodeURIComponent(primaryVal)}${proposalVal ? `&p=${encodeURIComponent(proposalVal)}` : ''}`
+          : `/api/verify?r=${encodeURIComponent(primaryVal)}&p=${encodeURIComponent(proposalVal)}`;
       try {
-        const [res] = await Promise.all([
-          fetch(`/api/verify?r=${encodeURIComponent(receiptNo)}&p=${encodeURIComponent(proposalNo)}`, {
-            cache: 'no-store',
-          }),
-          minDelay,
-        ]);
+        const [res] = await Promise.all([fetch(apiUrl, { cache: 'no-store' }), minDelay]);
         const data = await res.json();
         if (data && data.verified) {
-          renderVerified(data);
+          if (data.kind === 'agreement') renderVerifiedAgreement(data);
+          else renderVerifiedReceipt(data);
         } else {
-          renderError(data?.error || 'No matching official receipt found.', receiptNo, proposalNo);
+          renderError(data?.error || 'No matching official record found.', primaryVal, proposalVal, mode);
         }
       } catch (_e) {
-        renderError('Unable to reach verification service. Please try again.', receiptNo, proposalNo);
+        renderError('Unable to reach verification service. Please try again.', primaryVal, proposalVal, mode);
       }
     }
 
     verifyForm.addEventListener('submit', (e) => {
       e.preventDefault();
-      const r = inpReceipt.value.trim();
+      const val = inpPrimary.value.trim();
       const p = inpProposal.value.trim();
-      if (!r || !p) return;
-      window.history.replaceState({}, '', `?r=${encodeURIComponent(r)}&p=${encodeURIComponent(p)}`);
-      runVerification(r, p);
+      if (!val) return;
+      if (activeMode === 'receipt' && !p) return;
+      const qs =
+        activeMode === 'agreement'
+          ? `?a=${encodeURIComponent(val)}${p ? `&p=${encodeURIComponent(p)}` : ''}`
+          : `?r=${encodeURIComponent(val)}&p=${encodeURIComponent(p)}`;
+      window.history.replaceState({}, '', qs);
+      runVerification(activeMode, val, p);
     });
 
     (function init() {
       const params = new URLSearchParams(window.location.search);
+      const a = (params.get('a') || '').trim();
       const r = (params.get('r') || '').trim();
       const p = (params.get('p') || '').trim();
-      if (r && p) {
-        runVerification(r, p);
+      if (a) {
+        setMode('agreement');
+        runVerification('agreement', a, p);
+      } else if (r && p) {
+        setMode('receipt');
+        runVerification('receipt', r, p);
       } else {
-        if (r) inpReceipt.value = r;
+        setMode('receipt');
+        if (r) inpPrimary.value = r;
         if (p) inpProposal.value = p;
         showSection('form');
       }

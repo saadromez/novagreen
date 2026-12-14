@@ -97,6 +97,7 @@ import {
 } from './src/components/AdminUsersAndCompanyPanels';
 import { SignaturePadModal, type DrawnSignaturesMap } from './src/components/SignaturePadModal';
 import {
+  buildMobileOfficialReceiptHtml,
   buildMobilePreSignAgreementHtml,
   buildMobilePreSignProposalHtml,
   type MobileNomineeRow,
@@ -436,7 +437,7 @@ export default function App() {
         }
       }
 
-      const nativeAppVer = '1.2.6';
+      const nativeAppVer = '1.2.7';
       const storedDeltaVer = (await AsyncStorage.getItem('ng_mobile_delta_ver')) || nativeAppVer;
       const cmpVer = (a: string, b: string) => {
         const pa = a.split('.').map((n) => parseInt(n, 10) || 0);
@@ -1110,7 +1111,7 @@ export default function App() {
             signatures: drawnSigs,
             paymentRecords: paymentsMap[prop.id] || [],
           })
-        : buildMobilePreSignAgreementHtml({
+        : await buildMobilePreSignAgreementHtml({
             proposal: prop,
             investor: inv,
             nominees: noms,
@@ -1123,11 +1124,62 @@ export default function App() {
     const jobName =
       kind === 'proposal'
         ? `NGZ_PreSign_Proposal_${prop.proposal_no}`
-        : `NGZ_PreSign_Agreement_${agrNo || prop.proposal_no}`;
+        : `NGZ_Legal_Agreement_${agrNo || prop.proposal_no}`;
     try {
       await printer.printHtmlDocument(jobName, html);
     } catch (err) {
       Alert.alert('Document Error', err instanceof Error ? err.message : 'Unable to open print / PDF preview.');
+    }
+  };
+
+  const printOfficialReceipt = async (
+    rec: { id: string; receiptNo: string; amount: number; paymentKind: string; paidAt: string; paymentMethod: string; referenceNo?: string | null },
+    idx: number,
+    allRecs: Array<{ id: string; receiptNo: string; amount: number; paymentKind: string; paidAt: string; paymentMethod: string; referenceNo?: string | null }>,
+    prop: Proposal
+  ) => {
+    const printer = NativeModules?.DocumentPrinter;
+    if (!printer || typeof printer.printHtmlDocument !== 'function') {
+      Alert.alert('Print Unavailable', 'Native document printer is not available on this device.');
+      return;
+    }
+    const inv = investors.find((i) => i.id === prop.investor_id);
+    const pl = plans.find((p) => p.id === prop.plan_id);
+    const agrNo = agreementMap[prop.id] || prop.proposal_no;
+    const prevPaid = allRecs
+      .slice(0, idx)
+      .filter((x) => !x.paymentKind || x.paymentKind === 'investment_capital')
+      .reduce((s, x) => s + Number(x.amount || 0), 0);
+    const isHandover = rec.paymentKind === 'capital_handover';
+    const afterBalance = Math.max(
+      0,
+      Number(prop.principal_amount) - (prevPaid + (isHandover ? 0 : Number(rec.amount || 0)))
+    );
+    try {
+      const html = await buildMobileOfficialReceiptHtml({
+        receiptNo: rec.receiptNo,
+        receiptKind: isHandover ? 'capital_handover' : 'investment_capital',
+        agreementNo: agrNo,
+        proposalNo: prop.proposal_no,
+        planName: pl?.name || 'Short Term Crop Cultivation',
+        investorName: inv?.full_name || 'Investor',
+        nicOrPassport: inv?.nic_or_passport || 'N/A',
+        address: inv?.residential_address || 'N/A',
+        phone: inv?.phone || 'N/A',
+        purposeOfPayment: isHandover
+          ? 'Cultivation Investment Capital Handover / Settlement'
+          : 'Short Term Crop Harvest',
+        businessAmount: Number(prop.principal_amount),
+        previouslyPaid: prevPaid,
+        currentAmount: Number(rec.amount),
+        balanceDue: afterBalance,
+        paymentMethod: rec.paymentMethod || 'Cash',
+        referenceNo: rec.referenceNo,
+        paidAt: rec.paidAt,
+      });
+      await printer.printHtmlDocument(`NGZ_Official_Receipt_${rec.receiptNo}`, html);
+    } catch (err) {
+      Alert.alert('Receipt Error', err instanceof Error ? err.message : 'Unable to generate receipt PDF.');
     }
   };
 
@@ -3710,8 +3762,9 @@ export default function App() {
                                 (s, arr) => s + (Array.isArray(arr) ? arr.length : 0),
                                 0
                               );
-                              const prefix = mobilePayKind === 'capital_handover' ? 'NGZ-HND' : 'NGZ-RCP';
-                              const receiptNo = `${prefix}-${new Date().getFullYear()}-${String(totalCount + 1).padStart(4, '0')}`;
+                              const yy = String(new Date().getFullYear()).slice(-2);
+                              const kindCode = mobilePayKind === 'capital_handover' ? 'H' : 'R';
+                              const receiptNo = `NGZ${yy}${kindCode}${String(totalCount + 1).padStart(7, '0')}`;
                               const newRec = {
                                 id: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
                                 receiptNo,
@@ -3856,7 +3909,7 @@ export default function App() {
                                 </View>
                               )}
 
-                              {recs.map((r) => (
+                              {recs.map((r, rIdx) => (
                                 <View
                                   key={r.id}
                                   style={{
@@ -3866,15 +3919,34 @@ export default function App() {
                                     backgroundColor: '#FFFFFF',
                                     borderWidth: 1,
                                     borderColor: NGZ_THEME.border,
+                                    flexDirection: 'row',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                    gap: 8,
                                   }}
                                 >
-                                  <Text style={{ fontSize: 11.5, fontWeight: '800', color: NGZ_THEME.forest }}>
-                                    {r.receiptNo} • {r.paymentKind === 'capital_handover' ? 'Capital Handover' : 'Investment Payment'} — {formatLKR(r.amount)}
-                                  </Text>
-                                  <Text style={{ fontSize: 10.5, color: NGZ_THEME.muted }}>
-                                    {r.paidAt.slice(0, 10)} • Paid via {r.paymentMethod}
-                                    {r.referenceNo ? ` (${r.referenceNo})` : ''}
-                                  </Text>
+                                  <View style={{ flex: 1 }}>
+                                    <Text style={{ fontSize: 11.5, fontWeight: '800', color: NGZ_THEME.forest }}>
+                                      {r.receiptNo} • {r.paymentKind === 'capital_handover' ? 'Capital Handover' : 'Investment Payment'} — {formatLKR(r.amount)}
+                                    </Text>
+                                    <Text style={{ fontSize: 10.5, color: NGZ_THEME.muted }}>
+                                      {r.paidAt.slice(0, 10)} • Paid via {r.paymentMethod}
+                                      {r.referenceNo ? ` (${r.referenceNo})` : ''}
+                                    </Text>
+                                  </View>
+                                  <TouchableOpacity
+                                    onPress={() => void printOfficialReceipt(r, rIdx, recs, selectedProposal)}
+                                    style={{
+                                      backgroundColor: NGZ_THEME.forest,
+                                      paddingHorizontal: 10,
+                                      paddingVertical: 6,
+                                      borderRadius: 8,
+                                    }}
+                                  >
+                                    <Text style={{ fontSize: 10.5, fontWeight: '800', color: NGZ_THEME.lime }}>
+                                      Receipt PDF
+                                    </Text>
+                                  </TouchableOpacity>
                                 </View>
                               ))}
                             </View>

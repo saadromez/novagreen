@@ -16,6 +16,7 @@ export interface SinhalaAgreementFillParams {
   tenureMonths: number;
   executionTown?: string;
   logoDataUrl?: string | null;
+  qrDataUrl?: string | null;
 }
 
 function dataUrlToUint8Array(dataUrl: string): Uint8Array | null {
@@ -127,7 +128,7 @@ function drawWrappedRuns(opts: {
 /**
  * Generates Pages 2, 3, and 4 of the official NGZ Sinhala Legal Agreement
  * (`බෝග වගා ආයෝජන ගිවිසුම`) using the embedded `4u_Ganganee_x.ttf` font
- * with all dynamic purchaser/agreement fields cleanly filled inline.
+ * with luxury double emerald/gold border frames and corner verification QR codes.
  */
 export async function appendOfficialSinhalaAgreementPages(
   outPdf: PDFDocument,
@@ -160,10 +161,35 @@ export async function appendOfficialSinhalaAgreementPages(
   const MAX_W = PW - ML - MR;
   const BODY_SIZE = 10.2;
   const LH = 14.5;
+  const OUTER_PAD = 24;
+  const INNER_PAD = 29;
+  const EMERALD = rgb(20 / 255, 54 / 255, 39 / 255);
+  const GOLD = rgb(180 / 255, 146 / 255, 76 / 255);
+  const MUTED = rgb(120 / 255, 113 / 255, 108 / 255);
 
   const p2 = outPdf.addPage([PW, PH]);
   const p3 = outPdf.addPage([PW, PH]);
   const p4 = outPdf.addPage([PW, PH]);
+
+  // Draw double emerald & gold luxury border on Pages 2, 3, and 4 matching Receipt & Page 1
+  for (const pg of [p2, p3, p4]) {
+    pg.drawRectangle({
+      x: OUTER_PAD,
+      y: OUTER_PAD,
+      width: PW - OUTER_PAD * 2,
+      height: PH - OUTER_PAD * 2,
+      borderColor: EMERALD,
+      borderWidth: 2,
+    });
+    pg.drawRectangle({
+      x: INNER_PAD,
+      y: INNER_PAD,
+      width: PW - INNER_PAD * 2,
+      height: PH - INNER_PAD * 2,
+      borderColor: GOLD,
+      borderWidth: 1,
+    });
+  }
 
   if (params.logoDataUrl) {
     const pngBytes = dataUrlToUint8Array(params.logoDataUrl);
@@ -190,6 +216,45 @@ export async function appendOfficialSinhalaAgreementPages(
       }
     }
   }
+
+  // Embed verification QR code cleanly in the bottom-right corner on Pages 2, 3, and 4
+  if (params.qrDataUrl) {
+    const qrBytes = dataUrlToUint8Array(params.qrDataUrl);
+    if (qrBytes) {
+      try {
+        const qrImg = await outPdf.embedPng(qrBytes);
+        const qrSize = 44;
+        const qrX = PW - INNER_PAD - qrSize - 12;
+        const qrY = INNER_PAD + 14;
+        for (const pg of [p2, p3, p4]) {
+          pg.drawImage(qrImg, { x: qrX, y: qrY, width: qrSize, height: qrSize });
+          const lbl = 'Verify';
+          const lblW = enFont.widthOfTextAtSize(lbl, 6.2);
+          pg.drawText(lbl, {
+            x: qrX + (qrSize - lblW) / 2,
+            y: qrY - 7.5,
+            size: 6.2,
+            font: enFont,
+            color: MUTED,
+          });
+        }
+      } catch {
+        // Non-fatal fallback
+      }
+    }
+  }
+
+  const drawPageFooter = (pg: PDFPage, pageNum: number) => {
+    const txt = `Agreement: ${params.agreementNo || ''}   •   Page ${pageNum} of 4`;
+    const w = enFont.widthOfTextAtSize(txt, 8.2);
+    pg.drawText(txt, {
+      x: (PW - w) / 2,
+      y: INNER_PAD + 12,
+      size: 8.2,
+      font: enFont,
+      color: MUTED,
+    });
+  };
 
   // ========== PAGE 2 ==========
   const agrColon = ': ';
@@ -241,7 +306,7 @@ export async function appendOfficialSinhalaAgreementPages(
     y2 -= 7;
   }
 
-  p2.drawText('2', { x: PW - MR, y: 46, size: 9.5, font: enFont, color: rgb(0.08, 0.1, 0.14) });
+  drawPageFooter(p2, 2);
 
   // ========== PAGE 3 ==========
   let y3 = 940;
@@ -272,7 +337,7 @@ export async function appendOfficialSinhalaAgreementPages(
     y3 -= 7;
   }
 
-  p3.drawText('3', { x: PW - MR, y: 46, size: 9.5, font: enFont, color: rgb(0.08, 0.1, 0.14) });
+  drawPageFooter(p3, 3);
 
   // ========== PAGE 4 ==========
   let y4 = 932;
@@ -323,5 +388,5 @@ export async function appendOfficialSinhalaAgreementPages(
   p4.drawText(content.witnessTitleLabel, { x: ML + 46, y: wy - 2, size: 10, font: siFont, color: rgb(0.08, 0.1, 0.14) });
   p4.drawText(content.witnessTitleLabel, { x: 360 + 46, y: wy - 2, size: 10, font: siFont, color: rgb(0.08, 0.1, 0.14) });
 
-  p4.drawText('4', { x: PW - MR, y: 46, size: 9.5, font: enFont, color: rgb(0.08, 0.1, 0.14) });
+  drawPageFooter(p4, 4);
 }

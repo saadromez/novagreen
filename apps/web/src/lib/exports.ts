@@ -390,16 +390,47 @@ export async function exportNGZAgreementSchedulePdf(params: {
   const pw = doc.internal.pageSize.getWidth();
   const ph = doc.internal.pageSize.getHeight();
   const logoUrl = await fetchNgzLogoDataUrl();
-  drawPdfWatermark(doc, logoUrl, 390);
 
-  // Header matching Agreement.pdf Page 1
+  // Double Luxury Frame matching Receipt: Outer Dark Emerald (#143627) + Inner Gold (#b4924c)
+  const outerPad = 24;
+  const innerPad = outerPad + 5;
+  doc.setFillColor(252, 251, 247); // Subtle warm cream header tint
+  doc.rect(innerPad, innerPad, pw - innerPad * 2, 156, 'F');
+  drawPdfWatermark(doc, logoUrl, 390);
+  doc.setDrawColor(20, 54, 39);
+  doc.setLineWidth(2);
+  doc.rect(outerPad, outerPad, pw - outerPad * 2, ph - outerPad * 2, 'S');
+  doc.setDrawColor(180, 146, 76);
+  doc.setLineWidth(1);
+  doc.rect(innerPad, innerPad, pw - innerPad * 2, ph - innerPad * 2, 'S');
+
+  // Generate verification QR code once for all 4 Agreement pages
+  let agreementQrUrl: string | null = null;
+  try {
+    const verifyBase = (
+      process.env.NEXT_PUBLIC_VERIFY_BASE_URL || 'https://ngz-verify.pages.dev'
+    ).replace(/\/+$/, '');
+    const qrTarget = `${verifyBase}/?a=${encodeURIComponent(params.agreementNo)}${
+      params.proposalNo ? `&p=${encodeURIComponent(params.proposalNo)}` : ''
+    }`;
+    agreementQrUrl = await QRCode.toDataURL(qrTarget, {
+      width: 200,
+      margin: 1,
+      errorCorrectionLevel: 'M',
+      color: { dark: '#143627', light: '#FFFFFF' },
+    });
+  } catch {
+    agreementQrUrl = null;
+  }
+
+  // Header matching Agreement.pdf Page 1 (comfortably inside luxury border)
   doc.setTextColor(22, 92, 36);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(15.5);
   doc.text('NOVA GREEN ZEST (PVT) – LTD', 70, 88);
 
   if (logoUrl) {
-    doc.addImage(logoUrl, 'PNG', pw - 148, 66, 92, 92);
+    doc.addImage(logoUrl, 'PNG', pw - 148, 62, 90, 90);
   }
 
   doc.setTextColor(15, 23, 42);
@@ -614,14 +645,30 @@ export async function exportNGZAgreementSchedulePdf(params: {
     margin: { left: 196, right: 74 },
   });
 
-  const sig1Y = Math.max((doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 90, ph - 98);
+  // Signatures kept well clear of bottom-right corner QR code
+  const sig1Y = Math.min(ph - innerPad - 64, Math.max((doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 64, ph - 114));
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(10);
+  doc.setFontSize(9.8);
   doc.setTextColor(15, 23, 42);
-  doc.text('12. Vendor Signature : ..................................', 70, sig1Y);
-  doc.text('Purchaser Signature : ....................................', 306, sig1Y);
-  doc.setFontSize(9.5);
-  doc.text('1', pw - 74, ph - 48, { align: 'right' });
+  doc.text('12. Vendor Signature : .............................', 66, sig1Y);
+  doc.text('Purchaser Signature : ...............................', 274, sig1Y);
+
+  // Page 1 Bottom-Right QR Code
+  if (agreementQrUrl) {
+    const qrSize = 44;
+    const qrX = pw - innerPad - qrSize - 12;
+    const qrY = ph - innerPad - qrSize - 14;
+    doc.addImage(agreementQrUrl, 'PNG', qrX, qrY, qrSize, qrSize);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.2);
+    doc.setTextColor(120, 113, 108);
+    doc.text('Verify', qrX + qrSize / 2, qrY + qrSize + 7.5, { align: 'center' });
+  }
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.2);
+  doc.setTextColor(120, 113, 108);
+  doc.text(`Agreement: ${params.agreementNo || ''}   •   Page 1 of 4`, pw / 2, ph - innerPad - 12, { align: 'center' });
 
   // Render dynamic Sinhala Legal Pages 2, 3, and 4 using 4u_Ganganee_x.ttf
   try {
@@ -637,6 +684,7 @@ export async function exportNGZAgreementSchedulePdf(params: {
       tenureMonths: params.tenureMonths,
       executionTown: params.executionTown,
       logoDataUrl: logoUrl,
+      qrDataUrl: agreementQrUrl,
     });
 
     const finalBytes = await outPdf.save();
@@ -1218,26 +1266,30 @@ export async function exportOfficialLegalReceiptPdf(params: {
   let mx = contentX + 104;
   for (const m of methods) {
     const active = params.paymentMethod === m.key;
+    const boxY = yPos + 10.5;
+    const boxS = 8.5;
     if (active) {
-      const badgeTxt = `✓ ${m.label}`;
+      doc.setDrawColor(20, 54, 39);
+      doc.setLineWidth(1.1);
+      doc.rect(mx, boxY, boxS, boxS, 'S');
+      // Crisp vector checkmark tick inside checkbox
+      doc.setLineWidth(1.3);
+      doc.line(mx + 1.8, boxY + 4.5, mx + 3.7, boxY + 6.7);
+      doc.line(mx + 3.7, boxY + 6.7, mx + 7.2, boxY + 2.0);
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(8.5);
-      const bw = doc.getTextWidth(badgeTxt) + 14;
-      doc.setFillColor(20, 54, 39);
-      doc.roundedRect(mx, yPos + 7, bw, 16, 2, 2, 'F');
-      doc.setTextColor(243, 229, 192);
-      doc.text(badgeTxt, mx + 7, yPos + 18);
-      mx += bw + 14;
+      doc.setTextColor(20, 54, 39);
+      doc.text(m.label, mx + 12.5, yPos + 18);
     } else {
       doc.setDrawColor(120, 113, 108);
       doc.setLineWidth(0.7);
-      doc.rect(mx, yPos + 11, 7, 7, 'S');
+      doc.rect(mx, boxY, boxS, boxS, 'S');
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8.5);
       doc.setTextColor(120, 113, 108);
-      doc.text(m.label, mx + 11, yPos + 18);
-      mx += doc.getTextWidth(m.label) + 26;
+      doc.text(m.label, mx + 12.5, yPos + 18);
     }
+    mx += doc.getTextWidth(m.label) + 28;
   }
 
   doc.setDrawColor(231, 229, 228);
@@ -1273,7 +1325,7 @@ export async function exportOfficialLegalReceiptPdf(params: {
     { maxWidth: contentW }
   );
 
-  // BOTTOM 3-COLUMN SECTION: Authorised Signatory | Company Seal | Scannable QR Code (per customer markup)
+  // BOTTOM 3-COLUMN SECTION: Authorised Signatory | Low-Opacity Seal Guide Circle | Scannable QR Code
   const footerLineY = ph - innerPad - 28;
   const sigBaseY = Math.min(footerLineY - 26, Math.max(yPos + 74, ph - 138));
 
@@ -1286,19 +1338,23 @@ export async function exportOfficialLegalReceiptPdf(params: {
   doc.setTextColor(28, 25, 23);
   doc.text('Authorised Signatory', contentX + 80, sigBaseY + 14, { align: 'center' });
 
-  // Center Column: Company Seal
+  // Center Column: Low-opacity guide circle ONLY (no text inside so physical stamp stays clean)
   const sealCx = pw / 2;
   const sealCy = sigBaseY - 12;
-  doc.setDrawColor(180, 146, 76);
-  doc.setLineWidth(0.9);
+  doc.saveGraphicsState();
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const GStateCtor = (doc as any).GState || (jsPDF as any).GState;
+    if (GStateCtor) doc.setGState(new GStateCtor({ opacity: 0.28 }));
+  } catch {
+    // Fallback uses pale draw color below
+  }
+  doc.setDrawColor(196, 178, 134);
+  doc.setLineWidth(0.8);
   doc.circle(sealCx, sealCy, 32, 'S');
-  doc.setLineWidth(0.5);
+  doc.setLineWidth(0.45);
   doc.circle(sealCx, sealCy, 28, 'S');
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.8);
-  doc.setTextColor(154, 123, 60);
-  doc.text('COMPANY', sealCx, sealCy - 2, { align: 'center' });
-  doc.text('SEAL', sealCx, sealCy + 8, { align: 'center' });
+  doc.restoreGraphicsState();
 
   // Right Column: Scannable Live Verification QR Code (Cloudflare Pages Portal)
   try {
