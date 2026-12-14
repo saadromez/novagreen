@@ -97,6 +97,7 @@ import {
 } from './src/components/AdminUsersAndCompanyPanels';
 import { SignaturePadModal, type DrawnSignaturesMap } from './src/components/SignaturePadModal';
 import {
+  buildMobileBenefitPayoutReceiptHtml,
   buildMobileOfficialReceiptHtml,
   buildMobilePreSignAgreementHtml,
   buildMobilePreSignProposalHtml,
@@ -437,7 +438,7 @@ export default function App() {
         }
       }
 
-      const nativeAppVer = '1.2.7';
+      const nativeAppVer = '1.2.8';
       const storedDeltaVer = (await AsyncStorage.getItem('ng_mobile_delta_ver')) || nativeAppVer;
       const cmpVer = (a: string, b: string) => {
         const pa = a.split('.').map((n) => parseInt(n, 10) || 0);
@@ -1180,6 +1181,49 @@ export default function App() {
       await printer.printHtmlDocument(`NGZ_Official_Receipt_${rec.receiptNo}`, html);
     } catch (err) {
       Alert.alert('Receipt Error', err instanceof Error ? err.message : 'Unable to generate receipt PDF.');
+    }
+  };
+
+  const printBenefitPayoutReceipt = async (pay: InvestorPayout) => {
+    const printer = NativeModules?.DocumentPrinter;
+    if (!printer || typeof printer.printHtmlDocument !== 'function') {
+      Alert.alert('Print Unavailable', 'Native document printer is not available on this device.');
+      return;
+    }
+    const prop = proposals.find((pr) => pr.id === pay.proposal_id);
+    const inv = investors.find((i) => i.id === pay.investor_id);
+    const pl = plans.find((p) => p.id === prop?.plan_id);
+    const agrNo = (prop && agreementMap[prop.id]) || prop?.proposal_no || '—';
+    const propNo = prop?.proposal_no || '—';
+    const receiptNo = `NGZ-BPV-${propNo}-${String(pay.installment_no).padStart(2, '0')}`;
+    try {
+      const html = await buildMobileBenefitPayoutReceiptHtml({
+        receiptNo,
+        agreementNo: agrNo,
+        proposalNo: propNo,
+        planName: pl?.name || 'Privilege Plan',
+        investorName: inv?.full_name || 'Investor',
+        nicOrPassport: inv?.nic_or_passport || 'N/A',
+        address: inv?.residential_address || 'N/A',
+        phone: inv?.phone || 'N/A',
+        installmentNo: pay.installment_no,
+        payoutType: pay.payout_type,
+        dueDate: pay.due_date,
+        paidAt: pay.paid_at,
+        status: pay.status,
+        bankReference: pay.bank_reference,
+        bankName: inv?.bank_name,
+        bankBranch: inv?.bank_branch,
+        bankAccountNo: inv?.bank_account_no,
+        grossAmount: Number(pay.amount || 0),
+        whtDeducted: 0,
+        netPaidAmount: Number(pay.amount || 0),
+        businessAmount: prop ? Number(prop.principal_amount || 0) : undefined,
+        paymentMethod: 'Bank Transfer',
+      });
+      await printer.printHtmlDocument(`NGZ_Benefit_Receipt_${receiptNo}`, html);
+    } catch (err) {
+      Alert.alert('Benefit Receipt Error', err instanceof Error ? err.message : 'Unable to generate benefit receipt PDF.');
     }
   };
 
@@ -2489,6 +2533,12 @@ export default function App() {
                       Due: {pay.due_date}{isOverdue ? ' (OVERDUE)' : ''}{pay.bank_reference ? ` • ${pay.bank_reference}` : ''}
                     </Text>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <TouchableOpacity
+                        onPress={() => void printBenefitPayoutReceipt(pay)}
+                        style={{ backgroundColor: '#143627', paddingHorizontal: 9, paddingVertical: 5, borderRadius: 10 }}
+                      >
+                        <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#F3E5C0' }}>Receipt</Text>
+                      </TouchableOpacity>
                       {slipDoc && (
                         <TouchableOpacity
                           onPress={() =>

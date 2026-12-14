@@ -860,51 +860,30 @@ export async function buildMobilePreSignAgreementHtml(params: {
 </html>`;
 }
 
-/**
- * Generates the Luxury Wealth Edition Official Payment / Handover Receipt (A4)
- * for Android Print / Save PDF, matching Desktop 1:1:
- * - Tick-only checkbox on Payment Method
- * - Low-opacity empty double seal guide circle (no "COMPANY SEAL" words)
- * - Scannable Live Verification QR code
- */
-export async function buildMobileOfficialReceiptHtml(params: {
+interface MobileLuxuryReceiptSpec {
+  bannerTitle: string;
   receiptNo: string;
-  receiptKind: 'investment_capital' | 'capital_handover';
-  agreementNo: string;
-  proposalNo: string;
-  planName: string;
+  dateStr: string;
+  timeStr: string;
   investorName: string;
   nicOrPassport: string;
-  address?: string;
   phone?: string;
-  purposeOfPayment: string;
-  businessAmount: number;
-  previouslyPaid: number;
-  currentAmount: number;
-  balanceDue: number;
+  address?: string;
+  rightFields: Array<[string, string]>;
+  tableHead: [string, string];
+  tableRows: Array<{ label: string; value: string; rowClass?: 'hi' | 'bal' }>;
   paymentMethod: string;
+  amountForWords: number;
   referenceNo?: string | null;
-  paidAt: string;
-}): Promise<string> {
-  const isHandover = params.receiptKind === 'capital_handover';
-  const dt = params.paidAt ? new Date(params.paidAt) : new Date();
-  const dateStr = Number.isNaN(dt.getTime()) ? String(params.paidAt || '').slice(0, 10) : dt.toISOString().slice(0, 10);
-  const timeStr = Number.isNaN(dt.getTime()) ? '00:00' : dt.toTimeString().slice(0, 5);
+  referenceLabel: string;
+  legalNote: string;
+  qrVerifyUrl: string;
+  qrCaption: string;
+  footerText: string;
+}
 
-  const payStatusText = isHandover
-    ? 'CAPITAL HANDOVER'
-    : params.balanceDue <= 0.01
-    ? 'PAID IN FULL'
-    : 'PARTIAL INSTALLMENT';
-
-  const cleanPurpose =
-    !params.purposeOfPayment ||
-    /direct counter|treasury|cultivation investment capital payment/i.test(params.purposeOfPayment)
-      ? 'Short Term Crop Harvest'
-      : params.purposeOfPayment;
-
-  const verifyUrl = `${VERIFY_BASE_URL}/?r=${encodeURIComponent(params.receiptNo)}&p=${encodeURIComponent(params.proposalNo)}`;
-  const qrSvg = await generateQrSvg(verifyUrl);
+async function renderMobileLuxuryReceiptHtml(spec: MobileLuxuryReceiptSpec): Promise<string> {
+  const qrSvg = await generateQrSvg(spec.qrVerifyUrl);
 
   const methods: Array<{ key: string; label: string }> = [
     { key: 'Cash', label: 'CASH' },
@@ -917,13 +896,26 @@ export async function buildMobileOfficialReceiptHtml(params: {
 
   const methodsHtml = methods
     .map((m) => {
-      const active = (params.paymentMethod || '').toLowerCase() === m.key.toLowerCase();
+      const active = (spec.paymentMethod || '').toLowerCase() === m.key.toLowerCase();
       return `<span class="pm-opt ${active ? 'active' : ''}">
         <span class="pm-box">${active ? methodCheckSvg : ''}</span>
         <span>${esc(m.label)}</span>
       </span>`;
     })
     .join('');
+
+  const rightFieldsHtml = spec.rightFields
+    .map(([k, v]) => `<div class="kv"><span class="kv-l">${esc(k)}</span><span class="kv-v">${esc(v)}</span></div>`)
+    .join('\n        ');
+
+  const rowsHtml = spec.tableRows
+    .map(
+      (r) =>
+        `<tr${r.rowClass ? ` class="${r.rowClass}"` : ''}><td>${esc(r.label)}</td><td style="text-align:right">${esc(
+          r.value
+        )}</td></tr>`
+    )
+    .join('\n        ');
 
   return `<!DOCTYPE html>
 <html>
@@ -977,10 +969,10 @@ export async function buildMobileOfficialReceiptHtml(params: {
     border-top: 1.5pt solid #143627; border-bottom: 1.5pt solid #143627; text-align: left;
   }
   table.fin td {
-    font-size: 9.2pt; padding: 8.5pt 10pt; border-bottom: 0.7pt solid #e7e5e4; color: #1c1917;
+    font-size: 9pt; padding: 8pt 10pt; border-bottom: 0.7pt solid #e7e5e4; color: #1c1917;
   }
   table.fin tr.hi td {
-    background: #143627; color: #f3e5c0; font-weight: 700; font-size: 10.2pt; border: none;
+    background: #143627; color: #f3e5c0; font-weight: 700; font-size: 10pt; border: none;
   }
   table.fin tr.bal td {
     background: #fafaf9; font-weight: 700; border-bottom: 1.5pt solid #143627;
@@ -1039,42 +1031,35 @@ export async function buildMobileOfficialReceiptHtml(params: {
     </div>
 
     <div class="banner">
-      <div class="banner-title">${isHandover ? 'CULTIVATION CAPITAL HANDOVER RECEIPT' : 'CULTIVATION INVESTMENT PAYMENT RECEIPT'}</div>
+      <div class="banner-title">${esc(spec.bannerTitle)}</div>
       <div class="banner-meta">
-        Receipt No: <strong>${esc(params.receiptNo)}</strong><br/>
-        Date: ${esc(dateStr)} • ${esc(timeStr)}
+        Receipt No: <strong>${esc(spec.receiptNo)}</strong><br/>
+        Date: ${esc(spec.dateStr)} • ${esc(spec.timeStr)}
       </div>
     </div>
 
     <div class="grid">
       <div class="col">
         <div class="col-hd">INVESTOR DETAILS</div>
-        <div class="kv"><span class="kv-l">Investor Name:</span><span class="kv-v">${esc(params.investorName)}</span></div>
-        <div class="kv"><span class="kv-l">NIC / Passport:</span><span class="kv-v">${esc(params.nicOrPassport)}</span></div>
-        <div class="kv"><span class="kv-l">Telephone:</span><span class="kv-v">${esc(params.phone)}</span></div>
-        <div class="kv"><span class="kv-l">Address:</span><span class="kv-v">${esc(params.address)}</span></div>
+        <div class="kv"><span class="kv-l">Investor Name:</span><span class="kv-v">${esc(spec.investorName)}</span></div>
+        <div class="kv"><span class="kv-l">NIC / Passport:</span><span class="kv-v">${esc(spec.nicOrPassport)}</span></div>
+        <div class="kv"><span class="kv-l">Telephone:</span><span class="kv-v">${esc(spec.phone)}</span></div>
+        <div class="kv"><span class="kv-l">Address:</span><span class="kv-v">${esc(spec.address)}</span></div>
       </div>
       <div class="col" style="padding-top:16pt;">
-        <div class="kv"><span class="kv-l">Proposal Ref:</span><span class="kv-v">${esc(params.proposalNo)}</span></div>
-        <div class="kv"><span class="kv-l">Agreement No:</span><span class="kv-v">${esc(params.agreementNo)}</span></div>
-        <div class="kv"><span class="kv-l">Investment Plan:</span><span class="kv-v">${esc(params.planName)}</span></div>
-        <div class="kv"><span class="kv-l">Payment Status:</span><span class="kv-v">${esc(payStatusText)}</span></div>
+        ${rightFieldsHtml}
       </div>
     </div>
 
     <table class="fin">
       <thead>
         <tr>
-          <th style="width:68%">DESCRIPTION OF PAYMENT</th>
-          <th style="width:32%;text-align:right">AMOUNT (LKR)</th>
+          <th style="width:62%">${esc(spec.tableHead[0])}</th>
+          <th style="width:38%;text-align:right">${esc(spec.tableHead[1])}</th>
         </tr>
       </thead>
       <tbody>
-        <tr><td>Purpose: ${esc(cleanPurpose)}</td><td style="text-align:right">—</td></tr>
-        <tr><td>Total Cultivation Investment Value</td><td style="text-align:right">${esc(formatLkrExact(params.businessAmount))}</td></tr>
-        <tr><td>Less: Cumulative Amount Previously Paid</td><td style="text-align:right">${esc(formatLkrExact(params.previouslyPaid))}</td></tr>
-        <tr class="hi"><td>${isHandover ? 'CURRENT CAPITAL HANDOVER' : 'CURRENT PAYMENT RECEIVED'}</td><td style="text-align:right">${esc(formatLkrExact(params.currentAmount))}</td></tr>
-        <tr class="bal"><td>REMAINING BALANCE DUE</td><td style="text-align:right">${esc(formatLkrExact(params.balanceDue))}</td></tr>
+        ${rowsHtml}
       </tbody>
     </table>
 
@@ -1084,26 +1069,201 @@ export async function buildMobileOfficialReceiptHtml(params: {
         ${methodsHtml}
       </div>
       <div class="words-row">
-        Amount in Words: <strong>${esc(numberToWordsLKR(params.currentAmount).toUpperCase())}</strong>
-        ${params.referenceNo ? `<div style="margin-top:4pt;font-size:8pt;">Bank / Cheque Reference: ${esc(params.referenceNo)}</div>` : ''}
+        Amount in Words: <strong>${esc(numberToWordsLKR(spec.amountForWords).toUpperCase())}</strong>
+        ${spec.referenceNo ? `<div style="margin-top:4pt;font-size:8pt;">${esc(spec.referenceLabel)}: ${esc(spec.referenceNo)}</div>` : ''}
       </div>
     </div>
 
     <div class="legal">
-      Issued subject to realization of cheques/transfers and governed by the Nova Green Zest (Pvt) Ltd. Cultivation Investment Agreement.
+      ${esc(spec.legalNote)}
     </div>
   </div>
 
   <div class="bottom">
     <div class="sig-col"><div class="sig-line">Authorised Signatory</div></div>
     <div class="seal-guide"><div class="seal-guide-inner"></div></div>
-    <div class="qr-col">${qrSvg}<div class="qr-cap">Scan to Verify Receipt</div></div>
+    <div class="qr-col">${qrSvg}<div class="qr-cap">${esc(spec.qrCaption)}</div></div>
   </div>
 
   <div class="footer">
-    Nova Green Zest (Pvt) Ltd. (Reg: PV 00349123) • Official System-Generated Legal Receipt
+    ${esc(spec.footerText)}
   </div>
 </div>
 </body>
 </html>`;
+}
+
+/**
+ * Generates the Luxury Wealth Edition Benefit Payout Receipt / Voucher (A4)
+ * for Android Print / Save PDF, matching Desktop exportBenefitPayoutReceiptPdf 1:1.
+ */
+export async function buildMobileBenefitPayoutReceiptHtml(params: {
+  receiptNo: string;
+  agreementNo: string;
+  proposalNo: string;
+  planName: string;
+  investorName: string;
+  nicOrPassport: string;
+  address?: string;
+  phone?: string;
+  installmentNo: number;
+  payoutType: string;
+  dueDate: string;
+  paidAt?: string | null;
+  status: string;
+  bankReference?: string | null;
+  bankName?: string | null;
+  bankBranch?: string | null;
+  bankAccountNo?: string | null;
+  grossAmount: number;
+  whtDeducted?: number;
+  netPaidAmount: number;
+  businessAmount?: number;
+  balanceDue?: number;
+  paymentMethod?: 'Cash' | 'Bank Transfer' | 'Cheque' | 'Other';
+}): Promise<string> {
+  const isPaid = params.status === 'paid';
+  const dt = params.paidAt ? new Date(params.paidAt) : new Date();
+  const dateStr = Number.isNaN(dt.getTime()) ? String(params.dueDate || '').slice(0, 10) : dt.toISOString().slice(0, 10);
+  const timeStr = Number.isNaN(dt.getTime()) ? '00:00' : dt.toTimeString().slice(0, 5);
+  const wht = Number(params.whtDeducted || 0);
+  const businessAmt = Number(params.businessAmount || 0);
+  const payoutLabel = (params.payoutType || 'BENEFIT').replace(/_/g, ' ').toUpperCase();
+
+  const tableRows: MobileLuxuryReceiptSpec['tableRows'] = [
+    { label: `Purpose: Crop Harvest Benefit (Inst #${params.installmentNo} - ${payoutLabel})`, value: '—' },
+    {
+      label: 'Scheduled Date  |  Settlement Date',
+      value: `${params.dueDate || '—'}  |  ${params.paidAt ? params.paidAt.slice(0, 10) : 'Pending Disbursement'}`,
+    },
+    {
+      label: 'Credited Bank & Account No',
+      value: `${params.bankName || 'Nominated Bank'}${params.bankBranch ? ` (${params.bankBranch})` : ''} - Acc: ${params.bankAccountNo || 'On File'}`,
+    },
+  ];
+  if (businessAmt > 0) {
+    tableRows.push({ label: 'Contract Investment Value', value: formatLkrExact(businessAmt) });
+  }
+  tableRows.push({ label: 'Gross Benefit Amount', value: formatLkrExact(params.grossAmount) });
+  if (wht > 0) {
+    tableRows.push({ label: 'Less: Statutory WHT / AIT Deducted', value: formatLkrExact(wht) });
+  }
+  tableRows.push({
+    label: isPaid ? 'NET BENEFIT DISBURSED' : 'NET BENEFIT PAYABLE',
+    value: formatLkrExact(params.netPaidAmount),
+    rowClass: 'hi',
+  });
+  if (params.balanceDue !== undefined) {
+    tableRows.push({
+      label: 'REMAINING CONTRACT BALANCE DUE',
+      value: formatLkrExact(params.balanceDue),
+      rowClass: 'bal',
+    });
+  }
+
+  return renderMobileLuxuryReceiptHtml({
+    bannerTitle: isPaid ? 'CULTIVATION BENEFIT PAYOUT RECEIPT' : 'CULTIVATION BENEFIT PAYMENT VOUCHER',
+    receiptNo: params.receiptNo,
+    dateStr,
+    timeStr,
+    investorName: params.investorName,
+    nicOrPassport: params.nicOrPassport,
+    phone: params.phone,
+    address: params.address,
+    rightFields: [
+      ['Proposal Ref:', params.proposalNo || '—'],
+      ['Agreement No:', params.agreementNo || '—'],
+      ['Investment Plan:', params.planName || 'Privilege Plan'],
+      ['Payout Status:', isPaid ? `SETTLED (#${params.installmentNo})` : `${params.status.toUpperCase()} (#${params.installmentNo})`],
+    ],
+    tableHead: ['DESCRIPTION OF BENEFIT PAYMENT', 'AMOUNT (LKR)'],
+    tableRows,
+    paymentMethod: params.paymentMethod || 'Bank Transfer',
+    amountForWords: params.netPaidAmount,
+    referenceNo: params.bankReference || null,
+    referenceLabel: 'Bank Settlement / SLIPS Ref',
+    legalNote:
+      'Issued subject to bank clearance and governed by the Nova Green Zest (Pvt) Ltd. Cultivation Investment Agreement.',
+    qrVerifyUrl: `${VERIFY_BASE_URL}/?a=${encodeURIComponent(params.agreementNo)}&p=${encodeURIComponent(params.proposalNo)}&i=${encodeURIComponent(params.installmentNo)}`,
+    qrCaption: 'Scan to Verify Benefit',
+    footerText: 'Nova Green Zest (Pvt) Ltd. (Reg: PV 00349123) • Official System-Generated Benefit Receipt',
+  });
+}
+
+/**
+ * Generates the Luxury Wealth Edition Official Payment / Handover Receipt (A4)
+ * for Android Print / Save PDF, matching Desktop 1:1:
+ * - Tick-only checkbox on Payment Method
+ * - Low-opacity empty double seal guide circle (no "COMPANY SEAL" words)
+ * - Scannable Live Verification QR code
+ */
+export async function buildMobileOfficialReceiptHtml(params: {
+  receiptNo: string;
+  receiptKind: 'investment_capital' | 'capital_handover';
+  agreementNo: string;
+  proposalNo: string;
+  planName: string;
+  investorName: string;
+  nicOrPassport: string;
+  address?: string;
+  phone?: string;
+  purposeOfPayment: string;
+  businessAmount: number;
+  previouslyPaid: number;
+  currentAmount: number;
+  balanceDue: number;
+  paymentMethod: string;
+  referenceNo?: string | null;
+  paidAt: string;
+}): Promise<string> {
+  const isHandover = params.receiptKind === 'capital_handover';
+  const dt = params.paidAt ? new Date(params.paidAt) : new Date();
+  const dateStr = Number.isNaN(dt.getTime()) ? String(params.paidAt || '').slice(0, 10) : dt.toISOString().slice(0, 10);
+  const timeStr = Number.isNaN(dt.getTime()) ? '00:00' : dt.toTimeString().slice(0, 5);
+
+  const payStatusText = isHandover
+    ? 'CAPITAL HANDOVER'
+    : params.balanceDue <= 0.01
+    ? 'PAID IN FULL'
+    : 'PARTIAL INSTALLMENT';
+
+  const cleanPurpose =
+    !params.purposeOfPayment ||
+    /direct counter|treasury|cultivation investment capital payment/i.test(params.purposeOfPayment)
+      ? 'Short Term Crop Harvest'
+      : params.purposeOfPayment;
+
+  return renderMobileLuxuryReceiptHtml({
+    bannerTitle: isHandover ? 'CULTIVATION CAPITAL HANDOVER RECEIPT' : 'CULTIVATION INVESTMENT PAYMENT RECEIPT',
+    receiptNo: params.receiptNo,
+    dateStr,
+    timeStr,
+    investorName: params.investorName,
+    nicOrPassport: params.nicOrPassport,
+    phone: params.phone,
+    address: params.address,
+    rightFields: [
+      ['Proposal Ref:', params.proposalNo],
+      ['Agreement No:', params.agreementNo],
+      ['Investment Plan:', params.planName],
+      ['Payment Status:', payStatusText],
+    ],
+    tableHead: ['DESCRIPTION OF PAYMENT', 'AMOUNT (LKR)'],
+    tableRows: [
+      { label: `Purpose: ${cleanPurpose}`, value: '—' },
+      { label: 'Total Cultivation Investment Value', value: formatLkrExact(params.businessAmount) },
+      { label: 'Less: Cumulative Amount Previously Paid', value: formatLkrExact(params.previouslyPaid) },
+      { label: isHandover ? 'CURRENT CAPITAL HANDOVER' : 'CURRENT PAYMENT RECEIVED', value: formatLkrExact(params.currentAmount), rowClass: 'hi' },
+      { label: 'REMAINING BALANCE DUE', value: formatLkrExact(params.balanceDue), rowClass: 'bal' },
+    ],
+    paymentMethod: params.paymentMethod,
+    amountForWords: params.currentAmount,
+    referenceNo: params.referenceNo,
+    referenceLabel: 'Bank / Cheque Reference',
+    legalNote:
+      'Issued subject to realization of cheques/transfers and governed by the Nova Green Zest (Pvt) Ltd. Cultivation Investment Agreement.',
+    qrVerifyUrl: `${VERIFY_BASE_URL}/?r=${encodeURIComponent(params.receiptNo)}&p=${encodeURIComponent(params.proposalNo)}`,
+    qrCaption: 'Scan to Verify Receipt',
+    footerText: 'Nova Green Zest (Pvt) Ltd. (Reg: PV 00349123) • Official System-Generated Legal Receipt',
+  });
 }

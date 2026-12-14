@@ -802,260 +802,48 @@ export async function exportTerminationSettlementPdf(params: {
   doc.save(`NGZ_Termination_Settlement_A4_${params.agreementNo}.pdf`);
 }
 
-/**
- * Executive Official Payment Receipt / Invoice (Upgraded from Receipt Format.pdf)
- */
-export async function exportBenefitPayoutReceiptPdf(params: {
+interface LuxuryReceiptRenderSpec {
+  bannerTitle: string;
   receiptNo: string;
-  agreementNo: string;
-  proposalNo: string;
-  planName: string;
+  dateStr: string;
+  timeStr: string;
   investorName: string;
-  investorCode?: string;
   nicOrPassport: string;
-  address?: string;
   phone?: string;
-  installmentNo: number;
-  payoutType: string;
-  dueDate: string;
-  paidAt?: string | null;
-  status: string;
-  bankReference?: string | null;
-  bankName?: string | null;
-  bankBranch?: string | null;
-  bankAccountNo?: string | null;
-  grossAmount: number;
-  whtDeducted?: number;
-  netPaidAmount: number;
-  businessAmount?: number;
-  balanceDue?: number;
-  paymentMethod?: 'Cash' | 'Bank Transfer' | 'Cheque' | 'Other';
-  amountInWords?: string;
-  issuedBy?: string;
-}) {
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
-  const pw = doc.internal.pageSize.getWidth();
-  const ph = doc.internal.pageSize.getHeight();
-  const logoUrl = await fetchNgzLogoDataUrl();
-  drawPdfWatermark(doc, logoUrl, 310);
-
-  // Executive Emerald Top Band + Zest Lime Rule
-  doc.setFillColor(13, 74, 31);
-  doc.rect(0, 0, pw, 102, 'F');
-  doc.setFillColor(196, 227, 68);
-  doc.rect(0, 102, pw, 4, 'F');
-
-  if (logoUrl) {
-    doc.setFillColor(255, 255, 255);
-    doc.roundedRect(36, 18, 66, 66, 10, 10, 'F');
-    doc.addImage(logoUrl, 'PNG', 40, 22, 58, 58);
-  }
-
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(16.5);
-  doc.text('NOVA GREEN ZEST (PVT) LTD.', 116, 36);
-
-  doc.setTextColor(196, 227, 68);
-  doc.setFontSize(8.5);
-  doc.text('Be Today Be Nature   |   Company Reg No : PV 00349123', 116, 51);
-
-  doc.setTextColor(226, 232, 240);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.2);
-  doc.text('Head Office: No.86/C/1/1, Barns Rathwaththa Mawatha, Balangoda', 116, 66);
-  doc.text('Hotline: +94 45 228 9814   •   info@novagreenzest.com   •   www.novagreenzest.com', 116, 79);
-
-  // Right Invoice / Receipt Badge
-  const isPaid = params.status === 'paid';
-  doc.setFillColor(196, 227, 68);
-  doc.roundedRect(pw - 188, 22, 152, 22, 4, 4, 'F');
-  doc.setTextColor(13, 74, 31);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
-  doc.text(isPaid ? 'OFFICIAL PAYMENT RECEIPT' : 'PAYMENT VOUCHER / INVOICE', pw - 112, 36, { align: 'center' });
-
-  doc.setTextColor(255, 255, 255);
-  doc.setFontSize(8.5);
-  doc.text(`Ref No : ${params.receiptNo}`, pw - 36, 60, { align: 'right' });
-  const dateObj = params.paidAt ? new Date(params.paidAt) : new Date();
-  doc.text(`Date   : ${dateObj.toISOString().slice(0, 10)}   Time : ${dateObj.toTimeString().slice(0, 5)}`, pw - 36, 74, {
-    align: 'right',
-  });
-
-  // 2-Column Clean Summary Cards (Investor Particulars + Settlement Snapshot)
-  const cardY = 122;
-  doc.setDrawColor(226, 232, 240);
-  doc.setFillColor(248, 250, 252);
-  doc.roundedRect(36, cardY, (pw - 84) * 0.58, 92, 6, 6, 'FD');
-  doc.roundedRect(36 + (pw - 84) * 0.58 + 12, cardY, (pw - 84) * 0.42, 92, 6, 6, 'FD');
-
-  doc.setTextColor(13, 74, 31);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.2);
-  doc.text('ISSUED TO / INVESTOR DETAILS', 48, cardY + 16);
-
-  doc.setTextColor(15, 23, 42);
-  doc.setFontSize(10.5);
-  doc.text(params.investorName, 48, cardY + 32);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.3);
-  doc.setTextColor(51, 65, 85);
-  doc.text(`NIC / ID : ${params.nicOrPassport}   •   Tel : ${params.phone || '—'}`, 48, cardY + 46);
-  doc.text(doc.splitTextToSize(`Address  : ${params.address || 'Registered on file'}`, (pw - 84) * 0.54), 48, cardY + 60);
-
-  const rightX = 36 + (pw - 84) * 0.58 + 24;
-  doc.setTextColor(13, 74, 31);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.2);
-  doc.text('AGREEMENT & STATUS', rightX, cardY + 16);
-  doc.setTextColor(15, 23, 42);
-  doc.setFontSize(8.8);
-  doc.text(`Agreement No : ${params.agreementNo}`, rightX, cardY + 33);
-  doc.text(`Proposal Ref : ${params.proposalNo}`, rightX, cardY + 47);
-  doc.text(`Plan         : ${params.planName.slice(0, 24)}`, rightX, cardY + 61);
-
-  doc.setFillColor(isPaid ? 22 : 217, isPaid ? 163 : 119, isPaid ? 74 : 6);
-  doc.roundedRect(rightX, cardY + 69, 96, 16, 3, 3, 'F');
-  doc.setTextColor(255, 255, 255);
-  doc.setFontSize(7.8);
-  doc.text(isPaid ? 'STATUS : SETTLED' : `STATUS : ${params.status.toUpperCase()}`, rightX + 48, cardY + 80, {
-    align: 'center',
-  });
-
-  // Main Itemized Financial Table (Matching & upgrading Receipt Format.pdf fields)
-  const wht = Number(params.whtDeducted || 0);
-  const businessAmt = Number(params.businessAmount || 0);
-  const balanceRemaining = Number(params.balanceDue || 0);
-
-  const tableRows: Array<[string, string]> = [
-    ['Purpose of Payment', `Short-Term Crop Harvest / Benefit Settlement — Inst #${params.installmentNo} (${params.payoutType.replace(/_/g, ' ').toUpperCase()})`],
-    ['Payment Reference / Bank Ref', params.bankReference || 'Scheduled Settlement'],
-    ['Scheduled Date / Settlement Date', `${params.dueDate}   →   ${params.paidAt ? params.paidAt.slice(0, 10) : 'Pending Disbursement'}`],
-    ['Credited Bank & Account No', `${params.bankName || 'Nominated Bank'} (${params.bankBranch || 'Main'}) — Acc: ${params.bankAccountNo || 'KYC Mandate'}`],
-    ...(businessAmt > 0 ? [['Contract Business / Principal Amount', formatLKR(businessAmt)] as [string, string]] : []),
-    ['Gross Benefit Amount', formatLKR(params.grossAmount)],
-    ['Statutory Tax / WHT Deducted', formatLKR(wht)],
-    ['NET PAYMENT DISBURSED / RECEIVED', formatLKR(params.netPaidAmount)],
-    ...(params.balanceDue !== undefined ? [['Remaining Contract Balance Due', formatLKR(balanceRemaining)] as [string, string]] : []),
-  ];
-
-  autoTable(doc, {
-    startY: cardY + 108,
-    head: [['Transaction & Settlement Particulars', 'Verified Details']],
-    body: tableRows,
-    theme: 'grid',
-    headStyles: { fillColor: [13, 74, 31], textColor: [196, 227, 68], fontStyle: 'bold' },
-    styles: { fontSize: 9, cellPadding: 6.5, textColor: [15, 23, 42] },
-    columnStyles: { 0: { cellWidth: 205, fontStyle: 'bold' } },
-    margin: { left: 36, right: 36 },
-  });
-
-  let yPos = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 16;
-
-  // Payment Method Strip (Upgrading Cash / Cheque / Other from Receipt Format.pdf)
-  doc.setDrawColor(226, 232, 240);
-  doc.setFillColor(248, 250, 252);
-  doc.roundedRect(36, yPos, pw - 72, 30, 5, 5, 'FD');
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.setTextColor(13, 74, 31);
-  doc.text('Payment Method :', 48, yPos + 18);
-  const pm = params.paymentMethod || (params.bankReference ? 'Bank Transfer' : 'Cash');
-  drawCheckOption(doc, 148, yPos + 18, 'Bank Transfer / SLIPS', pm === 'Bank Transfer');
-  drawCheckOption(doc, 290, yPos + 18, 'Cash', pm === 'Cash');
-  drawCheckOption(doc, 355, yPos + 18, 'Cheque', pm === 'Cheque');
-  drawCheckOption(doc, 430, yPos + 18, 'Other', pm === 'Other');
-
-  yPos += 40;
-
-  if (params.amountInWords) {
-    doc.setFillColor(240, 253, 244);
-    doc.roundedRect(36, yPos, pw - 72, 32, 5, 5, 'F');
-    doc.setFontSize(8.5);
-    doc.setTextColor(13, 74, 31);
-    doc.setFont('helvetica', 'bold');
-    doc.text(`AMOUNT IN WORDS : ${params.amountInWords.toUpperCase()}`, 48, yPos + 20);
-    yPos += 48;
-  }
-
-  const signY = Math.max(yPos + 34, ph - 132);
-  doc.setTextColor(15, 23, 42);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
-  doc.text('.................................................', 40, signY);
-  doc.setFont('helvetica', 'bold');
-  doc.text('Checked By / Authorised Finance Officer', 40, signY + 14);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.text(`Prepared by: ${params.issuedBy || 'Nova Green Zest Treasury'}`, 40, signY + 26);
-
-  doc.setFontSize(9);
-  doc.text('.................................................', pw - 210, signY);
-  doc.setFont('helvetica', 'bold');
-  doc.text('Customer / Receiver Acknowledgment', pw - 210, signY + 14);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.text(`${params.investorName}`, pw - 210, signY + 26);
-
-  doc.setDrawColor(226, 232, 240);
-  doc.line(36, ph - 48, pw - 36, ph - 48);
-  doc.setFontSize(7.5);
-  doc.setTextColor(100, 116, 139);
-  doc.text(
-    'Nova Green Zest (Pvt) Ltd. • Official A4 Payment Receipt (Reg: PV 00349123) • info@novagreenzest.com • www.novagreenzest.com',
-    pw / 2,
-    ph - 32,
-    { align: 'center' }
-  );
-
-  doc.save(`NGZ_Benefit_Receipt_A4_${params.receiptNo}.pdf`);
+  address?: string;
+  rightFields: Array<[string, string]>;
+  tableHead: [string, string];
+  tableRows: Array<[string, string]>;
+  highlightRowIndex: number;
+  balanceRowIndex?: number;
+  paymentMethod: 'Cash' | 'Bank Transfer' | 'Cheque' | 'Other';
+  amountForWords: number;
+  referenceNo?: string | null;
+  referenceLabel?: string;
+  legalNote: string;
+  qrVerifyUrl: string;
+  qrCaption: string;
+  footerText: string;
+  filename: string;
 }
 
+const fmtLkrExact = (val: number) =>
+  `Rs. ${Number(val || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
 /**
- * Official Cultivation Investment Payment Receipt / Invoice (Luxury Wealth Edition)
- * Implements customer-approved template with top-left NGZ logo, double emerald/gold border,
- * Investor Details, Proposal Ref / Agreement No, Description of Payment, Company Seal, and scannable QR Code.
+ * Renders the shared Luxury Wealth Edition official A4 receipt/voucher
+ * (double emerald/gold frame, top-left NGZ logo, serif header, tick-only payment checkboxes,
+ * low-opacity empty guide seal circle, and live scannable Verification QR code).
  */
-export async function exportOfficialLegalReceiptPdf(params: {
-  receiptNo: string;
-  receiptKind: 'investment_capital' | 'capital_handover';
-  agreementNo: string;
-  proposalNo: string;
-  planName: string;
-  investorName: string;
-  nicOrPassport: string;
-  address?: string;
-  phone?: string;
-  purposeOfPayment: string;
-  businessAmount: number;
-  previouslyPaid: number;
-  currentAmount: number;
-  balanceDue: number;
-  paymentMethod: 'Cash' | 'Bank Transfer' | 'Cheque' | 'Other';
-  referenceNo?: string | null;
-  paidAt: string;
-  checkedBy: string;
-  notes?: string | null;
-}) {
+async function renderLuxuryReceiptPdf(spec: LuxuryReceiptRenderSpec) {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
   const pw = doc.internal.pageSize.getWidth();
   const ph = doc.internal.pageSize.getHeight();
   const logoUrl = await fetchNgzLogoDataUrl();
 
-  const isHandover = params.receiptKind === 'capital_handover';
-  const dt = params.paidAt ? new Date(params.paidAt) : new Date();
-  const dateStr = dt.toISOString().slice(0, 10);
-  const timeStr = dt.toTimeString().slice(0, 5);
-
-  const fmtLkrExact = (val: number) =>
-    `Rs. ${Number(val || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-
-  // Double Luxury Frame: Outer Dark Emerald (#143627) + Inner Gold (#b4924c)
   const outerPad = 24;
   const innerPad = outerPad + 5;
-  doc.setFillColor(252, 251, 247); // Subtle warm cream top tint
+  doc.setFillColor(252, 251, 247);
   doc.rect(innerPad, innerPad, pw - innerPad * 2, 165, 'F');
   drawPdfWatermark(doc, logoUrl, 280);
 
@@ -1069,7 +857,6 @@ export async function exportOfficialLegalReceiptPdf(params: {
   const contentX = innerPad + 24;
   const contentW = pw - contentX * 2;
 
-  // HEADER: Official NGZ Logo Top-Left (per customer markup) + Centered Company Block
   if (logoUrl) {
     doc.addImage(logoUrl, 'PNG', contentX, innerPad + 14, 72, 72);
   }
@@ -1100,7 +887,6 @@ export async function exportOfficialLegalReceiptPdf(params: {
     { align: 'center' }
   );
 
-  // Gold Header Divider
   const headerBottomY = innerPad + 96;
   doc.setDrawColor(180, 146, 76);
   doc.setLineWidth(1.2);
@@ -1113,26 +899,22 @@ export async function exportOfficialLegalReceiptPdf(params: {
   doc.rect(contentX, bannerY, contentW, bannerH, 'F');
 
   doc.setFont('times', 'bold');
-  doc.setFontSize(11.5);
+  doc.setFontSize(11.2);
   doc.setTextColor(243, 229, 192);
-  doc.text(
-    isHandover ? 'CULTIVATION CAPITAL HANDOVER RECEIPT' : 'CULTIVATION INVESTMENT PAYMENT RECEIPT',
-    contentX + 14,
-    bannerY + 24
-  );
+  doc.text(spec.bannerTitle, contentX + 14, bannerY + 24);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(255, 255, 255);
-  const rcpWidth = doc.getTextWidth(params.receiptNo);
+  const rcpWidth = doc.getTextWidth(spec.receiptNo);
   doc.text('Receipt No: ', contentX + contentW - 14 - rcpWidth, bannerY + 16, { align: 'right' });
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(243, 229, 192);
-  doc.text(params.receiptNo, contentX + contentW - 12, bannerY + 16, { align: 'right' });
+  doc.text(spec.receiptNo, contentX + contentW - 12, bannerY + 16, { align: 'right' });
 
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(226, 232, 240);
-  doc.text(`Date: ${dateStr}  •  ${timeStr}`, contentX + contentW - 12, bannerY + 30, { align: 'right' });
+  doc.text(`Date: ${spec.dateStr}  •  ${spec.timeStr}`, contentX + contentW - 12, bannerY + 30, { align: 'right' });
 
   // TWO-COLUMN DETAILS GRID
   const gridY = bannerY + bannerH + 20;
@@ -1140,7 +922,6 @@ export async function exportOfficialLegalReceiptPdf(params: {
   const colW = (contentW - colGap) / 2;
   const rightColX = contentX + colW + colGap;
 
-  // Left heading: INVESTOR DETAILS (per customer markup; right heading intentionally omitted)
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
   doc.setTextColor(154, 123, 60);
@@ -1162,45 +943,22 @@ export async function exportOfficialLegalReceiptPdf(params: {
   };
 
   let ly = gridY + 20;
-  ly += drawKvRow(contentX, colW, ly, 'Investor Name:', params.investorName) * 14 + 2;
-  ly += drawKvRow(contentX, colW, ly, 'NIC / Passport:', params.nicOrPassport || '—') * 14 + 2;
-  ly += drawKvRow(contentX, colW, ly, 'Telephone:', params.phone || '—') * 14 + 2;
-  ly += drawKvRow(contentX, colW, ly, 'Address:', params.address || '—') * 14 + 2;
+  ly += drawKvRow(contentX, colW, ly, 'Investor Name:', spec.investorName) * 14 + 2;
+  ly += drawKvRow(contentX, colW, ly, 'NIC / Passport:', spec.nicOrPassport || '—') * 14 + 2;
+  ly += drawKvRow(contentX, colW, ly, 'Telephone:', spec.phone || '—') * 14 + 2;
+  ly += drawKvRow(contentX, colW, ly, 'Address:', spec.address || '—') * 14 + 2;
 
-  // Right column: Proposal Ref FIRST, Agreement No SECOND (per customer arrow markup)
   let ry = gridY + 20;
-  const payStatusText = isHandover
-    ? 'CAPITAL HANDOVER'
-    : params.balanceDue <= 0.01
-    ? 'PAID IN FULL'
-    : 'PARTIAL INSTALLMENT';
-  ry += drawKvRow(rightColX, colW, ry, 'Proposal Ref:', params.proposalNo || '—') * 14 + 2;
-  ry += drawKvRow(rightColX, colW, ry, 'Agreement No:', params.agreementNo || '—') * 14 + 2;
-  ry += drawKvRow(rightColX, colW, ry, 'Investment Plan:', params.planName || 'Short Term Crop Cultivation') * 14 + 2;
-  ry += drawKvRow(rightColX, colW, ry, 'Payment Status:', payStatusText) * 14 + 2;
+  for (const [label, val] of spec.rightFields) {
+    ry += drawKvRow(rightColX, colW, ry, label, val) * 14 + 2;
+  }
 
-  // FINANCIAL STATEMENT TABLE
   const tableStartY = Math.max(ly, ry) + 14;
-  const cleanPurpose =
-    !params.purposeOfPayment ||
-    /direct counter|treasury|cultivation investment capital payment/i.test(params.purposeOfPayment)
-      ? 'Short Term Crop Harvest'
-      : params.purposeOfPayment;
-
   autoTable(doc, {
     startY: tableStartY,
     margin: { left: contentX, right: contentX },
-    head: [['DESCRIPTION OF PAYMENT', 'AMOUNT (LKR)']],
-    body: [
-      [`Purpose: ${cleanPurpose}`, '—'],
-      ['Total Cultivation Investment Value', fmtLkrExact(params.businessAmount)],
-      ['Less: Cumulative Amount Previously Paid', fmtLkrExact(params.previouslyPaid)],
-      [
-        isHandover ? 'CURRENT CAPITAL HANDOVER' : 'CURRENT PAYMENT RECEIVED',
-        fmtLkrExact(params.currentAmount),
-      ],
-      ['REMAINING BALANCE DUE', fmtLkrExact(params.balanceDue)],
-    ],
+    head: [spec.tableHead],
+    body: spec.tableRows,
     theme: 'plain',
     headStyles: {
       fillColor: [245, 245, 244],
@@ -1212,28 +970,32 @@ export async function exportOfficialLegalReceiptPdf(params: {
       lineWidth: { top: 1.5, bottom: 1.5, left: 0, right: 0 },
     },
     styles: {
-      fontSize: 9.5,
+      fontSize: 9.2,
       textColor: [28, 25, 23],
-      cellPadding: { top: 9, bottom: 9, left: 10, right: 10 },
+      cellPadding: { top: 8.5, bottom: 8.5, left: 10, right: 10 },
       lineColor: [231, 229, 228],
       lineWidth: { bottom: 0.7, top: 0, left: 0, right: 0 },
     },
     columnStyles: {
-      0: { cellWidth: contentW * 0.68 },
-      1: { cellWidth: contentW * 0.32, halign: 'right' },
+      0: { cellWidth: contentW * 0.62 },
+      1: { cellWidth: contentW * 0.38, halign: 'right' },
     },
     didParseCell: (hookData) => {
       if (hookData.section === 'head' && hookData.column.index === 1) {
         hookData.cell.styles.halign = 'right';
       }
-      if (hookData.section === 'body' && hookData.row.index === 3) {
+      if (hookData.section === 'body' && hookData.row.index === spec.highlightRowIndex) {
         hookData.cell.styles.fillColor = [20, 54, 39];
         hookData.cell.styles.textColor = [243, 229, 192];
         hookData.cell.styles.fontStyle = 'bold';
-        hookData.cell.styles.fontSize = 10.5;
+        hookData.cell.styles.fontSize = 10.2;
         hookData.cell.styles.lineWidth = 0;
       }
-      if (hookData.section === 'body' && hookData.row.index === 4) {
+      if (
+        spec.balanceRowIndex !== undefined &&
+        hookData.section === 'body' &&
+        hookData.row.index === spec.balanceRowIndex
+      ) {
         hookData.cell.styles.fillColor = [250, 250, 249];
         hookData.cell.styles.fontStyle = 'bold';
         hookData.cell.styles.lineColor = [20, 54, 39];
@@ -1243,10 +1005,10 @@ export async function exportOfficialLegalReceiptPdf(params: {
   });
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let yPos = ((doc as any).lastAutoTable?.finalY || tableStartY + 170) + 16;
+  let yPos = ((doc as any).lastAutoTable?.finalY || tableStartY + 170) + 14;
 
   // PAYMENT METHOD & AMOUNT IN WORDS BOX
-  const payBoxH = params.referenceNo ? 68 : 56;
+  const payBoxH = spec.referenceNo ? 68 : 56;
   doc.setFillColor(250, 250, 249);
   doc.setDrawColor(214, 211, 209);
   doc.setLineWidth(0.8);
@@ -1257,7 +1019,7 @@ export async function exportOfficialLegalReceiptPdf(params: {
   doc.setTextColor(28, 25, 23);
   doc.text('Payment Method:', contentX + 12, yPos + 18);
 
-  const methods: Array<{ key: typeof params.paymentMethod; label: string }> = [
+  const methods: Array<{ key: LuxuryReceiptRenderSpec['paymentMethod']; label: string }> = [
     { key: 'Cash', label: 'CASH' },
     { key: 'Bank Transfer', label: 'Bank Transfer' },
     { key: 'Cheque', label: 'Cheque' },
@@ -1265,14 +1027,13 @@ export async function exportOfficialLegalReceiptPdf(params: {
   ];
   let mx = contentX + 104;
   for (const m of methods) {
-    const active = params.paymentMethod === m.key;
+    const active = spec.paymentMethod === m.key;
     const boxY = yPos + 10.5;
     const boxS = 8.5;
     if (active) {
       doc.setDrawColor(20, 54, 39);
       doc.setLineWidth(1.1);
       doc.rect(mx, boxY, boxS, boxS, 'S');
-      // Crisp vector checkmark tick inside checkbox
       doc.setLineWidth(1.3);
       doc.line(mx + 1.8, boxY + 4.5, mx + 3.7, boxY + 6.7);
       doc.line(mx + 3.7, boxY + 6.7, mx + 7.2, boxY + 2.0);
@@ -1296,7 +1057,7 @@ export async function exportOfficialLegalReceiptPdf(params: {
   doc.setLineWidth(0.7);
   doc.line(contentX + 12, yPos + 29, contentX + contentW - 12, yPos + 29);
 
-  const words = numberToWordsLKR(params.currentAmount);
+  const words = numberToWordsLKR(spec.amountForWords);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.8);
   doc.setTextColor(87, 83, 78);
@@ -1305,31 +1066,24 @@ export async function exportOfficialLegalReceiptPdf(params: {
   doc.setTextColor(28, 25, 23);
   doc.text(`${words.toUpperCase()}`, contentX + 96, yPos + 44, { maxWidth: contentW - 108 });
 
-  if (params.referenceNo) {
+  if (spec.referenceNo) {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     doc.setTextColor(87, 83, 78);
-    doc.text(`Bank / Cheque Reference: ${params.referenceNo}`, contentX + 12, yPos + 59);
+    doc.text(`${spec.referenceLabel || 'Bank / Cheque Reference'}: ${spec.referenceNo}`, contentX + 12, yPos + 59);
   }
 
   yPos += payBoxH + 14;
 
-  // LEGAL CLAUSE
   doc.setFont('helvetica', 'italic');
   doc.setFontSize(8.2);
   doc.setTextColor(87, 83, 78);
-  doc.text(
-    'Issued subject to realization of cheques/transfers and governed by the Nova Green Zest (Pvt) Ltd. Cultivation Investment Agreement.',
-    contentX,
-    yPos,
-    { maxWidth: contentW }
-  );
+  doc.text(spec.legalNote, contentX, yPos, { maxWidth: contentW });
 
   // BOTTOM 3-COLUMN SECTION: Authorised Signatory | Low-Opacity Seal Guide Circle | Scannable QR Code
   const footerLineY = ph - innerPad - 28;
-  const sigBaseY = Math.min(footerLineY - 26, Math.max(yPos + 74, ph - 138));
+  const sigBaseY = Math.min(footerLineY - 26, Math.max(yPos + 64, ph - 138));
 
-  // Left Column: Authorised Signatory ONLY (no Treasury & Compliance Officer subtitle)
   doc.setDrawColor(28, 25, 23);
   doc.setLineWidth(0.9);
   doc.line(contentX, sigBaseY, contentX + 160, sigBaseY);
@@ -1338,7 +1092,6 @@ export async function exportOfficialLegalReceiptPdf(params: {
   doc.setTextColor(28, 25, 23);
   doc.text('Authorised Signatory', contentX + 80, sigBaseY + 14, { align: 'center' });
 
-  // Center Column: Low-opacity guide circle ONLY (no text inside so physical stamp stays clean)
   const sealCx = pw / 2;
   const sealCy = sigBaseY - 12;
   doc.saveGraphicsState();
@@ -1347,7 +1100,7 @@ export async function exportOfficialLegalReceiptPdf(params: {
     const GStateCtor = (doc as any).GState || (jsPDF as any).GState;
     if (GStateCtor) doc.setGState(new GStateCtor({ opacity: 0.28 }));
   } catch {
-    // Fallback uses pale draw color below
+    // Fallback uses pale draw color
   }
   doc.setDrawColor(196, 178, 134);
   doc.setLineWidth(0.8);
@@ -1356,13 +1109,8 @@ export async function exportOfficialLegalReceiptPdf(params: {
   doc.circle(sealCx, sealCy, 28, 'S');
   doc.restoreGraphicsState();
 
-  // Right Column: Scannable Live Verification QR Code (Cloudflare Pages Portal)
   try {
-    const verifyBase = (
-      process.env.NEXT_PUBLIC_VERIFY_BASE_URL || 'https://ngz-verify.pages.dev'
-    ).replace(/\/+$/, '');
-    const qrPayload = `${verifyBase}/?r=${encodeURIComponent(params.receiptNo)}&p=${encodeURIComponent(params.proposalNo)}`;
-    const qrDataUrl = await QRCode.toDataURL(qrPayload, {
+    const qrDataUrl = await QRCode.toDataURL(spec.qrVerifyUrl, {
       width: 220,
       margin: 1,
       errorCorrectionLevel: 'M',
@@ -1375,26 +1123,199 @@ export async function exportOfficialLegalReceiptPdf(params: {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7);
     doc.setTextColor(120, 113, 108);
-    doc.text('Scan to Verify Receipt', qrX + qrSize / 2, qrY + qrSize + 9, { align: 'center' });
+    doc.text(spec.qrCaption, qrX + qrSize / 2, qrY + qrSize + 9, { align: 'center' });
   } catch {
-    // Non-fatal fallback if QR canvas fails
+    // Non-fatal fallback
   }
 
-  // FOOTER
   doc.setDrawColor(231, 229, 228);
   doc.setLineWidth(0.7);
   doc.line(contentX, footerLineY, contentX + contentW, footerLineY);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
   doc.setTextColor(120, 113, 108);
-  doc.text(
-    'Nova Green Zest (Pvt) Ltd. (Reg: PV 00349123)  •  Official System-Generated Legal Receipt',
-    pw / 2,
-    footerLineY + 14,
-    { align: 'center' }
-  );
+  doc.text(spec.footerText, pw / 2, footerLineY + 14, { align: 'center' });
 
-  doc.save(`NGZ_Official_Receipt_${params.receiptNo}.pdf`);
+  doc.save(spec.filename);
+}
+
+/**
+ * Benefit Payout Receipt / Voucher (Luxury Wealth Edition matching Official Receipt)
+ */
+export async function exportBenefitPayoutReceiptPdf(params: {
+  receiptNo: string;
+  agreementNo: string;
+  proposalNo: string;
+  planName: string;
+  investorName: string;
+  investorCode?: string;
+  nicOrPassport: string;
+  address?: string;
+  phone?: string;
+  installmentNo: number;
+  payoutType: string;
+  dueDate: string;
+  paidAt?: string | null;
+  status: string;
+  bankReference?: string | null;
+  bankName?: string | null;
+  bankBranch?: string | null;
+  bankAccountNo?: string | null;
+  grossAmount: number;
+  whtDeducted?: number;
+  netPaidAmount: number;
+  businessAmount?: number;
+  balanceDue?: number;
+  paymentMethod?: 'Cash' | 'Bank Transfer' | 'Cheque' | 'Other';
+  amountInWords?: string;
+  issuedBy?: string;
+}) {
+  const isPaid = params.status === 'paid';
+  const dateObj = params.paidAt ? new Date(params.paidAt) : new Date();
+  const dateStr = Number.isNaN(dateObj.getTime()) ? params.dueDate : dateObj.toISOString().slice(0, 10);
+  const timeStr = Number.isNaN(dateObj.getTime()) ? '00:00' : dateObj.toTimeString().slice(0, 5);
+  const wht = Number(params.whtDeducted || 0);
+  const businessAmt = Number(params.businessAmount || 0);
+  const payoutLabel = params.payoutType.replace(/_/g, ' ').toUpperCase();
+  const verifyBase = (
+    process.env.NEXT_PUBLIC_VERIFY_BASE_URL || 'https://ngz-verify.pages.dev'
+  ).replace(/\/+$/, '');
+
+  const tableRows: Array<[string, string]> = [
+    [`Purpose: Crop Harvest Benefit (Inst #${params.installmentNo} - ${payoutLabel})`, '—'],
+    ['Scheduled Date  |  Settlement Date', `${params.dueDate}  |  ${params.paidAt ? params.paidAt.slice(0, 10) : 'Pending Disbursement'}`],
+    [
+      'Credited Bank & Account No',
+      `${params.bankName || 'Nominated Bank'}${params.bankBranch ? ` (${params.bankBranch})` : ''} - Acc: ${params.bankAccountNo || 'On File'}`,
+    ],
+  ];
+  if (businessAmt > 0) {
+    tableRows.push(['Contract Investment Value', fmtLkrExact(businessAmt)]);
+  }
+  tableRows.push(['Gross Benefit Amount', fmtLkrExact(params.grossAmount)]);
+  if (wht > 0) {
+    tableRows.push(['Less: Statutory WHT / AIT Deducted', fmtLkrExact(wht)]);
+  }
+  const highlightRowIndex = tableRows.length;
+  tableRows.push([isPaid ? 'NET BENEFIT DISBURSED' : 'NET BENEFIT PAYABLE', fmtLkrExact(params.netPaidAmount)]);
+  let balanceRowIndex: number | undefined;
+  if (params.balanceDue !== undefined) {
+    balanceRowIndex = tableRows.length;
+    tableRows.push(['REMAINING CONTRACT BALANCE DUE', fmtLkrExact(params.balanceDue)]);
+  }
+
+  await renderLuxuryReceiptPdf({
+    bannerTitle: isPaid ? 'CULTIVATION BENEFIT PAYOUT RECEIPT' : 'CULTIVATION BENEFIT PAYMENT VOUCHER',
+    receiptNo: params.receiptNo,
+    dateStr,
+    timeStr,
+    investorName: params.investorName,
+    nicOrPassport: params.nicOrPassport,
+    phone: params.phone,
+    address: params.address,
+    rightFields: [
+      ['Proposal Ref:', params.proposalNo || '—'],
+      ['Agreement No:', params.agreementNo || '—'],
+      ['Investment Plan:', params.planName || 'Privilege Plan'],
+      ['Payout Status:', isPaid ? `SETTLED (#${params.installmentNo})` : `${params.status.toUpperCase()} (#${params.installmentNo})`],
+    ],
+    tableHead: ['DESCRIPTION OF BENEFIT PAYMENT', 'AMOUNT (LKR)'],
+    tableRows,
+    highlightRowIndex,
+    balanceRowIndex,
+    paymentMethod: params.paymentMethod || (params.bankReference ? 'Bank Transfer' : 'Bank Transfer'),
+    amountForWords: params.netPaidAmount,
+    referenceNo: params.bankReference || null,
+    referenceLabel: 'Bank Settlement / SLIPS Ref',
+    legalNote:
+      'Issued subject to bank clearance and governed by the Nova Green Zest (Pvt) Ltd. Cultivation Investment Agreement.',
+    qrVerifyUrl: `${verifyBase}/?a=${encodeURIComponent(params.agreementNo)}&p=${encodeURIComponent(params.proposalNo)}&i=${encodeURIComponent(params.installmentNo)}`,
+    qrCaption: 'Scan to Verify Benefit',
+    footerText: 'Nova Green Zest (Pvt) Ltd. (Reg: PV 00349123)  •  Official System-Generated Benefit Receipt',
+    filename: `NGZ_Benefit_Receipt_A4_${params.receiptNo}.pdf`,
+  });
+}
+
+/**
+ * Official Cultivation Investment Payment Receipt / Invoice (Luxury Wealth Edition)
+ */
+export async function exportOfficialLegalReceiptPdf(params: {
+  receiptNo: string;
+  receiptKind: 'investment_capital' | 'capital_handover';
+  agreementNo: string;
+  proposalNo: string;
+  planName: string;
+  investorName: string;
+  nicOrPassport: string;
+  address?: string;
+  phone?: string;
+  purposeOfPayment: string;
+  businessAmount: number;
+  previouslyPaid: number;
+  currentAmount: number;
+  balanceDue: number;
+  paymentMethod: 'Cash' | 'Bank Transfer' | 'Cheque' | 'Other';
+  referenceNo?: string | null;
+  paidAt: string;
+  checkedBy: string;
+  notes?: string | null;
+}) {
+  const isHandover = params.receiptKind === 'capital_handover';
+  const dt = params.paidAt ? new Date(params.paidAt) : new Date();
+  const dateStr = dt.toISOString().slice(0, 10);
+  const timeStr = dt.toTimeString().slice(0, 5);
+  const payStatusText = isHandover
+    ? 'CAPITAL HANDOVER'
+    : params.balanceDue <= 0.01
+    ? 'PAID IN FULL'
+    : 'PARTIAL INSTALLMENT';
+
+  const cleanPurpose =
+    !params.purposeOfPayment ||
+    /direct counter|treasury|cultivation investment capital payment/i.test(params.purposeOfPayment)
+      ? 'Short Term Crop Harvest'
+      : params.purposeOfPayment;
+
+  const verifyBase = (
+    process.env.NEXT_PUBLIC_VERIFY_BASE_URL || 'https://ngz-verify.pages.dev'
+  ).replace(/\/+$/, '');
+
+  await renderLuxuryReceiptPdf({
+    bannerTitle: isHandover ? 'CULTIVATION CAPITAL HANDOVER RECEIPT' : 'CULTIVATION INVESTMENT PAYMENT RECEIPT',
+    receiptNo: params.receiptNo,
+    dateStr,
+    timeStr,
+    investorName: params.investorName,
+    nicOrPassport: params.nicOrPassport,
+    phone: params.phone,
+    address: params.address,
+    rightFields: [
+      ['Proposal Ref:', params.proposalNo || '—'],
+      ['Agreement No:', params.agreementNo || '—'],
+      ['Investment Plan:', params.planName || 'Privilege Plan'],
+      ['Payment Status:', payStatusText],
+    ],
+    tableHead: ['DESCRIPTION OF PAYMENT', 'AMOUNT (LKR)'],
+    tableRows: [
+      [`Purpose: ${cleanPurpose}`, '—'],
+      ['Total Cultivation Investment Value', fmtLkrExact(params.businessAmount)],
+      ['Less: Cumulative Amount Previously Paid', fmtLkrExact(params.previouslyPaid)],
+      [isHandover ? 'CURRENT CAPITAL HANDOVER' : 'CURRENT PAYMENT RECEIVED', fmtLkrExact(params.currentAmount)],
+      ['REMAINING BALANCE DUE', fmtLkrExact(params.balanceDue)],
+    ],
+    highlightRowIndex: 3,
+    balanceRowIndex: 4,
+    paymentMethod: params.paymentMethod,
+    amountForWords: params.currentAmount,
+    referenceNo: params.referenceNo,
+    referenceLabel: 'Bank / Cheque Reference',
+    legalNote:
+      'Issued subject to realization of cheques/transfers and governed by the Nova Green Zest (Pvt) Ltd. Cultivation Investment Agreement.',
+    qrVerifyUrl: `${verifyBase}/?r=${encodeURIComponent(params.receiptNo)}&p=${encodeURIComponent(params.proposalNo)}`,
+    qrCaption: 'Scan to Verify Receipt',
+    footerText: 'Nova Green Zest (Pvt) Ltd. (Reg: PV 00349123)  •  Official System-Generated Legal Receipt',
+    filename: `NGZ_Official_Receipt_${params.receiptNo}.pdf`,
+  });
 }
 
 export interface SavedPrinterConfig {
@@ -1626,7 +1547,7 @@ export async function exportInvestorStatementPdf(params: {
 
     autoTable(doc, {
       startY: y,
-      head: [['Agreement / Proposal', 'Plan', 'Term (Start → Maturity)', 'Principal (LKR)', 'Rate / Freq', 'Sign-Off / Status']],
+      head: [['Agreement / Proposal', 'Plan', 'Term (Start - Maturity)', 'Principal (LKR)', 'Rate / Freq', 'Sign-Off / Status']],
       body:
         invProposals.length > 0
           ? invProposals.map((p) => {
@@ -1636,7 +1557,7 @@ export async function exportInvestorStatementPdf(params: {
               return [
                 `${agrNo}\n(${p.proposal_no})`,
                 plan?.name || 'Custom Plan',
-                `${p.start_date} → ${p.maturity_date}`,
+                `${p.start_date} to ${p.maturity_date}`,
                 formatLKR(p.principal_amount),
                 `${p.annual_interest_rate}% • ${p.tenure_months}M (${p.payout_frequency})`,
                 approver ? `${p.status.toUpperCase()}\nBy: ${approver}` : p.status.replace(/_/g, ' ').toUpperCase(),

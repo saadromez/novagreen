@@ -164,7 +164,7 @@ async function verifyReceipt(env, receiptNo, proposalNo) {
   });
 }
 
-async function verifyAgreement(env, agreementNo, proposalNo) {
+async function verifyAgreement(env, agreementNo, proposalNo, installmentNo) {
   const settingsByKey = await fetchCommonSettings(env);
   const agreementMap = settingsByKey.agreement_number_map || {};
   const customFieldsMap = settingsByKey.agreement_custom_fields_map || {};
@@ -205,7 +205,6 @@ async function verifyAgreement(env, agreementNo, proposalNo) {
     );
   }
   if (!Array.isArray(proposals) || proposals.length === 0) {
-    // Fallback: match proposal_no directly if agreementNo equals proposal_no or PROP->NGZ variant
     const altProp = agreementNo.replace(/^NGZ-/i, 'PROP-');
     proposals = await sbGet(
       env,
@@ -226,7 +225,6 @@ async function verifyAgreement(env, agreementNo, proposalNo) {
     agreementMap[proposal.id] ||
     String(proposal.proposal_no || '').replace(/^PROP/i, 'NGZ');
 
-  // If caller passed both agreementNo and proposalNo, ensure they don't mismatch a stored agreement number
   if (
     resolvedAgrNo &&
     agreementMap[proposal.id] &&
@@ -252,13 +250,6 @@ async function verifyAgreement(env, agreementNo, proposalNo) {
   const rawPlanName = customFieldsMap?.[proposal.id]?.planName || plans?.[0]?.name || 'Privilege Plan';
   const productTitle = normalizeAgreementProductName(rawPlanName);
 
-  const propPayments = Array.isArray(paymentsMap[proposal.id]) ? paymentsMap[proposal.id] : [];
-  const totalCapitalPaid = propPayments
-    .filter((x) => !x.paymentKind || x.paymentKind === 'investment_capital')
-    .reduce((sum, x) => sum + Number(x.amount || 0), 0);
-  const principalAmount = Number(customFieldsMap?.[proposal.id]?.principalAmount ?? proposal.principal_amount ?? 0);
-  const balanceDue = Math.max(0, principalAmount - totalCapitalPaid);
-
   const isTerminated = Boolean(terminatedMap[proposal.id]);
   const isOnHold = !isTerminated && Boolean(onHoldMap[proposal.id]);
   const rawStatus = String(proposal.status || '').toLowerCase();
@@ -273,6 +264,50 @@ async function verifyAgreement(env, agreementNo, proposalNo) {
     : rawStatus === 'draft'
     ? 'DRAFT'
     : 'PENDING APPROVAL';
+
+  if (installmentNo) {
+    const instNum = Number(installmentNo);
+    const payouts = Number.isFinite(instNum) && instNum > 0
+      ? await sbGet(
+          env,
+          `investor_payouts?select=id,installment_no,payout_type,due_date,amount,status,paid_at,bank_reference&proposal_id=eq.${encodeURIComponent(proposal.id)}&installment_no=eq.${instNum}&limit=1`
+        )
+      : [];
+    if (!Array.isArray(payouts) || payouts.length === 0) {
+      return jsonResponse(
+        { verified: false, reason: 'NOT_FOUND', error: 'Benefit installment record not found for this agreement.' },
+        404
+      );
+    }
+    const pay = payouts[0];
+    return jsonResponse({
+      verified: true,
+      kind: 'benefit',
+      benefit: {
+        agreementNo: resolvedAgrNo,
+        proposalNo: proposal.proposal_no,
+        investorName,
+        productTitle,
+        installmentNo: pay.installment_no,
+        payoutType: String(pay.payout_type || 'interest').replace(/_/g, ' ').toUpperCase(),
+        amount: Number(pay.amount || 0),
+        payoutStatus: String(pay.status || 'scheduled').toUpperCase(),
+        dueDate: pay.due_date,
+        paidAt: pay.paid_at || null,
+        bankReference: pay.bank_reference || null,
+        dealStatus,
+      },
+      company: buildCompanyPayload(companyProfile),
+      verifiedAt: new Date().toISOString(),
+    });
+  }
+
+  const propPayments = Array.isArray(paymentsMap[proposal.id]) ? paymentsMap[proposal.id] : [];
+  const totalCapitalPaid = propPayments
+    .filter((x) => !x.paymentKind || x.paymentKind === 'investment_capital')
+    .reduce((sum, x) => sum + Number(x.amount || 0), 0);
+  const principalAmount = Number(customFieldsMap?.[proposal.id]?.principalAmount ?? proposal.principal_amount ?? 0);
+  const balanceDue = Math.max(0, principalAmount - totalCapitalPaid);
 
   const yearsFloat = Number(proposal.tenure_months || 12) / 12;
   const termLabel =
@@ -313,10 +348,11 @@ async function handleVerify(request, env) {
   const receiptNo = (url.searchParams.get('r') || '').trim();
   const proposalNo = (url.searchParams.get('p') || '').trim();
   const agreementNo = (url.searchParams.get('a') || '').trim();
+  const installmentNo = (url.searchParams.get('i') || '').trim();
 
   try {
     if (agreementNo) {
-      return await verifyAgreement(env, agreementNo, proposalNo);
+      return await verifyAgreement(env, agreementNo, proposalNo, installmentNo);
     }
     if (!receiptNo || !proposalNo) {
       return jsonResponse(

@@ -761,6 +761,48 @@
       });
     }
 
+    function renderVerifiedBenefit(data) {
+      const b = data.benefit;
+      brandSub.textContent = 'Benefit Payout Verification';
+      updateCompanyBranding(data.company);
+
+      const isPaid = b.payoutStatus === 'PAID';
+      const isDealWarn = b.dealStatus === 'TERMINATED' || b.dealStatus === 'ON HOLD';
+      const iconHtml = isDealWarn
+        ? `<div class="verdict-icon warn">!</div>`
+        : `<div class="verdict-icon"><svg class="check-svg" viewBox="0 0 24 24" aria-hidden="true"><path class="check-path" d="M5 12.5 L9.8 17.2 L19 7.5" /></svg></div>`;
+      const tagClass = isDealWarn ? 'warn' : '';
+      const tagText = isDealWarn
+        ? `Benefit Record — ${b.dealStatus}`
+        : isPaid
+        ? 'Verified Official Benefit Receipt'
+        : 'Verified Scheduled Benefit Voucher';
+
+      const rows = [
+        ['Installment', `#${b.installmentNo} • ${b.payoutType}`],
+        ['Investor', b.investorName],
+        ['Agreement No', b.agreementNo],
+        ['Proposal Ref', b.proposalNo],
+        ['Product', b.productTitle],
+        ['Due Date', b.dueDate || '—'],
+        ['Paid Date', b.paidAt ? fmtDate(b.paidAt) : 'Pending Disbursement'],
+        ['Bank Reference', b.bankReference || 'Scheduled Settlement'],
+      ];
+
+      renderLedgerAndMeta({
+        iconHtml,
+        tagClass,
+        tagText,
+        heroAmount: b.amount,
+        pillText: b.payoutStatus,
+        rows,
+        totalLabel: 'Installment Status',
+        totalVal: b.payoutStatus,
+        verifiedAt: data.verifiedAt,
+        resetMode: 'agreement',
+      });
+    }
+
     function renderLedgerAndMeta(cfg) {
       let idx = 0;
       const rowsHtml = cfg.rows
@@ -808,18 +850,19 @@
       };
     }
 
-    async function runVerification(mode, primaryVal, proposalVal) {
+    async function runVerification(mode, primaryVal, proposalVal, installmentVal) {
       showSection('loading');
       const minDelay = new Promise((resolve) => setTimeout(resolve, 420));
       const apiUrl =
         mode === 'agreement'
-          ? `/api/verify?a=${encodeURIComponent(primaryVal)}${proposalVal ? `&p=${encodeURIComponent(proposalVal)}` : ''}`
+          ? `/api/verify?a=${encodeURIComponent(primaryVal)}${proposalVal ? `&p=${encodeURIComponent(proposalVal)}` : ''}${installmentVal ? `&i=${encodeURIComponent(installmentVal)}` : ''}`
           : `/api/verify?r=${encodeURIComponent(primaryVal)}&p=${encodeURIComponent(proposalVal)}`;
       try {
         const [res] = await Promise.all([fetch(apiUrl, { cache: 'no-store' }), minDelay]);
         const data = await res.json();
         if (data && data.verified) {
-          if (data.kind === 'agreement') renderVerifiedAgreement(data);
+          if (data.kind === 'benefit') renderVerifiedBenefit(data);
+          else if (data.kind === 'agreement') renderVerifiedAgreement(data);
           else renderVerifiedReceipt(data);
         } else {
           renderError(data?.error || 'No matching official record found.', primaryVal, proposalVal, mode);
@@ -840,7 +883,7 @@
           ? `?a=${encodeURIComponent(val)}${p ? `&p=${encodeURIComponent(p)}` : ''}`
           : `?r=${encodeURIComponent(val)}&p=${encodeURIComponent(p)}`;
       window.history.replaceState({}, '', qs);
-      runVerification(activeMode, val, p);
+      runVerification(activeMode, val, p, '');
     });
 
     (function init() {
@@ -848,12 +891,13 @@
       const a = (params.get('a') || '').trim();
       const r = (params.get('r') || '').trim();
       const p = (params.get('p') || '').trim();
+      const i = (params.get('i') || '').trim();
       if (a) {
         setMode('agreement');
-        runVerification('agreement', a, p);
+        runVerification('agreement', a, p, i);
       } else if (r && p) {
         setMode('receipt');
-        runVerification('receipt', r, p);
+        runVerification('receipt', r, p, '');
       } else {
         setMode('receipt');
         if (r) inpPrimary.value = r;
