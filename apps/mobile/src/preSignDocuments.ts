@@ -1,9 +1,15 @@
 import {
+  buildOfficialSinhalaAgreementContent,
+  expandSinhalaRuns,
+  formatAgreementLongDate,
   formatLKR,
+  normalizeAgreementProductName,
+  numberToWordsLKR,
   type Branch,
   type InvestmentPlan,
   type Investor,
   type Proposal,
+  type SinhalaAgreementRun,
   type UserProfile,
 } from '@novagreen/shared';
 
@@ -22,6 +28,22 @@ function esc(v: unknown): string {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+function formatRsEquals(amount: number): string {
+  return `Rs.${Math.round(Number(amount || 0)).toLocaleString('en-US')}/=`;
+}
+
+function renderRunsHtml(rawRuns: SinhalaAgreementRun[]): string {
+  const runs = expandSinhalaRuns(rawRuns);
+  return runs
+    .map((r) => {
+      const safe = esc(r.text);
+      if (r.kind === 'enB') return `<strong class="en">${safe}</strong>`;
+      if (r.kind === 'en') return `<span class="en">${safe}</span>`;
+      return `<span class="si">${safe}</span>`;
+    })
+    .join('');
 }
 
 function formatFreqLabel(freq: string): string {
@@ -204,7 +226,7 @@ export function buildMobilePreSignProposalHtml(params: {
 
   <h2>03. Investment Plan &amp; Payment Structure</h2>
   <table>
-    <tr><th>Chosen Plan</th><td>${esc(plan?.name || 'Short Term Crop Cultivation')}</td><th>Principal Amount</th><td><strong>${esc(formatLKR(proposal.principal_amount))}</strong></td></tr>
+    <tr><th>Chosen Plan</th><td>${esc(plan?.name || 'Privilege Plan')}</td><th>Principal Amount</th><td><strong>${esc(formatLKR(proposal.principal_amount))}</strong></td></tr>
     <tr><th>Tenure</th><td>${esc(proposal.tenure_months)} Months</td><th>Annual Rate</th><td>${esc(proposal.annual_interest_rate)}% p.a.</td></tr>
     <tr><th>Payout Schedule</th><td>${esc(formatFreqLabel(proposal.payout_frequency))}</td><th>Total Maturity Value</th><td><strong>${esc(formatLKR(ps.totalMaturity))}</strong></td></tr>
     <tr><th>Payment Structure</th><td colspan="3">${esc(ps.summaryLine)}</td></tr>
@@ -254,6 +276,11 @@ export function buildMobilePreSignProposalHtml(params: {
 </html>`;
 }
 
+/**
+ * Generates the exact 4-page official Nova Green Zest Legal Agreement (Legal 8.5" x 14")
+ * matching Web/Desktop (`Schedule` Page 1 + Sinhala `බෝග වගා ආයෝජන ගිවිසුම` Pages 2–4)
+ * using the bundled `4u_Ganganee_x.ttf` font and watermark logo in Android assets.
+ */
 export function buildMobilePreSignAgreementHtml(params: {
   proposal: Proposal;
   investor?: Investor;
@@ -264,103 +291,476 @@ export function buildMobilePreSignAgreementHtml(params: {
   agreementNo?: string;
   signatures?: MobilePreSignSignatures;
 }): string {
-  const { proposal, investor, nominees, plan, branch, bdo, agreementNo, signatures } = params;
-  const ps = computePaymentStructureSummary(proposal);
-  const invExt = investor as unknown as {
-    dob?: string | null;
-    occupation?: string | null;
-    bank_account_holder?: string | null;
-  };
+  const { proposal, investor, nominees, plan, agreementNo, signatures } = params;
+  const principal = Number(proposal.principal_amount || 0);
+  const annualRate = Number(proposal.annual_interest_rate || 0);
+  const tenureMonths = Math.max(1, Number(proposal.tenure_months || 12));
+  const freq = proposal.payout_frequency || 'monthly';
+  const startDate = (proposal.start_date || proposal.created_at || new Date().toISOString()).slice(0, 10);
+  const maturityDate = (proposal.maturity_date || startDate).slice(0, 10);
+
+  const totalInterest = principal * (annualRate / 100) * (tenureMonths / 12);
+  const isAtMaturity = freq === 'at_maturity';
+  const isMonthly = freq === 'monthly';
+  const isQuarterly = freq === 'quarterly';
+  const isBiAnnual = freq === 'bi_annual';
+  const isAnnual = freq === 'annual';
+
+  const endValue = isAtMaturity ? principal + totalInterest : principal;
+  const monthlyIncome = isAtMaturity ? 0 : totalInterest / Math.max(1, tenureMonths);
+
+  const periodicLabel = isAtMaturity
+    ? 'Harvest Income<br/>(At Maturity)'
+    : isQuarterly
+    ? 'Quarterly<br/>Harvest Income'
+    : isBiAnnual
+    ? 'Bi-Annual<br/>Harvest Income'
+    : isAnnual
+    ? 'Annual<br/>Harvest Income'
+    : 'Monthly Average<br/>Harvest Income';
+
+  const periodicBenefitAmount = isAtMaturity
+    ? totalInterest
+    : isQuarterly
+    ? monthlyIncome * 3
+    : isBiAnnual
+    ? monthlyIncome * 6
+    : isAnnual
+    ? monthlyIncome * 12
+    : monthlyIncome;
+
+  const dayNum = Number(startDate.slice(8, 10)) || 1;
+  const dayPadded = String(dayNum).padStart(2, '0');
+  const daySuffix =
+    dayNum % 10 === 1 && dayNum !== 11
+      ? 'st'
+      : dayNum % 10 === 2 && dayNum !== 12
+      ? 'nd'
+      : dayNum % 10 === 3 && dayNum !== 13
+      ? 'rd'
+      : 'th';
+  const dueDay = isAtMaturity
+    ? `At Maturity (${formatAgreementLongDate(maturityDate)})`
+    : `${dayPadded}${daySuffix} Day of The Month`;
+
+  const yearsFloat = tenureMonths / 12;
+  const termLabel = Number.isInteger(yearsFloat)
+    ? `${yearsFloat} Year${yearsFloat === 1 ? '' : 's'}`
+    : `${yearsFloat.toFixed(1)} Years`;
+
+  const modeLabel = isAtMaturity
+    ? 'Single (At Maturity)'
+    : freq.replace('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+
+  const invName = (investor?.full_name || 'Investor').trim();
+  const initialsName = invName
+    .split(/\s+/)
+    .map((p, idx, arr) => (idx === arr.length - 1 ? p : `${p[0].toUpperCase()}.`))
+    .join(' ');
+
   const primaryNominee =
     nominees[0] ||
     (investor?.nominee_name
       ? {
           full_name: investor.nominee_name,
           nic_or_dob: (investor as unknown as { nominee_nic?: string | null }).nominee_nic || null,
-          relationship: investor.nominee_relationship || null,
-          phone: investor.nominee_phone || null,
         }
       : null);
+  const beneficiaryLine = primaryNominee
+    ? `${primaryNominee.full_name} (NIC – ${primaryNominee.nic_or_dob || '—'})`
+    : '—';
+
+  const finalAgrNo = agreementNo || proposal.proposal_no;
+  const normalizedProduct = normalizeAgreementProductName(plan?.name);
+  const addr = investor?.residential_address || '—';
+  const nic = investor?.nic_or_passport || '—';
+
+  const incomeItem07Label = isAtMaturity
+    ? '07. Harvest Income Benefit :'
+    : isMonthly
+    ? '07. Monthly Average Harvest Income :'
+    : `07. ${periodicLabel.replace('<br/>', ' ')} :`;
+  const incomeItem07Value = isAtMaturity
+    ? `Paid at Maturity — ${formatRsEquals(totalInterest)} (${numberToWordsLKR(totalInterest)})`
+    : `${formatRsEquals(periodicBenefitAmount)} (${numberToWordsLKR(periodicBenefitAmount)})`;
+
+  const dueItem08Label = isAtMaturity
+    ? '08. Harvest Income Due Date:'
+    : isMonthly
+    ? '08. Monthly Average Harvest Income Due Date:'
+    : `08. ${periodicLabel.replace('<br/>', ' ')} Due Date:`;
+
+  const siContent = buildOfficialSinhalaAgreementContent({
+    address: addr,
+    nicOrPassport: nic,
+    investorName: invName,
+    startDate,
+    tenureMonths,
+  });
+
+  const sigSlotHtml = signatures?.investorSvg
+    ? `<div class="sig-inline">${signatures.investorSvg}</div>`
+    : '';
 
   return `<!DOCTYPE html>
 <html>
 <head>
 <meta charset="utf-8" />
 <style>
-  @page { size: A4; margin: 14mm; }
-  body { font-family: Georgia, 'Times New Roman', serif; color: #0f172a; font-size: 11.5px; line-height: 1.5; margin: 0; padding: 14px; }
-  .header { text-align: center; border-bottom: 3px double #0D4A1F; padding-bottom: 10px; margin-bottom: 14px; }
-  .brand { font-size: 19px; font-weight: 900; color: #0D4A1F; letter-spacing: 0.6px; }
-  .title { font-size: 14px; font-weight: 800; margin-top: 4px; text-transform: uppercase; }
-  .meta { font-family: Arial, sans-serif; font-size: 10.5px; color: #475569; margin-top: 4px; }
-  h3 { font-family: Arial, sans-serif; color: #0D4A1F; font-size: 12px; margin: 12px 0 6px; border-bottom: 1px solid #cbd5e1; padding-bottom: 3px; text-transform: uppercase; }
-  table { width: 100%; border-collapse: collapse; font-family: Arial, sans-serif; font-size: 11px; margin-bottom: 10px; }
-  td, th { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; }
-  th { background: #f8fafc; width: 32%; color: #334155; }
-  .clause { margin-bottom: 8px; text-align: justify; }
-  .sigs { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 22px; font-family: Arial, sans-serif; page-break-inside: avoid; }
-  .sig-box { border: 1px solid #94a3b8; border-radius: 6px; padding: 10px 12px; min-height: 86px; }
-  .sig-title { font-weight: 800; color: #0D4A1F; font-size: 11px; margin-bottom: 6px; }
-  .sig-pad { min-height: 52px; display: flex; align-items: flex-end; }
-  .sig-line { border-top: 1px dashed #64748b; padding-top: 4px; font-size: 10px; color: #475569; }
+  @font-face {
+    font-family: 'GanganeeSi';
+    src: url('fonts/4u_Ganganee_x.ttf') format('truetype');
+    font-weight: normal;
+    font-style: normal;
+  }
+  @page {
+    size: legal;
+    margin: 0;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: #ffffff;
+    color: #0f172a;
+    font-family: Arial, Helvetica, sans-serif;
+  }
+  .page {
+    position: relative;
+    width: 612pt;
+    height: 1004pt;
+    padding: 58pt 64pt 48pt 64pt;
+    overflow: hidden;
+    page-break-after: always;
+    break-after: page;
+  }
+  .page:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+  .wm {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    width: 360pt;
+    height: 360pt;
+    opacity: 0.11;
+    pointer-events: none;
+    z-index: 0;
+  }
+  .page-content {
+    position: relative;
+    z-index: 1;
+  }
+  .page-num {
+    position: absolute;
+    right: 64pt;
+    bottom: 36pt;
+    font-size: 9.5pt;
+    color: #0f172a;
+  }
+
+  /* Page 1: Schedule */
+  .p1-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+  }
+  .co-title {
+    font-size: 15.5pt;
+    font-weight: 700;
+    color: #165c24;
+    margin-bottom: 5pt;
+  }
+  .co-meta {
+    font-size: 9.8pt;
+    line-height: 1.48;
+    color: #0f172a;
+  }
+  .co-link { color: #2563eb; }
+  .logo-top {
+    width: 88pt;
+    height: 88pt;
+    object-fit: contain;
+  }
+  .sched-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 38pt;
+    font-size: 10.5pt;
+    font-weight: 700;
+  }
+  .prod-title {
+    margin-top: 32pt;
+    margin-bottom: 14pt;
+    font-size: 10.5pt;
+    font-weight: 700;
+  }
+  .sec-line {
+    font-size: 10pt;
+    line-height: 1.55;
+    margin-bottom: 4pt;
+  }
+  .kv-sub {
+    display: flex;
+    font-size: 10pt;
+    line-height: 1.5;
+    padding-left: 18pt;
+  }
+  .kv-sub .lbl { width: 120pt; flex-shrink: 0; }
+  .kv-sub-long .lbl { width: 224pt; flex-shrink: 0; }
+  .kv-sub .val { flex: 1; }
+  table.pay-struct {
+    margin-left: 126pt;
+    margin-top: 6pt;
+    width: calc(100% - 126pt);
+    border-collapse: collapse;
+    font-size: 9.2pt;
+  }
+  table.pay-struct th, table.pay-struct td {
+    border: 0.75pt solid #1e293b;
+    padding: 6pt 5pt;
+    text-align: center;
+    vertical-align: middle;
+    font-weight: 400;
+    background: transparent;
+  }
+  .p1-sigs {
+    position: absolute;
+    left: 64pt;
+    right: 64pt;
+    bottom: 78pt;
+    display: flex;
+    justify-content: space-between;
+    font-size: 10pt;
+    align-items: flex-end;
+  }
+  .sig-inline {
+    display: inline-block;
+    width: 90pt;
+    height: 28pt;
+    vertical-align: middle;
+    margin-left: 4pt;
+  }
+  .sig-inline svg { width: 100%; height: 100%; }
+
+  /* Pages 2-4: Sinhala Legal Agreement */
+  .si { font-family: 'GanganeeSi', serif; }
+  .en { font-family: Arial, Helvetica, sans-serif; }
+  .si-hdr-right {
+    text-align: right;
+    font-size: 10.5pt;
+    margin-bottom: 12pt;
+  }
+  .si-title {
+    text-align: center;
+    font-size: 15.5pt;
+    margin-bottom: 14pt;
+  }
+  .si-p {
+    font-size: 10.2pt;
+    line-height: 1.44;
+    margin-bottom: 8pt;
+  }
+  .si-saha {
+    text-align: center;
+    font-size: 10.2pt;
+    margin: 5pt 0;
+  }
+  .clause-row {
+    display: flex;
+    align-items: flex-start;
+    font-size: 10.2pt;
+    line-height: 1.42;
+    margin-bottom: 7pt;
+  }
+  .clause-num {
+    width: 20pt;
+    flex-shrink: 0;
+    font-family: Arial, Helvetica, sans-serif;
+  }
+  .clause-body {
+    flex: 1;
+  }
+  .p4-party-sigs {
+    margin-top: 76pt;
+    display: flex;
+    justify-content: space-between;
+    padding-right: 42pt;
+    font-size: 10.5pt;
+  }
+  .p4-witnesses {
+    margin-top: 84pt;
+    display: flex;
+    justify-content: space-between;
+    padding-right: 16pt;
+    font-size: 10pt;
+  }
+  .w-col { width: 46%; }
+  .w-row { display: flex; align-items: baseline; margin-bottom: 13pt; }
+  .w-lbl { width: 46pt; flex-shrink: 0; }
+  .w-sep { font-family: Arial, Helvetica, sans-serif; }
 </style>
 </head>
 <body>
-  <div class="header">
-    <div class="brand">NOVA GREEN ZEST (PVT) LTD.</div>
-    <div class="title">PRE-SIGN INVESTMENT AGREEMENT</div>
-    <div class="meta">
-      <strong>Agreement No:</strong> ${esc(agreementNo || proposal.proposal_no)} &nbsp;|&nbsp;
-      <strong>Proposal Ref:</strong> ${esc(proposal.proposal_no)} &nbsp;|&nbsp;
-      <strong>Date:</strong> ${esc((proposal.start_date || proposal.created_at || new Date().toISOString()).slice(0, 10))}
+
+  <!-- PAGE 1: SCHEDULE -->
+  <div class="page">
+    <img src="ngz-logo.png" class="wm" style="top: 46%;" />
+    <div class="page-content">
+      <div class="p1-header">
+        <div>
+          <div class="co-title">NOVA GREEN ZEST (PVT) – LTD</div>
+          <div class="co-meta">
+            Register No : PV 00349123<br/>
+            Head Office : No.86/C/1/1, Barns Rathwaththa Mawatha, Balangoda.<br/>
+            Hot Line &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;: +94-452289814<br/>
+            <span class="co-link">Email &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;: info@novagreenzest.com</span><br/>
+            <span class="co-link">Web &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;: www.novagreenzest.com</span>
+          </div>
+        </div>
+        <img src="ngz-logo.png" class="logo-top" />
+      </div>
+
+      <div class="sched-bar">
+        <span>SCHEDULE</span>
+        <span>AGREEMENT NO : ${esc(finalAgrNo)}</span>
+      </div>
+
+      <div class="prod-title">PRODUCT – ${esc(normalizedProduct)}</div>
+
+      <div class="sec-line">01. Personal details for the “Purchaser”</div>
+      <div class="kv-sub"><span class="lbl">i. &nbsp;&nbsp;Full Name</span><span class="val">: ${esc(invName)}</span></div>
+      <div class="kv-sub"><span class="lbl">ii. &nbsp;Name with Initials</span><span class="val">: ${esc(initialsName)}</span></div>
+      <div class="kv-sub"><span class="lbl">iii. Address</span><span class="val">: ${esc(addr)}</span></div>
+      <div class="kv-sub"><span class="lbl">iv. &nbsp;NIC No</span><span class="val">: ${esc(nic)}</span></div>
+      <div class="kv-sub"><span class="lbl">v. &nbsp;&nbsp;Name of Beneficiary</span><span class="val">: ${esc(beneficiaryLine)}</span></div>
+
+      <div class="sec-line" style="margin-top:10pt;">02. Duration of the Agreement</div>
+      <div class="kv-sub kv-sub-long"><span class="lbl">i. &nbsp;&nbsp;Date of commencement of this agreement</span><span class="val">: ${esc(formatAgreementLongDate(startDate))}</span></div>
+      <div class="kv-sub kv-sub-long"><span class="lbl">ii. &nbsp;Date of termination of this agreement</span><span class="val">: ${esc(formatAgreementLongDate(maturityDate))}</span></div>
+      <div class="kv-sub"><span class="lbl">iii.</span><span class="val"></span></div>
+
+      <div class="sec-line" style="margin-top:4pt;">03. Total Contribution for Period : ${esc(formatRsEquals(principal))} (${esc(numberToWordsLKR(principal))})</div>
+      <div class="sec-line">04. Cultivation Term : ${esc(termLabel)}</div>
+      <div class="sec-line">05. Mode of Payment : ${esc(modeLabel)}</div>
+      <div class="sec-line">06. Average Total Investment Value at the End of the Agreement : ${esc(formatRsEquals(endValue))} (${esc(numberToWordsLKR(endValue))})</div>
+      <div class="sec-line">${esc(incomeItem07Label)} ${esc(incomeItem07Value)}</div>
+      <div class="sec-line">${esc(dueItem08Label)} ${esc(dueDay)}</div>
+      <div class="sec-line">09. Allocated extent of the Land/Trees : -</div>
+      <div class="sec-line">10. Security – Land as security will be provided based on the total payment amount (as per the agreement No.11)</div>
+
+      <div class="sec-line" style="margin-top:8pt;">11. Payment Structure</div>
+      <table class="pay-struct">
+        <tr>
+          <th style="width:14%">Year</th>
+          <th style="width:28%">Total<br/>Contribution for<br/>Period</th>
+          <th style="width:28%">${periodicLabel}</th>
+          <th style="width:30%">Investment Value<br/>at the End of the<br/>Agreement</th>
+        </tr>
+        <tr>
+          <td>1</td>
+          <td>${esc(formatRsEquals(principal))}</td>
+          <td>${esc(formatRsEquals(periodicBenefitAmount))}</td>
+          <td>${esc(formatRsEquals(endValue))}</td>
+        </tr>
+      </table>
     </div>
+    <div class="p1-sigs">
+      <div>12. Vendor Signature : ..................................</div>
+      <div>Purchaser Signature : ${sigSlotHtml || '....................................'}</div>
+    </div>
+    <div class="page-num">1</div>
   </div>
 
-  <p class="clause">
-    This Investment Agreement is entered into between <strong>NOVA GREEN ZEST (PVT) LTD.</strong> (hereinafter referred to as the "Company") and
-    <strong>${esc(investor?.full_name)}</strong> bearing NIC/Passport No. <strong>${esc(investor?.nic_or_passport)}</strong> of
-    <strong>${esc(investor?.residential_address)}</strong> (hereinafter referred to as the "Investor").
-  </p>
+  <!-- PAGE 2: SINHALA AGREEMENT (CLAUSES 1-7) -->
+  <div class="page">
+    <img src="ngz-logo.png" class="wm" style="top: 50%;" />
+    <div class="page-content">
+      <div class="si-hdr-right">
+        <span class="si">${esc(siContent.headerLabelSi)}</span><strong class="en">: ${esc(finalAgrNo)}</strong>
+      </div>
+      <div class="si-title si">${esc(siContent.titleSi)}</div>
 
-  <h3>Schedule of Investment &amp; Payment Structure</h3>
-  <table>
-    <tr><th>Investment Plan</th><td>${esc(plan?.name || 'Short Term Crop Cultivation')}</td></tr>
-    <tr><th>Principal Capital</th><td><strong>${esc(formatLKR(proposal.principal_amount))}</strong></td></tr>
-    <tr><th>Tenure &amp; Annual Rate</th><td>${esc(proposal.tenure_months)} Months @ ${esc(proposal.annual_interest_rate)}% p.a.</td></tr>
-    <tr><th>11. Payment Structure</th><td><strong>${esc(ps.summaryLine)}</strong></td></tr>
-    <tr><th>Total Estimated Return</th><td>${esc(formatLKR(ps.totalInterest))} (Total Maturity Payout: <strong>${esc(formatLKR(ps.totalMaturity))}</strong>)</td></tr>
-    <tr><th>Investor Bank Account</th><td>${esc(invExt?.bank_account_holder || investor?.full_name)} — ${esc(investor?.bank_name)} (${esc(investor?.bank_branch)}) • A/C: <strong>${esc(investor?.bank_account_no)}</strong></td></tr>
-    <tr><th>Primary Nominee</th><td>${primaryNominee ? `${esc(primaryNominee.full_name)} (${esc(primaryNominee.relationship)}) • NIC/DOB: ${esc(primaryNominee.nic_or_dob)} • Tel: ${esc(primaryNominee.phone)}` : '—'}</td></tr>
-    <tr><th>Branch &amp; Officer</th><td>${esc(branch?.name || 'Head Office')} • BDO: ${esc(bdo?.full_name || '—')}</td></tr>
-  </table>
+      <div class="si-p">${renderRunsHtml(siContent.party1Runs)}</div>
+      <div class="si-saha si">${esc(siContent.sahaText)}</div>
+      <div class="si-p">${renderRunsHtml(siContent.party2Runs)}</div>
+      <div class="si-p">${renderRunsHtml(siContent.introRuns)}</div>
+      <div class="si-p">${renderRunsHtml(siContent.clausesLeadRuns)}</div>
 
-  <h3>Key Terms &amp; Execution</h3>
-  <p class="clause">1. The Company shall deploy the Investor's capital into its managed agricultural / commercial cultivation projects and disburse returns strictly in accordance with Section 11 (Payment Structure) above upon verification of cleared investment funds.</p>
-  <p class="clause">2. All returns and principal repayments shall be remitted directly to the Investor's designated bank account specified above, or to the registered Nominee in accordance with applicable law.</p>
-  <p class="clause">3. This Pre-Sign Agreement becomes legally binding upon signature by the Investor, verification by Branch/Zonal Management, and final execution &amp; Company Seal by Nova Green Zest (Pvt) Ltd.</p>
-
-  <div class="sigs">
-    <div class="sig-box">
-      <div class="sig-title">Investor Signature</div>
-      <div class="sig-pad">${signatures?.investorSvg || ''}</div>
-      <div class="sig-line">Name: ${esc(investor?.full_name)} &nbsp;|&nbsp; NIC: ${esc(investor?.nic_or_passport)}</div>
+      ${siContent.page2Clauses
+        .map(
+          (cl) =>
+            `<div class="clause-row"><span class="clause-num">${esc(cl.num)}</span><div class="clause-body">${renderRunsHtml(cl.runs)}</div></div>`
+        )
+        .join('')}
     </div>
-    <div class="sig-box">
-      <div class="sig-title">For &amp; On Behalf of Nova Green Zest (Pvt) Ltd.</div>
-      <div class="sig-pad"></div>
-      <div class="sig-line">Authorized Director / Company Seal &nbsp;|&nbsp; Date: ____/____/20____</div>
-    </div>
-    <div class="sig-box">
-      <div class="sig-title">Witness 1 (BDO / Branch Officer)</div>
-      <div class="sig-pad">${signatures?.bdoSvg || ''}</div>
-      <div class="sig-line">Name: ${esc(bdo?.full_name || '__________________')} &nbsp;|&nbsp; NIC: ________________</div>
-    </div>
-    <div class="sig-box">
-      <div class="sig-title">Witness 2 (ZM / RM / BM)</div>
-      <div class="sig-pad">${signatures?.managerSvg || ''}</div>
-      <div class="sig-line">Name: __________________ &nbsp;|&nbsp; NIC: ________________</div>
-    </div>
+    <div class="page-num">2</div>
   </div>
+
+  <!-- PAGE 3: SINHALA AGREEMENT (CLAUSES 8-17) -->
+  <div class="page">
+    <img src="ngz-logo.png" class="wm" style="top: 50%;" />
+    <div class="page-content">
+      <div class="clause-row">
+        <span class="clause-num"></span>
+        <div class="clause-body">${renderRunsHtml(siContent.page3ContinuationRuns)}</div>
+      </div>
+      ${siContent.page3Clauses
+        .map(
+          (cl) =>
+            `<div class="clause-row"><span class="clause-num">${esc(cl.num)}</span><div class="clause-body">${renderRunsHtml(cl.runs)}</div></div>`
+        )
+        .join('')}
+    </div>
+    <div class="page-num">3</div>
+  </div>
+
+  <!-- PAGE 4: SINHALA AGREEMENT (CLAUSES 18-20 + SIGNATURES & WITNESSES) -->
+  <div class="page">
+    <img src="ngz-logo.png" class="wm" style="top: 57%;" />
+    <div class="page-content">
+      ${siContent.page4Clauses
+        .map(
+          (cl) =>
+            `<div class="clause-row" style="margin-bottom:10pt;"><span class="clause-num">${esc(cl.num)}</span><div class="clause-body">${renderRunsHtml(cl.runs)}</div></div>`
+        )
+        .join('')}
+
+      <div class="si-p" style="margin-top:6pt;">${renderRunsHtml(siContent.executionRuns)}</div>
+
+      <div class="p4-party-sigs">
+        <div>
+          <div class="en">………………………………</div>
+          <div class="si" style="margin-top:5pt;">${esc(siContent.lessorSignLabel)}</div>
+        </div>
+        <div>
+          ${sigSlotHtml ? `<div>${sigSlotHtml}</div>` : '<div class="en">………………………………</div>'}
+          <div class="si" style="margin-top:5pt;">${esc(siContent.purchaserSignLabel)}</div>
+        </div>
+      </div>
+
+      <div class="p4-witnesses">
+        ${[0, 1]
+          .map(
+            () => `<div class="w-col">
+              ${siContent.witnessLabels
+                .map(
+                  (lblRuns) =>
+                    `<div class="w-row"><span class="w-lbl">${renderRunsHtml(lblRuns)}</span><span class="w-sep"> :- ………………………………</span></div>`
+                )
+                .join('')}
+              <div class="si" style="padding-left:46pt; margin-top:4pt;">${esc(siContent.witnessTitleLabel)}</div>
+            </div>`
+          )
+          .join('')}
+      </div>
+    </div>
+    <div class="page-num">4</div>
+  </div>
+
 </body>
 </html>`;
 }

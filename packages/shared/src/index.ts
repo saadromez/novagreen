@@ -10,3 +10,4 @@ export * from './investorSearch';
 export * from './commissionTiers';
 export * from './hierarchyScope';
 export * from './expenseTerritory';
+export * from './agreementClauses';

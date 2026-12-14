@@ -436,7 +436,7 @@ export default function App() {
         }
       }
 
-      const nativeAppVer = '1.2.3';
+      const nativeAppVer = '1.2.6';
       const storedDeltaVer = (await AsyncStorage.getItem('ng_mobile_delta_ver')) || nativeAppVer;
       const cmpVer = (a: string, b: string) => {
         const pa = a.split('.').map((n) => parseInt(n, 10) || 0);

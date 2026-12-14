@@ -9,6 +9,7 @@ import { appendOfficialSinhalaAgreementPages } from './agreementPdfTemplate';
 import { generateExactProposalPdfBytes, type ProposalTemplateFillParams } from './proposalPdfTemplate';
 import {
   formatLKR,
+  normalizeAgreementProductName,
   numberToWordsLKR,
   type InvestmentPlan,
   type Investor,
@@ -418,13 +419,7 @@ export async function exportNGZAgreementSchedulePdf(params: {
   doc.text('SCHEDULE', 70, 226);
   doc.text(`AGREEMENT NO : ${params.agreementNo}`, pw - 74, 226, { align: 'right' });
 
-  const normalizedProduct = (() => {
-    const raw = (params.planName || '').trim();
-    if (!raw || /novagreen\s*(agro|plantation|mutual)|privilege\s*plan/i.test(raw)) {
-      return 'PRIVILEGE PLAN';
-    }
-    return raw.toUpperCase();
-  })();
+  const normalizedProduct = normalizeAgreementProductName(params.planName);
 
   doc.setFontSize(10.5);
   doc.text(`PRODUCT – ${normalizedProduct}`, 70, 276);
