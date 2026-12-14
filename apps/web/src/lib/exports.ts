@@ -418,8 +418,16 @@ export async function exportNGZAgreementSchedulePdf(params: {
   doc.text('SCHEDULE', 70, 226);
   doc.text(`AGREEMENT NO : ${params.agreementNo}`, pw - 74, 226, { align: 'right' });
 
+  const normalizedProduct = (() => {
+    const raw = (params.planName || '').trim();
+    if (!raw || /novagreen\s*(agro|plantation|mutual)|privilege\s*plan/i.test(raw)) {
+      return 'PRIVILEGE PLAN';
+    }
+    return raw.toUpperCase();
+  })();
+
   doc.setFontSize(10.5);
-  doc.text(`PRODUCT – ${params.planName.toUpperCase()}`, 70, 276);
+  doc.text(`PRODUCT – ${normalizedProduct}`, 70, 276);
 
   const totalInterest = params.principalAmount * (params.annualInterestRate / 100) * (params.tenureMonths / 12);
   const isAtMaturity = params.payoutFrequency === 'at_maturity';
@@ -551,7 +559,14 @@ export async function exportNGZAgreementSchedulePdf(params: {
       ? `Paid at Maturity — ${formatRsEquals(totalInterest)} (${numberToWordsLKR(totalInterest)})`
       : `${formatRsEquals(periodicBenefitAmount)} (${numberToWordsLKR(periodicBenefitAmount)})`
   );
-  drawSingleRow('08. Harvest Income Due Date:', dueDay);
+  drawSingleRow(
+    isAtMaturity
+      ? '08. Harvest Income Due Date:'
+      : isMonthly
+      ? '08. Monthly Average Harvest Income Due Date:'
+      : `08. ${periodicLabel.replace('\n', ' ')} Due Date:`,
+    dueDay
+  );
   drawSingleRow('09. Allocated extent of the Land/Trees :', params.allocatedExtent || '-');
   drawSingleRow(
     '10. Security –',
@@ -561,24 +576,15 @@ export async function exportNGZAgreementSchedulePdf(params: {
   y += 10;
   doc.text('11. Payment Structure', 70, y);
 
-  const yearsCount = Math.max(1, Math.ceil(params.tenureMonths / 12));
-  const yearRows = Array.from({ length: yearsCount }, (_, idx) => {
-    const isLast = idx === yearsCount - 1;
-    if (isAtMaturity) {
-      return [
-        String(idx + 1),
-        idx === 0 ? formatRsEquals(params.principalAmount) : '-',
-        isLast ? formatRsEquals(totalInterest) : 'At Maturity',
-        isLast ? formatRsEquals(endValue) : '-',
-      ];
-    }
-    return [
-      String(idx + 1),
-      idx === 0 ? formatRsEquals(params.principalAmount) : '-',
-      formatRsEquals(periodicBenefitAmount),
-      isLast ? formatRsEquals(endValue) : '-',
-    ];
-  });
+  // Payment Structure must be rendered as a single consolidated schedule row
+  const yearRows = [
+    [
+      '1',
+      formatRsEquals(params.principalAmount),
+      isAtMaturity ? formatRsEquals(totalInterest) : formatRsEquals(periodicBenefitAmount),
+      formatRsEquals(endValue),
+    ],
+  ];
 
   autoTable(doc, {
     startY: y + 4,

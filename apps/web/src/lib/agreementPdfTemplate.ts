@@ -65,11 +65,48 @@ function dataUrlToUint8Array(dataUrl: string): Uint8Array | null {
   }
 }
 
-interface WordToken {
-  text: string;
-  font: PDFFont;
+interface WordCluster {
+  parts: Array<{ text: string; font: PDFFont; width: number }>;
   width: number;
   isSpace: boolean;
+}
+
+/**
+ * Splits a 4u_Ganganee_x Sinhala string so sentence-ending ASCII `.` (which renders
+ * as 'ග' in 4u_Ganganee_x) uses Helvetica `.`, while preserving 'ග' in `fnda.` / `tl.`
+ * and mid-word `ග` characters.
+ */
+function expandSinhalaRuns(runs: InlineRun[]): InlineRun[] {
+  const out: InlineRun[] = [];
+  for (const run of runs) {
+    if ((run.kind || 'si') !== 'si') {
+      out.push(run);
+      continue;
+    }
+    const text = run.text;
+    let buf = '';
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      const next = text[i + 1];
+      const atBoundary = next === undefined || /\s/.test(next);
+      if (ch === '.' && atBoundary) {
+        const before = text.slice(0, i);
+        if (before.endsWith('fnda') || before.endsWith('tl')) {
+          buf += ch;
+        } else {
+          if (buf) {
+            out.push({ text: buf, kind: 'si' });
+            buf = '';
+          }
+          out.push({ text: '.', kind: 'en' });
+        }
+      } else {
+        buf += ch;
+      }
+    }
+    if (buf) out.push({ text: buf, kind: 'si' });
+  }
+  return out;
 }
 
 function drawWrappedRuns(opts: {
@@ -83,29 +120,41 @@ function drawWrappedRuns(opts: {
   fonts: { si: PDFFont; en: PDFFont; enB: PDFFont };
   color?: ReturnType<typeof rgb>;
 }): number {
-  const { page, runs, x, maxWidth, size, lineHeight, fonts } = opts;
+  const { page, x, maxWidth, size, lineHeight, fonts } = opts;
   const color = opts.color ?? rgb(0.08, 0.1, 0.14);
+  const runs = expandSinhalaRuns(opts.runs);
 
-  const tokens: WordToken[] = [];
+  // Build indivisible word clusters separated by whitespace so punctuation like `.`
+  // or suffixes like `ys` stay attached to their preceding token when line-wrapping.
+  const clusters: WordCluster[] = [];
+  let activeWord: WordCluster | null = null;
+
   for (const run of runs) {
     const font = fonts[run.kind || 'si'];
     const parts = run.text.split(/(\s+)/);
     for (const part of parts) {
       if (!part) continue;
-      tokens.push({
-        text: part,
-        font,
-        width: font.widthOfTextAtSize(part, size),
-        isSpace: /^\s+$/.test(part),
-      });
+      const width = font.widthOfTextAtSize(part, size);
+      if (/^\s+$/.test(part)) {
+        if (activeWord) {
+          clusters.push(activeWord);
+          activeWord = null;
+        }
+        clusters.push({ parts: [{ text: part, font, width }], width, isSpace: true });
+      } else {
+        if (!activeWord) activeWord = { parts: [], width: 0, isSpace: false };
+        activeWord.parts.push({ text: part, font, width });
+        activeWord.width += width;
+      }
     }
   }
+  if (activeWord) clusters.push(activeWord);
 
-  const lines: WordToken[][] = [];
-  let current: WordToken[] = [];
+  const lines: WordCluster[][] = [];
+  let current: WordCluster[] = [];
   let curW = 0;
 
-  for (const tok of tokens) {
+  for (const tok of clusters) {
     if (current.length === 0 && tok.isSpace) continue;
     if (curW + tok.width > maxWidth && current.length > 0 && !tok.isSpace) {
       while (current.length > 0 && current[current.length - 1].isSpace) {
@@ -129,15 +178,17 @@ function drawWrappedRuns(opts: {
   let cursorY = opts.y;
   for (const line of lines) {
     let cursorX = x;
-    for (const tok of line) {
-      page.drawText(tok.text, {
-        x: cursorX,
-        y: cursorY,
-        size,
-        font: tok.font,
-        color,
-      });
-      cursorX += tok.width;
+    for (const cluster of line) {
+      for (const seg of cluster.parts) {
+        page.drawText(seg.text, {
+          x: cursorX,
+          y: cursorY,
+          size,
+          font: seg.font,
+          color,
+        });
+        cursorX += seg.width;
+      }
     }
     cursorY -= lineHeight;
   }
@@ -246,7 +297,7 @@ export async function appendOfficialSinhalaAgreementPages(
       },
       { text: '86/C/1/1', kind: 'en' },
       {
-        text: ', ndkaia r;aj;a; udj;" n,xf.dv" orK ia:dkfha ish ,shdmÈxÑ ld¾hd,h mj;ajdf.k hkq ,nk j¾I ',
+        text: '" ndkaia r;aj;a; udj;" n,xf.dv" orK ia:dkfha ish ,shdmÈxÑ ld¾hd,h mj;ajdf.k hkq ,nk j¾I ',
         kind: 'si',
       },
       { text: '2007', kind: 'en' },
@@ -325,7 +376,7 @@ export async function appendOfficialSinhalaAgreementPages(
       num: '1.',
       runs: [
         {
-          text: 'nÿ §ukdlre úiska fnda. ksIamdokh ioyd nÿ §ukdlreg wh;a bvï j, by; lS wdfhdacklre$nÿ .eKqïlre fjkqfjk a j.d lrkq ,nk w;r" tfia j.d lrkq ,nk fnda. kv;a;= lsÍu;a M, fk,d tu M, foaYSh yd úfoaYSh fjf<| fmd< fj; wf,ú lrñka nÿ.eKqïlreg ysñ m%;s,dN ,nd§u lrkq ,nhs.',
+          text: 'nÿ §ukdlre úiska fnda. ksIamdokh ioyd nÿ §ukdlreg wh;a bvï j, by; lS wdfhdacklre$nÿ .eKqïlre fjkqfjk a j.d lrkq ,nk w;r" tfia j.d lrkq ,nk fnda. kv;a;= lsÍu;a M, fk,d tu M, foaYSh yd úfoaYSh fjf<| fmd< fj; wf,ú lrñka nÿ .eKqïlreg ysñ m%;s,dN ,nd§u lrkq ,nhs.',
           kind: 'si',
         },
       ],
@@ -461,7 +512,7 @@ export async function appendOfficialSinhalaAgreementPages(
       num: '9.',
       runs: [
         {
-          text: 'fuu .súiqu hgf;a lrkq ,nk wdfhdack ioyd wdrlaIKhla f,i mjrd fokq ,nk bvu ioyd ,shd iy;sl lrkq ,nk nÿ Tmamqj ioyd fuu .súiqfï ioyka hï fldkafoaishla$fldkafoais we;=,;a lsÍug nÿ §ukdlreg ysñlula we;s nj nÿ .eKqïlre m%ldYsj ms<s.kS.',
+          text: 'fuu .súiqu hgf;a lrkq ,nk wdfhdack ioyd wdrlaIKhla f,i mjrd fokq ,nk bvu ioyd ,shd iy;sl lrkq ,nk nÿ Tmamqj ioyd fuu .súiqfï ioyka hï fldkafoaishla$fldkafoais we;=,;a lsÍug nÿ §ukdlreg ysñlula we;s nj nÿ .eKqïlre m%ldYs;j ms<s.kS.',
           kind: 'si',
         },
       ],
@@ -519,7 +570,7 @@ export async function appendOfficialSinhalaAgreementPages(
       num: '15.',
       runs: [
         {
-          text: 'fjkaf,a bvu yd j.dj mÍlaId lsÍfï wruqK iys;j nÿ .eKqïlre fyda Tyq$weh úiska n,h mjrkq ,nk ksfhdað;fhl= nÿ §ukdlre fj; Èk mylg fmr lrkq ,nk mQ¾K oekqï §ulska wk;=rej tu fjkaf,a bvu yd j.djg we;=,aùug ysñlula ,efnk w;r" tjeks wjia:djl§ nÿ §ukdlref.a kS;Hdkql+, ksfhdað;fhl=f.a iyfhda.h hgf;a wod, mÍlaIdj lsÍug wjYH myiqlï nÿ §ukdlre úiska nÿ .eKqïlreg ,nd§ug tl. fõ.',
+          text: 'fjka l, bvu yd j.dj mÍlaId lsÍfï wruqK iys;j nÿ .eKqïlre fyda Tyq$weh úiska n,h mjrkq ,nk ksfhdað;fhl= nÿ §ukdlre fj; Èk mylg fmr lrkq ,nk mQ¾K oekqï §ulska wk;=rej tu fjka l, bvu yd j.djg we;=,aùug ysñlula ,efnk w;r" tjeks wjia:djl§ nÿ §ukdlref.a kS;Hdkql+, ksfhdað;fhl=f.a iyfhda.h hgf;a wod, mÍlaIdj lsÍug wjYH myiqlï nÿ §ukdlre úiska nÿ .eKqïlreg ,nd§ug tl. fõ.',
           kind: 'si',
         },
       ],
@@ -528,7 +579,7 @@ export async function appendOfficialSinhalaAgreementPages(
       num: '16.',
       runs: [
         {
-          text: 'hï fyhslska iajNdúlj fyda nÿ §ukdlref.a md,kfhka f;drj fuu bvfï fjkaf,a fnda. fyda j.djka ioyd hï ydks hla isÿjqjfyd;a kej; th h:d;;ajhg m;a lsÍu ioyd ld,hla wjYH neúka tu ld,h w;sf¾l kv;a;= ld,h f,i yeÈkafjk w;r fuu w;sf¾l kv;a;= ld,h fomd¾Yjfha wfkdakH wjfndaOh mßÈ fuu .súiqu m%ldrj tl. fõ. tlS —w;sf¾l ld,h˜ ioyd oeßh hq;= w;sf¾l kv;a;= msßjeh nÿ §ukdlre úiska orkq ,nk w;r wiajekak nÿ §ukdlre úiska fk,Su yd wf,ú lsÍfuka miq .súiqï wxl ',
+          text: 'hï fyhslska iajNdúlj fyda nÿ §ukdlref.a md,kfhka f;drj fuu bvfï fjka l, fnda. fyda j.djka ioyd hï ydks hla isÿjqjfyd;a kej; th h:d;;ajhg m;a lsÍu ioyd ld,hla wjYH neúka tu ld,h w;sf¾l kv;a;= ld,h f,i yeÈkafjk w;r fuu w;sf¾l kv;a;= ld,h fomd¾Yjfha wfkdakH wjfndaOh mßÈ fuu .súiqu m%ldrj tl. fõ. tlS —w;sf¾l ld,h˜ ioyd oeßh hq;= w;sf¾l kv;a;= msßjeh nÿ §ukdlre úiska orkq ,nk w;r wiajekak nÿ §ukdlre úiska fk,Su yd wf,ú lsÍfuka miq .súiqï wxl ',
           kind: 'si',
         },
         { text: '06', kind: 'en' },
@@ -589,12 +640,12 @@ export async function appendOfficialSinhalaAgreementPages(
         },
         { text: params.address || '—', kind: 'enB' },
         {
-          text: ' ,smskhg ,shdmÈxÑ ;emEf,ka o l, hq;=j we;. ;j o nÿ .eKqïlref.a ,smskh fjkia ù we;akï nÿ §ukdlre úiska Èkm;d m,jk mqj;am;a oekaùula u.ska NdId ;%s;ajfhka u m%isoaêhg m;a lrkq ,nk w;r th nÿ .eKqïlre fj; kj ,smskh oekqï §u ioyd Ndú;d lrkq ,nk j,x.= f,aLKhla f,i ie,lsh hq;= w;r nÿ .eKqïlref.a ',
+          text: ' ,smskhg ,shdmÈxÑ ;emEf,ka o l, hq;=j we;. ;j o nÿ §ukdlref.a ,smskh fjkia ù we;akï nÿ §ukdlre úiska Èkm;d m,jk mqj;am;a oekaùula u.ska NdId ;%s;ajfhka u m%isoaêhg m;a lrkq ,nk w;r th nÿ .eKqïlre fj; kj ,smskh oekqï §u ioyd Ndú;d lrkq ,nk j,x.= f,aLKhla f,i ie,lsh hq;= w;r nÿ .eKqïlref.a ',
           kind: 'si',
         },
         { text: params.address || '—', kind: 'enB' },
         {
-          text: ' ,smskhg nÿ §ukdlre úiska ,smshlska o oekqï §ula isÿ lrkq ,nhs. nÿ .eKqïlref.a ,smskh fjkia ù we;akï ta nj nÿ §ukdlre fj; ,sÅ;j oekqï Èh hq;=h. ta wkqj oekajQ kj ,smskhg ish¨ ,sms heúh hq;= njg fomd¾Yjhu fuhska m%ldYsj tl. fõ. ;j o nÿ §ukdlre úiska .súiqug wod<j ,nd § we;s ,smskhg nÿ .eKqïlre fj; lrkq ,nk oekaùï nÿ §ukdlre úiska ksis mßÈ lrkq ,nk oekaùï njg idlaIshla fõ.',
+          text: ' ,smskhg nÿ §ukdlre úiska ,smshlska o oekqï §ula isÿ lrkq ,nhs. nÿ .eKqïlref.a ,smskh fjkia ù we;akï ta nj nÿ §ukdlre fj; ,sÅ;j oekqï Èh hq;=h. ta wkqj oekajQ kj ,smskhg ish¨ ,sms heúh hq;= njg fomd¾Yjhu fuhska m%ldYs;j tl. fõ. ;j o nÿ §ukdlre úiska .súiqug wod<j ,nd § we;s ,smskhg nÿ .eKqïlre fj; lrkq ,nk oekaùï nÿ §ukdlre úiska ksis mßÈ lrkq ,nk oekaùï njg idlaIshla fõ.',
           kind: 'si',
         },
       ],
@@ -603,7 +654,7 @@ export async function appendOfficialSinhalaAgreementPages(
       num: '20.',
       runs: [
         {
-          text: 'fomd¾Yjh úiska we;s lr .kq ,nk fuu .súiqu fyda tys wka;¾.;h fyda Bg wkqYdx.sl l=uk fyda lreKla iïnkaOfhka .súiqfï ld, iSudj ;=, fyda .súiqu wjika jQ miq hï wdrjq,la mek ke.=Kfyd;a w.;shg m; jQ md¾Yjh úiska th Y%S ,xldfõ kS;shg wkqj fíreïlrKh ioyd fhduq l, hq;= w;r th r;akmqr Èia;%slalfha fyda fld<U Èia;%slalfha meje;aúh hq;= njg jeäÿrg;a tl.fõ.',
+          text: 'fomd¾Yjh úiska we;s lr .kq ,nk fuu .súiqu fyda tys wka;¾.;h fyda Bg wkqYdx.sl l=uk fyda lreKla iïnkaOfhka .súiqfï ld, iSudj ;=, fyda .súiqu wjika jQ miq hï wdrjq,la mek ke.=Kfyd;a w.;shg m; jQ md¾Yjh úiska th Y%S ,xldfõ kS;shg wkqj fíreïlrKh ioyd fhduq l, hq;= w;r th r;akmqr Èia;%slalfha fyda fld<U Èia;%slalfha meje;aúh hq;= njg jeäÿrg;a tl. fõ.',
           kind: 'si',
         },
       ],
@@ -660,17 +711,27 @@ export async function appendOfficialSinhalaAgreementPages(
   p4.drawText('nÿ .eKqïlre', { x: 380, y: sigY - 18, size: 10.5, font: siFont, color: rgb(0.08, 0.1, 0.14) });
 
   let wy = 320;
-  const witnessLabels = [
-    { si: 'ku', sep: ' :- ………………………………' },
-    { si: 'Pd.ye.w.', sep: ' :- ………………………………' },
-    { si: ',smskh', sep: ' :- ………………………………' },
-    { si: 'w;aika', sep: ' :- ………………………………' },
+  const witnessLabels: Array<{ runs: InlineRun[]; sep: string }> = [
+    { runs: [{ text: 'ku', kind: 'si' }], sep: ' :- ………………………………' },
+    {
+      runs: [
+        { text: 'Pd', kind: 'si' },
+        { text: '.', kind: 'en' },
+        { text: 'ye', kind: 'si' },
+        { text: '.', kind: 'en' },
+        { text: 'w', kind: 'si' },
+        { text: '.', kind: 'en' },
+      ],
+      sep: ' :- ………………………………',
+    },
+    { runs: [{ text: ',smskh', kind: 'si' }], sep: ' :- ………………………………' },
+    { runs: [{ text: 'w;aika', kind: 'si' }], sep: ' :- ………………………………' },
   ];
   for (const row of witnessLabels) {
-    p4.drawText(row.si, { x: ML, y: wy, size: 10, font: siFont, color: rgb(0.08, 0.1, 0.14) });
+    drawWrappedRuns({ page: p4, x: ML, y: wy, maxWidth: 46, size: 10, lineHeight: 12, fonts, runs: row.runs });
     p4.drawText(row.sep, { x: ML + 46, y: wy, size: 10, font: enFont, color: rgb(0.08, 0.1, 0.14) });
 
-    p4.drawText(row.si, { x: 360, y: wy, size: 10, font: siFont, color: rgb(0.08, 0.1, 0.14) });
+    drawWrappedRuns({ page: p4, x: 360, y: wy, maxWidth: 46, size: 10, lineHeight: 12, fonts, runs: row.runs });
     p4.drawText(row.sep, { x: 360 + 46, y: wy, size: 10, font: enFont, color: rgb(0.08, 0.1, 0.14) });
     wy -= 26;
   }
