@@ -263,11 +263,54 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         listener.subscription.unsubscribe();
       };
     }
-    init();
+    const cleanupPromise = init();
     return () => {
       mounted = false;
+      void cleanupPromise.then((fn) => {
+        if (typeof fn === 'function') fn();
+      });
     };
   }, [supabaseReady, refreshAll]);
+
+  // Real-time cloud sync so proposals, NIC photos & mobile signatures appear automatically for Admin
+  useEffect(() => {
+    if (!supabaseReady || !session) return;
+    const sb = getSupabaseBrowser();
+    let syncTimer: ReturnType<typeof setTimeout> | null = null;
+    let lastFocusSync = 0;
+
+    const scheduleRefresh = () => {
+      if (syncTimer) clearTimeout(syncTimer);
+      syncTimer = setTimeout(() => {
+        void refreshAll();
+      }, 650);
+    };
+
+    const channel = sb
+      .channel('ngz-live-proposals-docs')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'proposals' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'investor_documents' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'investors' }, scheduleRefresh)
+      .subscribe();
+
+    const onWindowFocus = () => {
+      if (Date.now() - lastFocusSync > 10_000) {
+        lastFocusSync = Date.now();
+        void refreshAll();
+      }
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('focus', onWindowFocus);
+    }
+
+    return () => {
+      if (syncTimer) clearTimeout(syncTimer);
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('focus', onWindowFocus);
+      }
+      void sb.removeChannel(channel);
+    };
+  }, [supabaseReady, session, refreshAll]);
 
   const signIn = useCallback(
     async (email: string, password: string) => {

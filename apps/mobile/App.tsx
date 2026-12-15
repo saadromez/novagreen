@@ -81,7 +81,12 @@ import {
   type Zone,
 } from '@novagreen/shared';
 import { API_BASE_URL, isMobileSupabaseReady, supabaseMobile } from './src/supabase';
-import { resolveMobileDocumentSignedUrl, uploadMobileVaultFile } from './src/vaultStorage';
+import {
+  hydrateMobileSignaturesFromDocs,
+  resolveMobileDocumentSignedUrl,
+  saveMobileProposalSignatureToCloud,
+  uploadMobileVaultFile,
+} from './src/vaultStorage';
 import { executeMobileDirectDelete, executeMobileProposalWorkflow } from './src/directWorkflow';
 import { sendMobileAdminReminderDigestSms, sendMobileDirectSms } from './src/mobileNotifications';
 import { useResponsiveLayout } from './src/responsive';
@@ -438,7 +443,7 @@ export default function App() {
         }
       }
 
-      const nativeAppVer = '1.2.8';
+      const nativeAppVer = '1.2.9';
       const storedDeltaVer = (await AsyncStorage.getItem('ng_mobile_delta_ver')) || nativeAppVer;
       const cmpVer = (a: string, b: string) => {
         const pa = a.split('.').map((n) => parseInt(n, 10) || 0);
@@ -564,7 +569,8 @@ export default function App() {
           if (url) {
             setDocThumbUrls((prev) => ({ ...prev, [doc.b2_file_name]: url }));
             const isPdf = doc.mime_type === 'application/pdf' || /\.pdf(\?|$)/i.test(doc.file_name);
-            if (!isPdf) {
+            const isSvg = doc.mime_type === 'image/svg+xml' || /\.svg(\?|$)/i.test(doc.file_name);
+            if (!isPdf && !isSvg) {
               void Image.prefetch(url).catch(() => {});
             }
           }
@@ -673,6 +679,17 @@ export default function App() {
     setRevenues(scope.isAdmin ? rawRevenues : []);
     setExpenses(scopedData.expenses);
     setInvestorDocuments(scopedData.investorDocuments);
+    void hydrateMobileSignaturesFromDocs(scopedData.investorDocuments, sessionToken).then((cloudSigs) => {
+      if (Object.keys(cloudSigs).length > 0) {
+        setDrawnSigsByProposal((prev) => {
+          const merged: Record<string, DrawnSignaturesMap> = { ...prev };
+          for (const [propId, roles] of Object.entries(cloudSigs)) {
+            merged[propId] = { ...(prev[propId] || {}), ...roles };
+          }
+          return merged;
+        });
+      }
+    });
     if (Array.isArray(agrSetRes.data)) {
       for (const row of agrSetRes.data as Array<{ key: string; value: unknown }>) {
         if (row.key === 'agreement_number_map' && row.value && typeof row.value === 'object') {
@@ -2277,31 +2294,10 @@ export default function App() {
           {/* TAB 2: DEALS & ADMIN APPROVALS */}
           {activeTab === 'deals' && (
             <View style={{ gap: layout.gridGap }}>
-              <View style={[styles.rowBetween, { flexWrap: 'wrap', gap: 8 }]}>
-                <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
-                  {(
-                    [
-                      { id: 'all', label: 'ALL' },
-                      { id: 'draft', label: 'DRAFT' },
-                      { id: 'ongoing', label: 'ONGOING' },
-                      { id: 'pending', label: 'PENDING' },
-                      { id: 'returned', label: 'RETURNED' },
-                      { id: 'terminated', label: 'TERMINATED' },
-                      { id: 'matured', label: 'OLD / MATURED' },
-                      { id: 'rejected', label: 'REJECTED' },
-                    ] as const
-                  ).map((st) => (
-                    <TouchableOpacity
-                      key={st.id}
-                      onPress={() => setProposalFilter(st.id)}
-                      style={[styles.filterChip, proposalFilter === st.id && styles.filterChipActive]}
-                    >
-                      <Text style={[styles.filterChipText, proposalFilter === st.id && { color: NGZ_THEME.lime }]}>
-                        {st.label}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
+              <View style={styles.rowBetween}>
+                <Text style={[styles.sectionTitle, { fontSize: layout.titleFont }]}>
+                  Deals ({filteredProposals.length})
+                </Text>
                 {canPerform(permissions, 'proposals', 'create') && (
                   <TouchableOpacity
                     onPress={() => {
@@ -2315,6 +2311,40 @@ export default function App() {
                   </TouchableOpacity>
                 )}
               </View>
+
+              <ScrollView
+                horizontal={!layout.isTablet}
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{
+                  flexDirection: 'row',
+                  flexWrap: layout.isTablet ? 'wrap' : 'nowrap',
+                  gap: 6,
+                  paddingVertical: 2,
+                }}
+              >
+                {(
+                  [
+                    { id: 'all', label: 'ALL' },
+                    { id: 'draft', label: 'DRAFT' },
+                    { id: 'ongoing', label: 'ONGOING' },
+                    { id: 'pending', label: 'PENDING' },
+                    { id: 'returned', label: 'RETURNED' },
+                    { id: 'terminated', label: 'TERMINATED' },
+                    { id: 'matured', label: 'MATURED' },
+                    { id: 'rejected', label: 'REJECTED' },
+                  ] as const
+                ).map((st) => (
+                  <TouchableOpacity
+                    key={st.id}
+                    onPress={() => setProposalFilter(st.id)}
+                    style={[styles.filterChip, proposalFilter === st.id && styles.filterChipActive]}
+                  >
+                    <Text style={[styles.filterChipText, proposalFilter === st.id && { color: NGZ_THEME.lime }]}>
+                      {st.label}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
 
               <View style={styles.gridWrap}>
                 {filteredProposals.map((p) => {
@@ -3242,12 +3272,26 @@ export default function App() {
 
       {/* PROPOSAL REVIEW & ADMIN APPROVAL MODAL */}
       <Modal visible={Boolean(selectedProposal)} animationType="fade" transparent>
-        <View style={styles.modalBackdrop}>
-          <View style={[styles.modalCard, { maxWidth: layout.modalMaxWidth }]}>
+        <View style={[styles.modalBackdrop, { padding: layout.isTablet ? 16 : 8 }]}>
+          <View
+            style={[
+              styles.modalCard,
+              {
+                maxWidth: layout.modalMaxWidth,
+                maxHeight: layout.isTablet ? '92%' : '95%',
+                borderRadius: layout.isTablet ? 26 : 18,
+              },
+            ]}
+          >
             {selectedProposal && (
               <>
-                <View style={styles.modalHead}>
-                  <View>
+                <View
+                  style={[
+                    styles.modalHead,
+                    { paddingHorizontal: layout.isTablet ? 18 : 14, paddingVertical: layout.isTablet ? 15 : 12 },
+                  ]}
+                >
+                  <View style={{ flex: 1 }}>
                     <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 15 }}>{selectedProposal.proposal_no}</Text>
                     <Text style={{ color: NGZ_THEME.lime, fontSize: 11, fontWeight: '800', textTransform: 'uppercase' }}>
                       {selectedProposal.status.replace('_', ' ')}
@@ -3258,12 +3302,13 @@ export default function App() {
                       setSelectedProposal(null);
                       setApprovalSignedPhoto(null);
                     }}
+                    style={{ padding: 4 }}
                   >
                     <X size={20} color="#FFFFFF" />
                   </TouchableOpacity>
                 </View>
 
-                <ScrollView contentContainerStyle={{ padding: 16, gap: 10 }}>
+                <ScrollView contentContainerStyle={{ padding: layout.isTablet ? 16 : 12, gap: 10 }}>
                   {(() => {
                     const inv = investors.find((i) => i.id === selectedProposal.investor_id);
                     const isAdminUser = canPerform(permissions, 'proposals', 'approve_admin');
@@ -3297,6 +3342,9 @@ export default function App() {
                       if (rawName.startsWith('[INVESTOR_SIGNED_PROPOSAL]') || rawName.startsWith('[SIGNED_PROPOSAL]'))
                         return 'Investor-Signed Proposal';
                       if (rawName.startsWith('[INVESTOR_SIGNED_AGREEMENT]')) return 'Investor-Signed Agreement';
+                      if (rawName.startsWith('[SIGNATURE_INVESTOR]')) return 'Investor Digital Signature';
+                      if (rawName.startsWith('[SIGNATURE_BDO]')) return 'BDO Digital Signature';
+                      if (rawName.startsWith('[SIGNATURE_MANAGER]')) return 'BM / RM / ZM Signature';
                       if (rawName.startsWith('[DRIVING_LICENSE]')) return 'Driving License';
                       if (rawName.startsWith('[SIGNATURE]')) return 'Investor Signature';
                       const map: Record<string, string> = {
@@ -3446,17 +3494,17 @@ export default function App() {
                         {/* Pre-Sign Proposal & Agreement Print / Save as PDF (For BDO, ZM/RM & Admin) */}
                         <View style={[styles.detailBox, { backgroundColor: '#F0FDF4', borderColor: '#BBF7D0', gap: 8 }]}>
                           <Text style={[styles.detailHeading, { color: NGZ_THEME.forest }]}>
-                            Pre-Sign Documents (Print / Save PDF to Sign &amp; Upload)
+                            Pre-Sign Documents &amp; Digital Signatures
                           </Text>
-                          <Text style={{ fontSize: 11.5, color: NGZ_THEME.muted }}>
-                            Optionally draw signatures on screen below, then tap Print / Save as PDF (signatures auto-embed on the PDF), or print blank &amp; sign on paper.
+                          <Text style={{ fontSize: 11.5, color: NGZ_THEME.muted, lineHeight: 16 }}>
+                            Tap to draw signatures (auto-uploaded straight to Admin &amp; embedded on Pre-Sign PDFs), or print blank &amp; sign on paper.
                           </Text>
                           <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
                             {(
                               [
                                 { role: 'investorSvg' as const, label: 'Sign Investor', title: 'Investor / Proposer Signature' },
                                 { role: 'bdoSvg' as const, label: 'Sign BDO', title: 'BDO Signature' },
-                                { role: 'managerSvg' as const, label: 'Sign BM/RM/ZM', title: 'Manager (BM / RM / ZM) Signature' },
+                                { role: 'managerSvg' as const, label: 'Sign Manager', title: 'Manager (BM / RM / ZM) Signature' },
                               ]
                             ).map((s) => {
                               const hasSig = Boolean(drawnSigsByProposal[selectedProposal.id]?.[s.role]);
@@ -3471,54 +3519,54 @@ export default function App() {
                                     })
                                   }
                                   style={{
-                                    flex: 1,
-                                    minWidth: 96,
+                                    flexGrow: 1,
+                                    minWidth: layout.isTablet ? 110 : '30%',
                                     backgroundColor: hasSig ? '#DCFCE7' : '#FFFFFF',
                                     borderWidth: 1,
                                     borderColor: hasSig ? '#16A34A' : '#86EFAC',
                                     borderRadius: 10,
-                                    paddingVertical: 8,
-                                    paddingHorizontal: 6,
+                                    paddingVertical: 9,
+                                    paddingHorizontal: 8,
                                     alignItems: 'center',
                                   }}
                                 >
-                                  <Text style={{ fontSize: 11, fontWeight: '800', color: NGZ_THEME.forest }}>
+                                  <Text numberOfLines={1} style={{ fontSize: 11, fontWeight: '800', color: NGZ_THEME.forest }}>
                                     {hasSig ? `✓ ${s.label}` : `✍ ${s.label}`}
                                   </Text>
                                 </TouchableOpacity>
                               );
                             })}
                           </View>
-                          <View style={{ flexDirection: 'row', gap: 8 }}>
+                          <View style={{ flexDirection: layout.width < 410 ? 'column' : 'row', gap: 8 }}>
                             <TouchableOpacity
                               onPress={() => void printPreSignDocument('proposal', selectedProposal)}
                               style={{
-                                flex: 1,
+                                flex: layout.width < 410 ? undefined : 1,
                                 backgroundColor: NGZ_THEME.forest,
                                 borderRadius: 12,
                                 paddingVertical: 11,
-                                paddingHorizontal: 8,
+                                paddingHorizontal: 10,
                                 alignItems: 'center',
                               }}
                             >
-                              <Text style={{ color: NGZ_THEME.lime, fontWeight: '900', fontSize: 12 }}>
+                              <Text numberOfLines={1} style={{ color: NGZ_THEME.lime, fontWeight: '900', fontSize: 12 }}>
                                 Pre-Sign Proposal (PDF)
                               </Text>
                             </TouchableOpacity>
                             <TouchableOpacity
                               onPress={() => void printPreSignDocument('agreement', selectedProposal)}
                               style={{
-                                flex: 1,
+                                flex: layout.width < 410 ? undefined : 1,
                                 backgroundColor: '#FFFFFF',
                                 borderWidth: 1.5,
                                 borderColor: NGZ_THEME.forest,
                                 borderRadius: 12,
                                 paddingVertical: 11,
-                                paddingHorizontal: 8,
+                                paddingHorizontal: 10,
                                 alignItems: 'center',
                               }}
                             >
-                              <Text style={{ color: NGZ_THEME.forest, fontWeight: '900', fontSize: 12 }}>
+                              <Text numberOfLines={1} style={{ color: NGZ_THEME.forest, fontWeight: '900', fontSize: 12 }}>
                                 Pre-Sign Agreement (PDF)
                               </Text>
                             </TouchableOpacity>
@@ -3527,15 +3575,19 @@ export default function App() {
 
                         {/* Uploaded KYC & Scanned Agreements List */}
                         <View style={styles.detailBox}>
-                          <Text style={styles.detailHeading}>KYC &amp; Agreement Documents ({propDocs.length})</Text>
+                          <Text style={styles.detailHeading}>KYC, Signatures &amp; Agreement Vault ({propDocs.length})</Text>
                           {propDocs.length === 0 ? (
                             <Text style={styles.cardSub}>No KYC or agreement files uploaded yet.</Text>
                           ) : (
                             <View style={{ gap: 8, marginTop: 4 }}>
                               {propDocs.map((d) => {
                                 const label = docLabelFor(d.doc_type, d.file_name);
-                                const cleanFile = d.file_name.replace(/^\[(ADMIN_SEALED_PROPOSAL|ADMIN_SEALED_AGREEMENT|ZM_RM_SIGNED_PROPOSAL|INVESTOR_SIGNED_PROPOSAL|INVESTOR_SIGNED_AGREEMENT|SIGNED_PROPOSAL|DRIVING_LICENSE|SIGNATURE)\]\s*/i, '');
+                                const cleanFile = d.file_name.replace(
+                                  /^\[(ADMIN_SEALED_PROPOSAL|ADMIN_SEALED_AGREEMENT|ZM_RM_SIGNED_PROPOSAL|INVESTOR_SIGNED_PROPOSAL|INVESTOR_SIGNED_AGREEMENT|SIGNED_PROPOSAL|SIGNATURE_INVESTOR|SIGNATURE_BDO|SIGNATURE_MANAGER|DRIVING_LICENSE|SIGNATURE)\]\s*/i,
+                                  ''
+                                );
                                 const isPdf = d.mime_type === 'application/pdf' || /\.pdf$/i.test(d.file_name);
+                                const isSvg = d.mime_type === 'image/svg+xml' || /\.svg$/i.test(d.file_name);
                                 const thumbUrl = docThumbUrls[d.b2_file_name];
                                 return (
                                   <TouchableOpacity
@@ -3558,32 +3610,41 @@ export default function App() {
                                       borderRadius: 12,
                                       paddingHorizontal: 10,
                                       paddingVertical: 8,
+                                      gap: 8,
                                     }}
                                   >
-                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
-                                      {!isPdf && thumbUrl ? (
+                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, minWidth: 0 }}>
+                                      {!isPdf && !isSvg && thumbUrl ? (
                                         <Image
                                           source={{ uri: thumbUrl }}
-                                          style={{ width: 46, height: 46, borderRadius: 8, backgroundColor: NGZ_THEME.creamAlt }}
+                                          style={{ width: 44, height: 44, borderRadius: 8, backgroundColor: NGZ_THEME.creamAlt }}
                                           resizeMode="cover"
                                         />
                                       ) : (
                                         <View
                                           style={{
-                                            width: 46,
-                                            height: 46,
+                                            width: 44,
+                                            height: 44,
                                             borderRadius: 8,
-                                            backgroundColor: isPdf ? NGZ_THEME.roseBg : NGZ_THEME.creamAlt,
+                                            backgroundColor: isPdf ? NGZ_THEME.roseBg : isSvg ? '#ECFDF5' : NGZ_THEME.creamAlt,
                                             alignItems: 'center',
                                             justifyContent: 'center',
                                           }}
                                         >
-                                          <FileText size={20} color={isPdf ? NGZ_THEME.roseInk : NGZ_THEME.forest} />
+                                          {isSvg ? (
+                                            <CheckCircle2 size={20} color="#16A34A" />
+                                          ) : (
+                                            <FileText size={20} color={isPdf ? NGZ_THEME.roseInk : NGZ_THEME.forest} />
+                                          )}
                                         </View>
                                       )}
-                                      <View style={{ flex: 1 }}>
-                                        <Text style={{ fontSize: 12.5, fontWeight: '800', color: NGZ_THEME.forest }}>{label}</Text>
-                                        <Text numberOfLines={1} style={{ fontSize: 11, color: NGZ_THEME.muted }}>{cleanFile}</Text>
+                                      <View style={{ flex: 1, minWidth: 0 }}>
+                                        <Text numberOfLines={1} style={{ fontSize: 12.5, fontWeight: '800', color: NGZ_THEME.forest }}>
+                                          {label}
+                                        </Text>
+                                        <Text numberOfLines={1} style={{ fontSize: 11, color: NGZ_THEME.muted }}>
+                                          {cleanFile}
+                                        </Text>
                                       </View>
                                     </View>
                                     <Text style={{ fontSize: 11, fontWeight: '800', color: NGZ_THEME.forest }}>VIEW →</Text>
@@ -3600,136 +3661,28 @@ export default function App() {
                           )}
 
                           {(isAdminUser || !isApprovedDeal) && (
-                            <>
+                            <View style={{ gap: 8, marginTop: 8 }}>
                               <TextInput
                                 placeholder="Custom document name (optional, e.g. Signed Page 1)"
                                 placeholderTextColor={NGZ_THEME.subtle}
                                 value={detailDocCustomName}
                                 onChangeText={setDetailDocCustomName}
-                                style={[styles.input, { paddingVertical: 8, marginTop: 8, fontSize: 12 }]}
+                                style={[styles.input, { paddingVertical: 8, fontSize: 12 }]}
                               />
-                              <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
-                                <TouchableOpacity
-                                  disabled={attachingProposalDoc}
-                                  onPress={() =>
-                                    void pickProposalAgreementPhoto(
-                                      true,
-                                      selectedProposal,
-                                      isAdminUser ? '[ADMIN_SEALED_AGREEMENT]' : '[INVESTOR_SIGNED_AGREEMENT]'
-                                    )
-                                  }
-                                  style={{
-                                    flex: 1,
-                                    flexDirection: 'row',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    gap: 6,
-                                    backgroundColor: NGZ_THEME.forest,
-                                    borderRadius: 10,
-                                    paddingVertical: 9,
-                                  }}
-                                >
-                                  <Camera size={14} color={NGZ_THEME.lime} />
-                                  <Text style={{ fontSize: 11, fontWeight: '800', color: NGZ_THEME.lime }}>
-                                    {attachingProposalDoc
-                                      ? 'Uploading...'
-                                      : isAdminUser
-                                      ? 'Snap Sealed Agreement'
-                                      : 'Snap Signed Agreement'}
-                                  </Text>
-                                </TouchableOpacity>
-                                <TouchableOpacity
-                                  disabled={attachingProposalDoc}
-                                  onPress={() =>
-                                    void pickProposalAgreementPhoto(
-                                      false,
-                                      selectedProposal,
-                                      isAdminUser ? '[ADMIN_SEALED_AGREEMENT]' : '[INVESTOR_SIGNED_AGREEMENT]'
-                                    )
-                                  }
-                                  style={{
-                                    flex: 1,
-                                    flexDirection: 'row',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    gap: 6,
-                                    backgroundColor: NGZ_THEME.creamAlt,
-                                    borderWidth: 1,
-                                    borderColor: NGZ_THEME.border,
-                                    borderRadius: 10,
-                                    paddingVertical: 9,
-                                  }}
-                                >
-                                  <Upload size={14} color={NGZ_THEME.forest} />
-                                  <Text style={{ fontSize: 11, fontWeight: '700', color: NGZ_THEME.ink }}>
-                                    {isAdminUser ? 'Upload Sealed Agreement' : 'Upload Signed Agreement'}
-                                  </Text>
-                                </TouchableOpacity>
-                              </View>
-                              <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
-                                <TouchableOpacity
-                                  disabled={attachingProposalDoc}
-                                  onPress={() =>
-                                    void pickProposalAgreementPhoto(
-                                      true,
-                                      selectedProposal,
-                                      isAdminUser ? '[ADMIN_SEALED_PROPOSAL]' : '[INVESTOR_SIGNED_PROPOSAL]'
-                                    )
-                                  }
-                                  style={{
-                                    flex: 1,
-                                    flexDirection: 'row',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    gap: 6,
-                                    backgroundColor: '#15803D',
-                                    borderRadius: 10,
-                                    paddingVertical: 9,
-                                  }}
-                                >
-                                  <Camera size={14} color="#FFFFFF" />
-                                  <Text style={{ fontSize: 11, fontWeight: '800', color: '#FFFFFF' }}>
-                                    {attachingProposalDoc
-                                      ? 'Uploading...'
-                                      : isAdminUser
-                                      ? 'Snap Sealed Proposal'
-                                      : 'Snap Signed Proposal'}
-                                  </Text>
-                                </TouchableOpacity>
-                                <TouchableOpacity
-                                  disabled={attachingProposalDoc}
-                                  onPress={() =>
-                                    void pickProposalAgreementPhoto(
-                                      false,
-                                      selectedProposal,
-                                      isAdminUser ? '[ADMIN_SEALED_PROPOSAL]' : '[INVESTOR_SIGNED_PROPOSAL]'
-                                    )
-                                  }
-                                  style={{
-                                    flex: 1,
-                                    flexDirection: 'row',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    gap: 6,
-                                    backgroundColor: '#ECFDF5',
-                                    borderWidth: 1,
-                                    borderColor: '#86EFAC',
-                                    borderRadius: 10,
-                                    paddingVertical: 9,
-                                  }}
-                                >
-                                  <Upload size={14} color="#15803D" />
-                                  <Text style={{ fontSize: 11, fontWeight: '700', color: '#14532D' }}>
-                                    {isAdminUser ? 'Upload Sealed Proposal' : 'Upload Signed Proposal'}
-                                  </Text>
-                                </TouchableOpacity>
-                              </View>
-                              {!isAdminUser && (
-                                <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
+
+                              <View style={{ gap: 4 }}>
+                                <Text style={{ fontSize: 10.5, fontWeight: '800', color: NGZ_THEME.forest }}>
+                                  {isAdminUser ? 'ADMIN SEALED AGREEMENT' : 'INVESTOR-SIGNED AGREEMENT'}
+                                </Text>
+                                <View style={{ flexDirection: 'row', gap: 8 }}>
                                   <TouchableOpacity
                                     disabled={attachingProposalDoc}
                                     onPress={() =>
-                                      void pickProposalAgreementPhoto(true, selectedProposal, '[ZM_RM_SIGNED_PROPOSAL]')
+                                      void pickProposalAgreementPhoto(
+                                        true,
+                                        selectedProposal,
+                                        isAdminUser ? '[ADMIN_SEALED_AGREEMENT]' : '[INVESTOR_SIGNED_AGREEMENT]'
+                                      )
                                     }
                                     style={{
                                       flex: 1,
@@ -3737,20 +3690,82 @@ export default function App() {
                                       alignItems: 'center',
                                       justifyContent: 'center',
                                       gap: 6,
-                                      backgroundColor: '#D97706',
+                                      backgroundColor: NGZ_THEME.forest,
                                       borderRadius: 10,
-                                      paddingVertical: 9,
+                                      paddingVertical: 10,
+                                    }}
+                                  >
+                                    <Camera size={14} color={NGZ_THEME.lime} />
+                                    <Text style={{ fontSize: 11.5, fontWeight: '800', color: NGZ_THEME.lime }}>
+                                      {attachingProposalDoc ? 'Uploading...' : 'Camera'}
+                                    </Text>
+                                  </TouchableOpacity>
+                                  <TouchableOpacity
+                                    disabled={attachingProposalDoc}
+                                    onPress={() =>
+                                      void pickProposalAgreementPhoto(
+                                        false,
+                                        selectedProposal,
+                                        isAdminUser ? '[ADMIN_SEALED_AGREEMENT]' : '[INVESTOR_SIGNED_AGREEMENT]'
+                                      )
+                                    }
+                                    style={{
+                                      flex: 1,
+                                      flexDirection: 'row',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      gap: 6,
+                                      backgroundColor: NGZ_THEME.creamAlt,
+                                      borderWidth: 1,
+                                      borderColor: NGZ_THEME.border,
+                                      borderRadius: 10,
+                                      paddingVertical: 10,
+                                    }}
+                                  >
+                                    <Upload size={14} color={NGZ_THEME.forest} />
+                                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: NGZ_THEME.ink }}>Gallery</Text>
+                                  </TouchableOpacity>
+                                </View>
+                              </View>
+
+                              <View style={{ gap: 4 }}>
+                                <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#15803D' }}>
+                                  {isAdminUser ? 'ADMIN SEALED PROPOSAL' : 'INVESTOR-SIGNED PROPOSAL'}
+                                </Text>
+                                <View style={{ flexDirection: 'row', gap: 8 }}>
+                                  <TouchableOpacity
+                                    disabled={attachingProposalDoc}
+                                    onPress={() =>
+                                      void pickProposalAgreementPhoto(
+                                        true,
+                                        selectedProposal,
+                                        isAdminUser ? '[ADMIN_SEALED_PROPOSAL]' : '[INVESTOR_SIGNED_PROPOSAL]'
+                                      )
+                                    }
+                                    style={{
+                                      flex: 1,
+                                      flexDirection: 'row',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      gap: 6,
+                                      backgroundColor: '#15803D',
+                                      borderRadius: 10,
+                                      paddingVertical: 10,
                                     }}
                                   >
                                     <Camera size={14} color="#FFFFFF" />
-                                    <Text style={{ fontSize: 11, fontWeight: '800', color: '#FFFFFF' }}>
-                                      {attachingProposalDoc ? 'Uploading...' : 'Snap ZM/RM Signed'}
+                                    <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#FFFFFF' }}>
+                                      {attachingProposalDoc ? 'Uploading...' : 'Camera'}
                                     </Text>
                                   </TouchableOpacity>
                                   <TouchableOpacity
                                     disabled={attachingProposalDoc}
                                     onPress={() =>
-                                      void pickProposalAgreementPhoto(false, selectedProposal, '[ZM_RM_SIGNED_PROPOSAL]')
+                                      void pickProposalAgreementPhoto(
+                                        false,
+                                        selectedProposal,
+                                        isAdminUser ? '[ADMIN_SEALED_PROPOSAL]' : '[INVESTOR_SIGNED_PROPOSAL]'
+                                      )
                                     }
                                     style={{
                                       flex: 1,
@@ -3758,21 +3773,71 @@ export default function App() {
                                       alignItems: 'center',
                                       justifyContent: 'center',
                                       gap: 6,
-                                      backgroundColor: '#FEF3C7',
+                                      backgroundColor: '#ECFDF5',
                                       borderWidth: 1,
-                                      borderColor: '#FDE68A',
+                                      borderColor: '#86EFAC',
                                       borderRadius: 10,
-                                      paddingVertical: 9,
+                                      paddingVertical: 10,
                                     }}
                                   >
-                                    <Upload size={14} color="#92400E" />
-                                    <Text style={{ fontSize: 11, fontWeight: '700', color: '#92400E' }}>
-                                      Upload ZM/RM Signed
-                                    </Text>
+                                    <Upload size={14} color="#15803D" />
+                                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#14532D' }}>Gallery</Text>
                                   </TouchableOpacity>
                                 </View>
+                              </View>
+
+                              {!isAdminUser && (
+                                <View style={{ gap: 4 }}>
+                                  <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#B45309' }}>
+                                    ZM / RM SIGNED PROPOSAL
+                                  </Text>
+                                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                                    <TouchableOpacity
+                                      disabled={attachingProposalDoc}
+                                      onPress={() =>
+                                        void pickProposalAgreementPhoto(true, selectedProposal, '[ZM_RM_SIGNED_PROPOSAL]')
+                                      }
+                                      style={{
+                                        flex: 1,
+                                        flexDirection: 'row',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        gap: 6,
+                                        backgroundColor: '#D97706',
+                                        borderRadius: 10,
+                                        paddingVertical: 10,
+                                      }}
+                                    >
+                                      <Camera size={14} color="#FFFFFF" />
+                                      <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#FFFFFF' }}>
+                                        {attachingProposalDoc ? 'Uploading...' : 'Camera'}
+                                      </Text>
+                                    </TouchableOpacity>
+                                    <TouchableOpacity
+                                      disabled={attachingProposalDoc}
+                                      onPress={() =>
+                                        void pickProposalAgreementPhoto(false, selectedProposal, '[ZM_RM_SIGNED_PROPOSAL]')
+                                      }
+                                      style={{
+                                        flex: 1,
+                                        flexDirection: 'row',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        gap: 6,
+                                        backgroundColor: '#FEF3C7',
+                                        borderWidth: 1,
+                                        borderColor: '#FDE68A',
+                                        borderRadius: 10,
+                                        paddingVertical: 10,
+                                      }}
+                                    >
+                                      <Upload size={14} color="#92400E" />
+                                      <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#92400E' }}>Gallery</Text>
+                                    </TouchableOpacity>
+                                  </View>
+                                </View>
                               )}
-                            </>
+                            </View>
                           )}
                         </View>
 
@@ -5657,13 +5722,41 @@ export default function App() {
         onClose={() => setSigPadTarget(null)}
         onSave={(svgMarkup) => {
           if (!sigPadTarget) return;
+          const { proposalId, role, title } = sigPadTarget;
           setDrawnSigsByProposal((prev) => ({
             ...prev,
-            [sigPadTarget.proposalId]: {
-              ...(prev[sigPadTarget.proposalId] || {}),
-              [sigPadTarget.role]: svgMarkup,
+            [proposalId]: {
+              ...(prev[proposalId] || {}),
+              [role]: svgMarkup,
             },
           }));
+          const propObj = proposals.find((pr) => pr.id === proposalId);
+          if (propObj && currentUser) {
+            void saveMobileProposalSignatureToCloud({
+              proposalId: propObj.id,
+              proposalNo: propObj.proposal_no,
+              investorId: propObj.investor_id,
+              role,
+              svgMarkup,
+              uploadedBy: currentUser.id,
+              existingDocs: investorDocuments,
+            })
+              .then((savedDoc) => {
+                setInvestorDocuments((prev) => [
+                  savedDoc,
+                  ...prev.filter((d) => d.id !== savedDoc.id),
+                ]);
+                void loadLiveCloud(currentUser.id);
+              })
+              .catch((err) => {
+                Alert.alert(
+                  'Signature Cloud Sync Warning',
+                  `Signature saved locally for ${title}, but cloud upload to Admin failed: ${
+                    err instanceof Error ? err.message : 'Network error'
+                  }`
+                );
+              });
+          }
         }}
       />
     </SafeAreaView>

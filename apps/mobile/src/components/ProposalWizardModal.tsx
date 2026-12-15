@@ -1,5 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Alert, Image, Modal, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import {
+  Alert,
+  Image,
+  Modal,
+  ScrollView,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import { AlertTriangle, Camera, RefreshCw, Search, Trash2, X } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
 import {
@@ -18,10 +28,15 @@ import {
   type UserProfile,
 } from '@novagreen/shared';
 import { supabaseMobile } from '../supabase';
-import { uploadMobileVaultFile } from '../vaultStorage';
+import {
+  saveMobileProposalSignatureToCloud,
+  uploadMobileVaultFile,
+  type MobileSignatureRole,
+} from '../vaultStorage';
 import { executeMobileDirectDelete } from '../directWorkflow';
 import { sendMobileDirectEmail, sendMobileDirectSms } from '../mobileNotifications';
 import { NGZ_THEME } from '../theme';
+import { SignaturePadModal, type DrawnSignaturesMap } from './SignaturePadModal';
 
 const MOBILE_PROP_KYC_KINDS: Array<{ key: string; label: string; docType: DocType; prefix?: string }> = [
   { key: 'nic_front', label: 'NIC Front', docType: 'nic_front' },
@@ -29,7 +44,7 @@ const MOBILE_PROP_KYC_KINDS: Array<{ key: string; label: string; docType: DocTyp
   { key: 'driving_license', label: 'Driving License', docType: 'other', prefix: '[DRIVING_LICENSE] ' },
   { key: 'passport', label: 'Passport', docType: 'passport' },
   { key: 'photo', label: 'Investor Photo', docType: 'photo' },
-  { key: 'signature', label: 'Signature', docType: 'other', prefix: '[SIGNATURE] ' },
+  { key: 'signature', label: 'Signature Photo', docType: 'other', prefix: '[SIGNATURE] ' },
   { key: 'signed_agreement', label: 'Signed Agreement', docType: 'signed_agreement' },
 ];
 
@@ -66,8 +81,13 @@ export function ProposalWizardModal({
   maxWidth,
   onSubmitted,
 }: ProposalWizardModalProps) {
+  const { width: winWidth } = useWindowDimensions();
+  const isPhone = winWidth < 580;
+  const isNarrowPhone = winWidth < 400;
+
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [busy, setBusy] = useState(false);
+  const [busyLabel, setBusyLabel] = useState('');
 
   // Step 1: Investor search / selection / inline creation
   const [investorMode, setInvestorMode] = useState<'existing' | 'new'>(investors.length > 0 ? 'existing' : 'new');
@@ -98,12 +118,14 @@ export function ProposalWizardModal({
   const [initPayMethod, setInitPayMethod] = useState<'Cash' | 'Bank Transfer' | 'Cheque' | 'Other'>('Cash');
   const [initPayRef, setInitPayRef] = useState('');
 
-  // Step 3: Multi-Doc KYC Upload & Existing KYC Reuse
+  // Step 3: Multi-Doc KYC Upload, Digital Signatures & Existing KYC Reuse
   const [selectedDocKind, setSelectedDocKind] = useState(MOBILE_PROP_KYC_KINDS[0]);
   const [showRedoExistingKyc, setShowRedoExistingKyc] = useState(false);
   const [kycUploads, setKycUploads] = useState<
     Array<{ uri: string; docType: DocType; label: string; prefix?: string; name: string; customName?: string; replaceDocId?: string }>
   >([]);
+  const [wizardSigs, setWizardSigs] = useState<DrawnSignaturesMap>({});
+  const [wizSigTarget, setWizSigTarget] = useState<{ role: MobileSignatureRole; title: string } | null>(null);
 
   useEffect(() => {
     if (visible) {
@@ -162,6 +184,7 @@ export function ProposalWizardModal({
 
   const resetAndClose = () => {
     setStep(1);
+    setBusyLabel('');
     setInvestorSearch('');
     setNewInvName('');
     setNewInvNic('');
@@ -178,6 +201,8 @@ export function ProposalWizardModal({
     setNewInvBankAccNo('');
     setShowRedoExistingKyc(false);
     setKycUploads([]);
+    setWizardSigs({});
+    setWizSigTarget(null);
     onClose();
   };
 
@@ -326,6 +351,18 @@ export function ProposalWizardModal({
       const submitterRegion = regions.find((r) => r.id === resolvedRegionId);
       const resolvedZoneId = currentUser.zone_id || submitterRegion?.zone_id || null;
 
+      const sigCandidates: Array<{ role: MobileSignatureRole; label: string; svg?: string }> = [
+        { role: 'investorSvg', label: 'Investor Signature', svg: wizardSigs.investorSvg },
+        { role: 'bdoSvg', label: 'BDO Signature', svg: wizardSigs.bdoSvg },
+        { role: 'managerSvg', label: 'BM/RM/ZM Signature', svg: wizardSigs.managerSvg },
+      ];
+      const sigEntries = sigCandidates.filter(
+        (s): s is { role: MobileSignatureRole; label: string; svg: string } => Boolean(s.svg)
+      );
+
+      const hasDeferredUploads = kycUploads.length > 0 || sigEntries.length > 0;
+      setBusyLabel(hasDeferredUploads ? 'Creating proposal record...' : 'Saving proposal...');
+
       const { data: propRow, error: propErr } = await supabaseMobile
         .from('proposals')
         .insert({
@@ -344,7 +381,8 @@ export function ProposalWizardModal({
           start_date: start.toISOString().slice(0, 10),
           maturity_date: mat.toISOString().slice(0, 10),
           approval_mode: 'direct_to_admin',
-          status: submitMode === 'draft' ? 'draft' : 'pending_admin',
+          // Wait until compressed KYC & signatures upload cleanly before appearing as pending_admin to Admin
+          status: submitMode === 'submit' && !hasDeferredUploads ? 'pending_admin' : 'draft',
           bdo_commission_pct: pl?.bdo_commission_pct ?? 9.0,
           bm_commission_pct: pl?.bm_commission_pct ?? 3.5,
           rm_commission_pct: pl?.rm_commission_pct ?? 1.5,
@@ -415,8 +453,12 @@ export function ProposalWizardModal({
         } catch {}
       }
 
-      if (kycUploads.length > 0 && sessionToken) {
-        for (const item of kycUploads) {
+      if (hasDeferredUploads) {
+        setBusyLabel(
+          `Uploading ${kycUploads.length} file(s) & ${sigEntries.length} signature(s)...`
+        );
+
+        const kycJobs = kycUploads.map(async (item) => {
           const customBase = item.customName?.trim();
           const uploadName = customBase
             ? /\.[a-z0-9]{2,5}$/i.test(customBase)
@@ -432,9 +474,10 @@ export function ProposalWizardModal({
             docType: item.docType,
             sessionToken,
           });
+          const uploadedExt = upJson.mimeType === 'image/webp' ? '.webp' : '.jpg';
           const displayBase = customBase ? uploadName.replace(/\.[^/.]+$/, '') : upJson.originalName;
-          const storedName = `${item.prefix || ''}${customBase ? `${displayBase}.webp` : upJson.originalName}`;
-          await supabaseMobile.from('investor_documents').insert({
+          const storedName = `${item.prefix || ''}${customBase ? `${displayBase}${uploadedExt}` : upJson.originalName}`;
+          const { error: docInsErr } = await supabaseMobile.from('investor_documents').insert({
             investor_id: targetInvId,
             proposal_id: propRow.id,
             doc_type: item.docType,
@@ -446,17 +489,48 @@ export function ProposalWizardModal({
             file_size: upJson.contentLength,
             uploaded_by: currentUser.id,
           });
-          if (item.replaceDocId) {
+          if (docInsErr) {
+            throw new Error(`Document save failed (${item.label}): ${docInsErr.message}`);
+          }
+          if (item.replaceDocId && sessionToken) {
             await executeMobileDirectDelete({
               entityType: 'investor_document',
               id: item.replaceDocId,
               sessionToken,
             }).catch(() => {});
           }
+        });
+
+        const sigJobs = sigEntries.map((sig) =>
+          saveMobileProposalSignatureToCloud({
+            proposalId: propRow.id,
+            proposalNo: propNo,
+            investorId: targetInvId,
+            role: sig.role,
+            svgMarkup: sig.svg,
+            uploadedBy: currentUser.id,
+          })
+        );
+
+        await Promise.all([...kycJobs, ...sigJobs]);
+
+        if (submitMode === 'submit') {
+          setBusyLabel('Sending to Admin...');
+          const { error: promoteErr } = await supabaseMobile
+            .from('proposals')
+            .update({ status: 'pending_admin' })
+            .eq('id', propRow.id);
+          if (promoteErr) {
+            throw new Error(`Documents saved, but status update failed: ${promoteErr.message}`);
+          }
         }
       }
 
-      if (submitMode === 'submit') {
+      if (submitMode === 'submit' && sessionToken) {
+        const attachmentSummary = [
+          ...kycUploads.map((k) => `${k.customName?.trim() || k.label}: ${k.name}`),
+          ...sigEntries.map((s) => s.label),
+        ].join(', ');
         void sendMobileDirectEmail({
           sessionToken,
           eventType: 'proposal_submitted',
@@ -466,8 +540,8 @@ export function ProposalWizardModal({
           referenceNo: propNo,
           investorOrVendor: targetInvName,
           amount: Number(principal),
-          documentName: kycUploads.map((k) => `${k.customName?.trim() || k.label}: ${k.name}`).join(', ') || undefined,
-          notes: `Submitted via Android App (${pl?.name || 'Custom Plan'})`,
+          documentName: attachmentSummary || undefined,
+          notes: `Submitted via Android App (${pl?.name || 'Custom Plan'}) • ${kycUploads.length} KYC doc(s), ${sigEntries.length} digital signature(s)`,
         });
       }
 
@@ -475,42 +549,72 @@ export function ProposalWizardModal({
       Alert.alert(
         submitMode === 'draft' ? 'Saved as Draft' : 'Proposal Submitted',
         submitMode === 'draft'
-          ? `Proposal ${propNo} saved as Draft. Open it from the DRAFT tab to print Pre-Sign Proposal & Agreement, collect signatures, upload, and submit to Admin.`
-          : `Proposal ${propNo} sent to admins & notifications dispatched.`
+          ? `Proposal ${propNo} saved as Draft with ${kycUploads.length} document(s) & ${sigEntries.length} signature(s).`
+          : `Proposal ${propNo}, ${kycUploads.length} KYC document(s), and ${sigEntries.length} signature(s) uploaded to Admin.`
       );
       resetAndClose();
     } catch (err: unknown) {
       Alert.alert('Submission Failed', err instanceof Error ? err.message : 'Unable to submit proposal');
     } finally {
       setBusy(false);
+      setBusyLabel('');
     }
   };
 
   return (
     <Modal visible={visible} animationType="slide" transparent>
-      <View style={{ flex: 1, backgroundColor: 'rgba(13,74,31,0.55)', justifyContent: 'center', alignItems: 'center', padding: 14 }}>
-        <View style={{ width: '100%', maxWidth, maxHeight: '92%', backgroundColor: NGZ_THEME.card, borderRadius: 24, overflow: 'hidden', borderWidth: 1, borderColor: NGZ_THEME.border }}>
-          <View style={{ backgroundColor: NGZ_THEME.forest, paddingHorizontal: 18, paddingVertical: 14, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-            <View>
-              <Text style={{ color: NGZ_THEME.lime, fontSize: 10.5, fontWeight: '800', letterSpacing: 1 }}>
+      <View
+        style={{
+          flex: 1,
+          backgroundColor: 'rgba(13,74,31,0.55)',
+          justifyContent: 'center',
+          alignItems: 'center',
+          padding: isPhone ? 8 : 14,
+        }}
+      >
+        <View
+          style={{
+            width: '100%',
+            maxWidth,
+            maxHeight: isPhone ? '95%' : '92%',
+            backgroundColor: NGZ_THEME.card,
+            borderRadius: isPhone ? 18 : 24,
+            overflow: 'hidden',
+            borderWidth: 1,
+            borderColor: NGZ_THEME.border,
+          }}
+        >
+          <View
+            style={{
+              backgroundColor: NGZ_THEME.forest,
+              paddingHorizontal: isPhone ? 14 : 18,
+              paddingVertical: isPhone ? 12 : 14,
+              flexDirection: 'row',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 8,
+            }}
+          >
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: NGZ_THEME.lime, fontSize: 10, fontWeight: '800', letterSpacing: 0.8 }}>
                 STEP {step} OF 3 • NEW INVESTMENT PROPOSAL
               </Text>
-              <Text style={{ color: '#FFFFFF', fontSize: 15.5, fontWeight: '800', marginTop: 2 }}>
-                {step === 1 ? 'Select or Register Investor' : step === 2 ? 'Plan, Principal & Returns' : 'Attach KYC & Send to Admins'}
+              <Text style={{ color: '#FFFFFF', fontSize: isPhone ? 14.5 : 15.5, fontWeight: '800', marginTop: 2 }} numberOfLines={1}>
+                {step === 1 ? 'Select or Register Investor' : step === 2 ? 'Plan, Principal & Returns' : 'Attach KYC, Signatures & Submit'}
               </Text>
             </View>
-            <TouchableOpacity onPress={resetAndClose}>
+            <TouchableOpacity onPress={resetAndClose} style={{ padding: 4 }}>
               <X size={20} color="#FFFFFF" />
             </TouchableOpacity>
           </View>
 
-          <View style={{ flexDirection: 'row', gap: 6, paddingHorizontal: 18, paddingTop: 12 }}>
+          <View style={{ flexDirection: 'row', gap: 6, paddingHorizontal: isPhone ? 14 : 18, paddingTop: 10 }}>
             {[1, 2, 3].map((s) => (
               <View key={s} style={{ flex: 1, height: 5, borderRadius: 99, backgroundColor: step >= s ? NGZ_THEME.forest : NGZ_THEME.creamAlt }} />
             ))}
           </View>
 
-          <ScrollView contentContainerStyle={{ padding: 18, gap: 11 }} keyboardShouldPersistTaps="handled">
+          <ScrollView contentContainerStyle={{ padding: isPhone ? 13 : 18, gap: 11 }} keyboardShouldPersistTaps="handled">
             {step === 1 && (
               <>
                 <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -732,9 +836,9 @@ export function ProposalWizardModal({
                   <View style={{ flexDirection: 'row', gap: 6 }}>
                     {(
                       [
-                        { id: 'not_paid' as const, label: 'Not Paid Yet' },
-                        { id: 'part' as const, label: 'Part Payment' },
-                        { id: 'full' as const, label: 'Full Payment' },
+                        { id: 'not_paid' as const, label: isNarrowPhone ? 'Not Paid' : 'Not Paid Yet' },
+                        { id: 'part' as const, label: isNarrowPhone ? 'Part Pay' : 'Part Payment' },
+                        { id: 'full' as const, label: isNarrowPhone ? 'Full Pay' : 'Full Payment' },
                       ]
                     ).map((opt) => (
                       <TouchableOpacity
@@ -746,15 +850,20 @@ export function ProposalWizardModal({
                         }}
                         style={{
                           flex: 1,
-                          paddingVertical: 8,
+                          paddingVertical: 9,
+                          paddingHorizontal: 4,
                           borderRadius: 10,
                           alignItems: 'center',
+                          justifyContent: 'center',
                           backgroundColor: initPayStatus === opt.id ? NGZ_THEME.forest : '#FFFFFF',
                           borderWidth: 1,
                           borderColor: initPayStatus === opt.id ? NGZ_THEME.forest : NGZ_THEME.border,
                         }}
                       >
-                        <Text style={{ fontSize: 11, fontWeight: '800', color: initPayStatus === opt.id ? NGZ_THEME.lime : NGZ_THEME.ink }}>
+                        <Text
+                          numberOfLines={1}
+                          style={{ fontSize: isNarrowPhone ? 10.5 : 11, fontWeight: '800', color: initPayStatus === opt.id ? NGZ_THEME.lime : NGZ_THEME.ink }}
+                        >
                           {opt.label}
                         </Text>
                       </TouchableOpacity>
@@ -933,19 +1042,39 @@ export function ProposalWizardModal({
                       })}
                     </ScrollView>
 
-                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                    <View style={{ flexDirection: isNarrowPhone ? 'column' : 'row', gap: 8 }}>
                       <TouchableOpacity
                         onPress={() => void captureKycPhoto(true)}
-                        style={{ flex: 1, flexDirection: 'row', gap: 6, backgroundColor: NGZ_THEME.lime, borderRadius: 14, paddingVertical: 12, alignItems: 'center', justifyContent: 'center' }}
+                        style={{
+                          flex: isNarrowPhone ? undefined : 1.35,
+                          flexDirection: 'row',
+                          gap: 6,
+                          backgroundColor: NGZ_THEME.lime,
+                          borderRadius: 14,
+                          paddingVertical: 12,
+                          paddingHorizontal: 10,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
                       >
                         <Camera size={16} color={NGZ_THEME.forest} />
-                        <Text style={{ fontSize: 12.5, fontWeight: '800', color: NGZ_THEME.forest }}>Camera ({selectedDocKind.label})</Text>
+                        <Text numberOfLines={1} style={{ fontSize: 12.5, fontWeight: '800', color: NGZ_THEME.forest }}>
+                          Camera ({selectedDocKind.label})
+                        </Text>
                       </TouchableOpacity>
                       <TouchableOpacity
                         onPress={() => void captureKycPhoto(false)}
-                        style={{ flex: 1, backgroundColor: NGZ_THEME.creamAlt, borderRadius: 14, paddingVertical: 12, alignItems: 'center', justifyContent: 'center' }}
+                        style={{
+                          flex: isNarrowPhone ? undefined : 1,
+                          backgroundColor: NGZ_THEME.creamAlt,
+                          borderRadius: 14,
+                          paddingVertical: 12,
+                          paddingHorizontal: 10,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
                       >
-                        <Text style={{ fontSize: 12.5, fontWeight: '700', color: NGZ_THEME.ink }}>Gallery</Text>
+                        <Text style={{ fontSize: 12.5, fontWeight: '700', color: NGZ_THEME.ink }}>Pick from Gallery</Text>
                       </TouchableOpacity>
                     </View>
 
@@ -969,7 +1098,7 @@ export function ProposalWizardModal({
                               style={{ width: 38, height: 38, borderRadius: 8, backgroundColor: '#FFFFFF' }}
                               resizeMode="cover"
                             />
-                            <View style={{ flex: 1, gap: 3 }}>
+                            <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
                               <Text numberOfLines={1} style={{ fontSize: 12, fontWeight: '800', color: NGZ_THEME.forest }}>
                                 {item.label}{item.replaceDocId ? ' (Replacing)' : ''}
                               </Text>
@@ -980,7 +1109,7 @@ export function ProposalWizardModal({
                                     prev.map((row, i) => (i === idx ? { ...row, customName: txt } : row))
                                   )
                                 }
-                                placeholder={`Custom name (${item.name})`}
+                                placeholder="Custom label (optional)"
                                 placeholderTextColor={NGZ_THEME.subtle}
                                 style={{
                                   fontSize: 11.5,
@@ -990,111 +1119,189 @@ export function ProposalWizardModal({
                                   borderColor: NGZ_THEME.border,
                                   borderRadius: 7,
                                   paddingHorizontal: 7,
-                                  paddingVertical: 3,
+                                  paddingVertical: 4,
                                 }}
                               />
                             </View>
-                            <TouchableOpacity
-                              onPress={() => promptPickOrRedo(`Re-do ${item.label}`, { replaceIndex: idx })}
-                              style={{
-                                flexDirection: 'row',
-                                alignItems: 'center',
-                                gap: 3,
-                                backgroundColor: '#FFFFFF',
-                                borderWidth: 1,
-                                borderColor: NGZ_THEME.border,
-                                paddingHorizontal: 8,
-                                paddingVertical: 5,
-                                borderRadius: 8,
-                              }}
-                            >
-                              <RefreshCw size={12} color={NGZ_THEME.forest} />
-                              <Text style={{ fontSize: 10.5, fontWeight: '800', color: NGZ_THEME.forest }}>Re-do</Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity
-                              onPress={() => setKycUploads((prev) => prev.filter((_, i) => i !== idx))}
-                              style={{ padding: 4 }}
-                            >
-                              <Trash2 size={15} color={NGZ_THEME.roseInk} />
-                            </TouchableOpacity>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                              <TouchableOpacity
+                                onPress={() => promptPickOrRedo(`Re-do ${item.label}`, { replaceIndex: idx })}
+                                style={{
+                                  flexDirection: 'row',
+                                  alignItems: 'center',
+                                  gap: 3,
+                                  backgroundColor: '#FFFFFF',
+                                  borderWidth: 1,
+                                  borderColor: NGZ_THEME.border,
+                                  paddingHorizontal: 7,
+                                  paddingVertical: 6,
+                                  borderRadius: 8,
+                                }}
+                              >
+                                <RefreshCw size={12} color={NGZ_THEME.forest} />
+                                <Text style={{ fontSize: 10.5, fontWeight: '800', color: NGZ_THEME.forest }}>Re-do</Text>
+                              </TouchableOpacity>
+                              <TouchableOpacity
+                                onPress={() => setKycUploads((prev) => prev.filter((_, i) => i !== idx))}
+                                style={{ padding: 5 }}
+                              >
+                                <Trash2 size={15} color={NGZ_THEME.roseInk} />
+                              </TouchableOpacity>
+                            </View>
                           </View>
                         ))}
                       </View>
                     )}
                   </>
                 )}
+
+                {/* Digital Finger Signatures (Synced Directly to Admin & Embedded in PDFs) */}
+                <View style={{ backgroundColor: '#F0FDF4', borderRadius: 14, padding: 11, borderWidth: 1, borderColor: '#BBF7D0', gap: 8 }}>
+                  <Text style={{ fontSize: 11, fontWeight: '900', color: NGZ_THEME.forest }}>
+                    DIGITAL SIGNATURES (OPTIONAL — SYNCED TO ADMIN)
+                  </Text>
+                  <Text style={{ fontSize: 11, color: NGZ_THEME.muted, lineHeight: 15 }}>
+                    Tap below to capture Investor, BDO, or Manager signatures directly on screen. They upload automatically to Admin Approval.
+                  </Text>
+                  <View style={{ flexDirection: isNarrowPhone ? 'column' : 'row', flexWrap: 'wrap', gap: 6 }}>
+                    {(
+                      [
+                        { role: 'investorSvg' as const, label: 'Sign Investor', title: 'Investor / Proposer Signature' },
+                        { role: 'bdoSvg' as const, label: 'Sign BDO', title: 'BDO Signature' },
+                        { role: 'managerSvg' as const, label: 'Sign BM/RM/ZM', title: 'Manager (BM / RM / ZM) Signature' },
+                      ] as const
+                    ).map((s) => {
+                      const signed = Boolean(wizardSigs[s.role]);
+                      return (
+                        <TouchableOpacity
+                          key={s.role}
+                          onPress={() => setWizSigTarget({ role: s.role, title: s.title })}
+                          style={{
+                            flex: isNarrowPhone ? undefined : 1,
+                            minWidth: isNarrowPhone ? undefined : 100,
+                            backgroundColor: signed ? '#DCFCE7' : '#FFFFFF',
+                            borderWidth: 1,
+                            borderColor: signed ? '#16A34A' : '#86EFAC',
+                            borderRadius: 10,
+                            paddingVertical: 9,
+                            paddingHorizontal: 8,
+                            alignItems: 'center',
+                          }}
+                        >
+                          <Text numberOfLines={1} style={{ fontSize: 11.5, fontWeight: '800', color: NGZ_THEME.forest }}>
+                            {signed ? `✓ ${s.label} (Ready)` : `✍ ${s.label}`}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </View>
               </>
             )}
 
-            <View style={{ flexDirection: 'row', gap: 10, marginTop: 8 }}>
-              {step > 1 && (
-                <TouchableOpacity onPress={() => setStep((s) => (s - 1) as 1 | 2)} style={{ flex: 1, backgroundColor: NGZ_THEME.creamAlt, borderRadius: 14, paddingVertical: 13, alignItems: 'center' }}>
-                  <Text style={{ fontWeight: '700', color: NGZ_THEME.ink }}>← Back</Text>
-                </TouchableOpacity>
-              )}
+            {busy && Boolean(busyLabel) && (
+              <View style={{ backgroundColor: '#ECFDF5', borderRadius: 10, paddingVertical: 8, paddingHorizontal: 12, borderWidth: 1, borderColor: '#A7F3D0' }}>
+                <Text style={{ fontSize: 11.5, fontWeight: '800', color: NGZ_THEME.forest, textAlign: 'center' }}>
+                  {busyLabel}
+                </Text>
+              </View>
+            )}
+
+            <View style={{ gap: 8, marginTop: 6 }}>
               {step < 3 ? (
-                <TouchableOpacity
-                  onPress={() => {
-                    if (step === 1 && investorMode === 'new') {
-                      if (!newInvName.trim() || !newInvNic.trim() || !newInvPhone.trim()) {
-                        Alert.alert('Missing Investor Info', 'Enter Name, NIC, and Phone or select an existing investor.');
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  {step > 1 && (
+                    <TouchableOpacity onPress={() => setStep((s) => (s - 1) as 1 | 2)} style={{ flex: 1, backgroundColor: NGZ_THEME.creamAlt, borderRadius: 14, paddingVertical: 13, alignItems: 'center' }}>
+                      <Text style={{ fontWeight: '700', color: NGZ_THEME.ink }}>← Back</Text>
+                    </TouchableOpacity>
+                  )}
+                  <TouchableOpacity
+                    onPress={() => {
+                      if (step === 1 && investorMode === 'new') {
+                        if (!newInvName.trim() || !newInvNic.trim() || !newInvPhone.trim()) {
+                          Alert.alert('Missing Investor Info', 'Enter Name, NIC, and Phone or select an existing investor.');
+                          return;
+                        }
+                        if (duplicateMatch) {
+                          Alert.alert('Duplicate Investor Blocked', duplicateMatch.message);
+                          return;
+                        }
+                      }
+                      if (step === 1 && investorMode === 'existing' && !selectedInvestorId) {
+                        Alert.alert('Select Investor', 'Choose an investor from the list.');
                         return;
                       }
-                      if (duplicateMatch) {
-                        Alert.alert('Duplicate Investor Blocked', duplicateMatch.message);
-                        return;
-                      }
-                    }
-                    if (step === 1 && investorMode === 'existing' && !selectedInvestorId) {
-                      Alert.alert('Select Investor', 'Choose an investor from the list.');
-                      return;
-                    }
-                    setStep((s) => (s + 1) as 2 | 3);
-                  }}
-                  style={{ flex: 1.5, backgroundColor: NGZ_THEME.forest, borderRadius: 14, paddingVertical: 13, alignItems: 'center' }}
-                >
-                  <Text style={{ fontWeight: '800', color: NGZ_THEME.lime }}>Continue Step →</Text>
-                </TouchableOpacity>
+                      setStep((s) => (s + 1) as 2 | 3);
+                    }}
+                    style={{ flex: 1.6, backgroundColor: NGZ_THEME.forest, borderRadius: 14, paddingVertical: 13, alignItems: 'center' }}
+                  >
+                    <Text style={{ fontWeight: '800', color: NGZ_THEME.lime }}>Continue Step →</Text>
+                  </TouchableOpacity>
+                </View>
               ) : (
-                <View style={{ flex: 2, flexDirection: 'row', gap: 8 }}>
+                <View style={{ flexDirection: isPhone ? 'column-reverse' : 'row', gap: 8 }}>
                   <TouchableOpacity
                     disabled={busy}
-                    onPress={() => void handleSubmit('draft')}
+                    onPress={() => setStep(2)}
                     style={{
-                      flex: 1,
-                      backgroundColor: NGZ_THEME.amberBg,
-                      borderWidth: 1,
-                      borderColor: '#F59E0B',
+                      flex: isPhone ? undefined : 0.85,
+                      backgroundColor: NGZ_THEME.creamAlt,
                       borderRadius: 14,
-                      paddingVertical: 13,
+                      paddingVertical: 12,
                       alignItems: 'center',
                     }}
                   >
-                    <Text style={{ fontWeight: '800', color: NGZ_THEME.amberInk, fontSize: 12.5 }}>
-                      {busy ? 'Saving...' : 'Save as Draft'}
-                    </Text>
+                    <Text style={{ fontWeight: '700', color: NGZ_THEME.ink }}>← Back to Plan</Text>
                   </TouchableOpacity>
-                  <TouchableOpacity
-                    disabled={busy}
-                    onPress={() => void handleSubmit('submit')}
-                    style={{
-                      flex: 1.15,
-                      backgroundColor: NGZ_THEME.lime,
-                      borderRadius: 14,
-                      paddingVertical: 13,
-                      alignItems: 'center',
-                    }}
-                  >
-                    <Text style={{ fontWeight: '900', color: NGZ_THEME.forest, fontSize: 12.5 }}>
-                      {busy ? 'Submitting...' : 'Submit to Admin'}
-                    </Text>
-                  </TouchableOpacity>
+                  <View style={{ flex: isPhone ? undefined : 2, flexDirection: 'row', gap: 8 }}>
+                    <TouchableOpacity
+                      disabled={busy}
+                      onPress={() => void handleSubmit('draft')}
+                      style={{
+                        flex: 1,
+                        backgroundColor: NGZ_THEME.amberBg,
+                        borderWidth: 1,
+                        borderColor: '#F59E0B',
+                        borderRadius: 14,
+                        paddingVertical: 13,
+                        alignItems: 'center',
+                      }}
+                    >
+                      <Text numberOfLines={1} style={{ fontWeight: '800', color: NGZ_THEME.amberInk, fontSize: 12.5 }}>
+                        {busy ? 'Saving...' : 'Save as Draft'}
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      disabled={busy}
+                      onPress={() => void handleSubmit('submit')}
+                      style={{
+                        flex: 1.15,
+                        backgroundColor: NGZ_THEME.lime,
+                        borderRadius: 14,
+                        paddingVertical: 13,
+                        alignItems: 'center',
+                      }}
+                    >
+                      <Text numberOfLines={1} style={{ fontWeight: '900', color: NGZ_THEME.forest, fontSize: 12.5 }}>
+                        {busy ? 'Uploading...' : 'Submit to Admin'}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
                 </View>
               )}
             </View>
           </ScrollView>
         </View>
       </View>
+      <SignaturePadModal
+        visible={Boolean(wizSigTarget)}
+        title={wizSigTarget?.title || 'Draw Signature'}
+        onClose={() => setWizSigTarget(null)}
+        onSave={(svgMarkup) => {
+          if (!wizSigTarget) return;
+          setWizardSigs((prev) => ({ ...prev, [wizSigTarget.role]: svgMarkup }));
+        }}
+      />
     </Modal>
   );
 }

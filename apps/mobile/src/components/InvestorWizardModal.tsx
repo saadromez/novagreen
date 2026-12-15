@@ -1,5 +1,15 @@
 import React, { useMemo, useState } from 'react';
-import { Alert, Image, Modal, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import {
+  Alert,
+  Image,
+  Modal,
+  ScrollView,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import { AlertTriangle, Camera, RefreshCw, Trash2, X } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { findDuplicateInvestor, type DocType, type Investor } from '@novagreen/shared';
@@ -44,6 +54,8 @@ export function InvestorWizardModal({
   onSelectExistingInvestor,
   onCreated,
 }: InvestorWizardModalProps) {
+  const { width: winWidth } = useWindowDimensions();
+  const isPhone = winWidth < 580;
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [busy, setBusy] = useState(false);
 
@@ -197,31 +209,35 @@ export function InvestorWizardModal({
       if (error || !created) throw new Error(error?.message || 'Unable to register investor');
 
       if (kycFiles.length > 0 && sessionToken) {
-        const savedNames: string[] = [];
-        for (const docItem of kycFiles) {
-          const up = await uploadMobileVaultFile({
-            uri: docItem.uri,
-            name: docItem.name,
-            mimeType: 'image/jpeg',
-            category: 'kyc',
-            entityId: created.id,
-            docType: docItem.docType,
-            sessionToken,
-          });
-          const storedName = `${docItem.prefix || ''}${up.originalName}`;
-          savedNames.push(docItem.label);
-          await supabaseMobile.from('investor_documents').insert({
-            investor_id: created.id,
-            doc_type: docItem.docType,
-            file_name: storedName,
-            b2_file_id: up.fileId,
-            b2_file_name: up.fileName,
-            b2_bucket: up.bucketName,
-            mime_type: up.mimeType,
-            file_size: up.contentLength,
-            uploaded_by: userId,
-          });
-        }
+        const savedNames = kycFiles.map((d) => d.label);
+        await Promise.all(
+          kycFiles.map(async (docItem) => {
+            const up = await uploadMobileVaultFile({
+              uri: docItem.uri,
+              name: docItem.name,
+              mimeType: 'image/jpeg',
+              category: 'kyc',
+              entityId: created.id,
+              docType: docItem.docType,
+              sessionToken,
+            });
+            const storedName = `${docItem.prefix || ''}${up.originalName}`;
+            const { error: docErr } = await supabaseMobile.from('investor_documents').insert({
+              investor_id: created.id,
+              doc_type: docItem.docType,
+              file_name: storedName,
+              b2_file_id: up.fileId,
+              b2_file_name: up.fileName,
+              b2_bucket: up.bucketName,
+              mime_type: up.mimeType,
+              file_size: up.contentLength,
+              uploaded_by: userId,
+            });
+            if (docErr) {
+              throw new Error(`Document save failed (${docItem.label}): ${docErr.message}`);
+            }
+          })
+        );
         void sendMobileDirectEmail({
           sessionToken,
           eventType: 'document_uploaded',
@@ -262,14 +278,14 @@ export function InvestorWizardModal({
 
   return (
     <Modal visible={visible} animationType="slide" transparent>
-      <View style={{ flex: 1, backgroundColor: 'rgba(13,74,31,0.55)', justifyContent: 'center', alignItems: 'center', padding: 14 }}>
-        <View style={{ width: '100%', maxWidth, maxHeight: '92%', backgroundColor: NGZ_THEME.card, borderRadius: 24, overflow: 'hidden', borderWidth: 1, borderColor: NGZ_THEME.border }}>
-          <View style={{ backgroundColor: NGZ_THEME.forest, paddingHorizontal: 18, paddingVertical: 14, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-            <View>
-              <Text style={{ color: NGZ_THEME.lime, fontSize: 10.5, fontWeight: '800', letterSpacing: 1 }}>
+      <View style={{ flex: 1, backgroundColor: 'rgba(13,74,31,0.55)', justifyContent: 'center', alignItems: 'center', padding: isPhone ? 8 : 14 }}>
+        <View style={{ width: '100%', maxWidth, maxHeight: isPhone ? '95%' : '92%', backgroundColor: NGZ_THEME.card, borderRadius: isPhone ? 18 : 24, overflow: 'hidden', borderWidth: 1, borderColor: NGZ_THEME.border }}>
+          <View style={{ backgroundColor: NGZ_THEME.forest, paddingHorizontal: isPhone ? 14 : 18, paddingVertical: isPhone ? 12 : 14, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: NGZ_THEME.lime, fontSize: 10, fontWeight: '800', letterSpacing: 0.8 }}>
                 STEP {step} OF 3 • ADD INVESTOR
               </Text>
-              <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '800', marginTop: 2 }}>
+              <Text style={{ color: '#FFFFFF', fontSize: isPhone ? 14.5 : 16, fontWeight: '800', marginTop: 2 }} numberOfLines={1}>
                 {step === 1 ? 'Personal & Contact Details' : step === 2 ? 'Nominee & Bank Account' : 'KYC Photo & Confirmation'}
               </Text>
             </View>
@@ -279,7 +295,7 @@ export function InvestorWizardModal({
           </View>
 
           {/* Step Indicator Bar */}
-          <View style={{ flexDirection: 'row', gap: 6, paddingHorizontal: 18, paddingTop: 12 }}>
+          <View style={{ flexDirection: 'row', gap: 6, paddingHorizontal: isPhone ? 14 : 18, paddingTop: 10 }}>
             {[1, 2, 3].map((s) => (
               <View
                 key={s}

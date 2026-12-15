@@ -991,6 +991,22 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
               const termRec = terminatedMap[p.id];
               const agrNo = agreementMap[p.id];
               const paySummary = summarizeProposalPayments(Number(p.principal_amount), paymentsMap[p.id]);
+              const propRowDocs = investorDocuments.filter(
+                (d) =>
+                  (d.investor_id === p.investor_id || d.proposal_id === p.id) &&
+                  !d.file_name.startsWith('[PAYOUT_RECEIPT:')
+              );
+              const sigDocCount = propRowDocs.filter((d) =>
+                /^\[(SIGNATURE_INVESTOR|SIGNATURE_BDO|SIGNATURE_MANAGER|SIGNATURE)\]/i.test(d.file_name)
+              ).length;
+              const signedDocCount = propRowDocs.filter(
+                (d) =>
+                  d.doc_type === 'signed_agreement' ||
+                  /^\[(ADMIN_SEALED_PROPOSAL|ADMIN_SEALED_AGREEMENT|ZM_RM_SIGNED_PROPOSAL|INVESTOR_SIGNED_PROPOSAL|INVESTOR_SIGNED_AGREEMENT|SIGNED_PROPOSAL)\]/i.test(
+                    d.file_name
+                  )
+              ).length;
+              const kycDocCount = propRowDocs.length - sigDocCount - signedDocCount;
               return (
                 <tr key={p.id} className="hover:bg-slate-50/70">
                   <td className="py-3.5 px-4">
@@ -1037,6 +1053,31 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                         {p.status.replace('_', ' ')}
                       </span>
                     )}
+                    <div className="flex flex-wrap items-center gap-1 mt-1.5">
+                      {propRowDocs.length > 0 ? (
+                        <>
+                          {kycDocCount > 0 && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-bold">
+                              {kycDocCount} KYC
+                            </span>
+                          )}
+                          {sigDocCount > 0 && (
+                            <span className="px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-800 text-[10px] font-bold">
+                              {sigDocCount} Sig{sigDocCount > 1 ? 's' : ''}
+                            </span>
+                          )}
+                          {signedDocCount > 0 && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold">
+                              {signedDocCount} Signed Doc
+                            </span>
+                          )}
+                        </>
+                      ) : (
+                        <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px] font-semibold">
+                          No Docs Yet
+                        </span>
+                      )}
+                    </div>
                   </td>
                   <td className="py-3.5 px-4 text-right whitespace-nowrap">
                     <div className="inline-flex items-center gap-1.5">
@@ -2019,6 +2060,9 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                 if (rawName.startsWith('[INVESTOR_SIGNED_PROPOSAL]') || rawName.startsWith('[SIGNED_PROPOSAL]'))
                   return 'Investor-Signed Proposal';
                 if (rawName.startsWith('[INVESTOR_SIGNED_AGREEMENT]')) return 'Investor-Signed Agreement';
+                if (rawName.startsWith('[SIGNATURE_INVESTOR]')) return 'Investor Digital Signature';
+                if (rawName.startsWith('[SIGNATURE_BDO]')) return 'BDO Digital Signature';
+                if (rawName.startsWith('[SIGNATURE_MANAGER]')) return 'BM / RM / ZM Signature';
                 if (rawName.startsWith('[DRIVING_LICENSE]')) return 'Driving License';
                 if (rawName.startsWith('[SIGNATURE]')) return 'Investor Signature';
                 const labels: Record<string, string> = {
@@ -2034,9 +2078,30 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
               };
               const cleanDocFilename = (rawName: string) =>
                 rawName.replace(
-                  /^\[(ADMIN_SEALED_PROPOSAL|ADMIN_SEALED_AGREEMENT|ZM_RM_SIGNED_PROPOSAL|INVESTOR_SIGNED_PROPOSAL|INVESTOR_SIGNED_AGREEMENT|SIGNED_PROPOSAL|DRIVING_LICENSE|SIGNATURE)\]\s*/i,
+                  /^\[(ADMIN_SEALED_PROPOSAL|ADMIN_SEALED_AGREEMENT|ZM_RM_SIGNED_PROPOSAL|INVESTOR_SIGNED_PROPOSAL|INVESTOR_SIGNED_AGREEMENT|SIGNED_PROPOSAL|SIGNATURE_INVESTOR|SIGNATURE_BDO|SIGNATURE_MANAGER|DRIVING_LICENSE|SIGNATURE)\]\s*/i,
                   ''
                 );
+
+              const digitalSigSlots = [
+                {
+                  key: 'investor',
+                  label: 'Investor / Proposer Signature',
+                  doc:
+                    visibleDocs.find((d) => d.file_name.startsWith('[SIGNATURE_INVESTOR]')) ||
+                    visibleDocs.find((d) => d.file_name.startsWith('[SIGNATURE]')),
+                },
+                {
+                  key: 'bdo',
+                  label: 'BDO Signature',
+                  doc: visibleDocs.find((d) => d.file_name.startsWith('[SIGNATURE_BDO]')),
+                },
+                {
+                  key: 'manager',
+                  label: 'Manager (BM / RM / ZM) Signature',
+                  doc: visibleDocs.find((d) => d.file_name.startsWith('[SIGNATURE_MANAGER]')),
+                },
+              ];
+              const hasAnyDigitalSig = digitalSigSlots.some((s) => Boolean(s.doc));
 
               return (
                 <div className="p-6 space-y-5">
@@ -2069,6 +2134,63 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                           Mutual Terms: {selectedProposal.mutual_terms_note}
                         </div>
                       )}
+                    </div>
+                  </div>
+
+                  {/* Mobile / Field Captured Digital Signatures Summary */}
+                  <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/40 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-xs font-bold uppercase text-[#0D4A1F]">
+                        Field / Mobile Digital Signatures ({digitalSigSlots.filter((s) => Boolean(s.doc)).length} / 3 Captured)
+                      </div>
+                      <span className="text-[11px] font-semibold text-slate-500">
+                        {hasAnyDigitalSig ? 'Synced from Field App' : 'No digital pad signatures uploaded yet'}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      {digitalSigSlots.map((slot) => {
+                        const sigUrl = slot.doc ? docUrlMap[slot.doc.id] : undefined;
+                        return (
+                          <div
+                            key={slot.key}
+                            className={`rounded-xl border p-2.5 flex flex-col justify-between ${
+                              slot.doc ? 'bg-white border-emerald-300' : 'bg-slate-50/70 border-slate-200 border-dashed'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1 mb-1.5">
+                              <span className="text-[11px] font-bold text-slate-700">{slot.label}</span>
+                              {slot.doc ? (
+                                <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9.5px] font-extrabold">
+                                  SIGNED ✓
+                                </span>
+                              ) : (
+                                <span className="px-1.5 py-0.5 rounded bg-slate-200 text-slate-500 text-[9.5px] font-bold">
+                                  PENDING
+                                </span>
+                              )}
+                            </div>
+                            {slot.doc && sigUrl ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleOpenSignedDoc(
+                                    slot.doc!.b2_file_name,
+                                    `${slot.label} — ${selectedProposal.proposal_no}`,
+                                    cleanDocFilename(slot.doc!.file_name)
+                                  )
+                                }
+                                className="h-14 w-full bg-slate-50 rounded-lg border border-slate-100 flex items-center justify-center p-1 hover:border-[#0D4A1F] cursor-pointer"
+                              >
+                                <img src={sigUrl} alt={slot.label} className="max-h-full max-w-full object-contain" />
+                              </button>
+                            ) : (
+                              <div className="h-14 w-full rounded-lg flex items-center justify-center text-[11px] text-slate-400">
+                                {slot.doc ? 'Loading signature...' : 'Not signed on device'}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
 
@@ -2238,6 +2360,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                           const label = formatDocBadge(d.doc_type, d.file_name);
                           const cleanName = cleanDocFilename(d.file_name);
                           const isPdf = d.mime_type === 'application/pdf' || /\.pdf$/i.test(d.file_name);
+                          const isSvg = d.mime_type === 'image/svg+xml' || /\.svg$/i.test(d.file_name);
                           const thumbUrl = docUrlMap[d.id];
                           return (
                             <div
@@ -2258,7 +2381,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                                   <img
                                     src={thumbUrl}
                                     alt={label}
-                                    className="w-full h-full object-cover group-hover:scale-105 transition"
+                                    className={`w-full h-full ${isSvg ? 'object-contain p-2' : 'object-cover'} group-hover:scale-105 transition`}
                                   />
                                 ) : (
                                   <div className="flex flex-col items-center justify-center text-slate-400 gap-1">

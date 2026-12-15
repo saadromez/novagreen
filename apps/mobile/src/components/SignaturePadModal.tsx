@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Modal, PanResponder, Text, TouchableOpacity, View } from 'react-native';
+import { Modal, PanResponder, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { NGZ_THEME } from '../theme';
 
@@ -16,6 +16,10 @@ export function SignaturePadModal(props: {
   onSave: (svgMarkup: string) => void;
 }) {
   const { visible, title, onClose, onSave } = props;
+  const { width } = useWindowDimensions();
+  const padWidth = Math.min(320, Math.max(230, Math.floor(width - 78)));
+  const padHeight = Math.round((padWidth / 320) * 180);
+
   const [paths, setPaths] = useState<string[]>([]);
   const [currentPath, setCurrentPath] = useState<string>('');
   const currentRef = useRef<string>('');
@@ -64,7 +68,7 @@ export function SignaturePadModal(props: {
           `<path d="${d}" stroke="#0f172a" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round" />`
       )
       .join('');
-    const svgMarkup = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" style="width:150px;height:52px;display:block;">${svgPaths}</svg>`;
+    const svgMarkup = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${padWidth} ${padHeight}" style="width:150px;height:52px;display:block;">${svgPaths}</svg>`;
     onSave(svgMarkup);
     handleClear();
     onClose();
@@ -78,36 +82,38 @@ export function SignaturePadModal(props: {
           backgroundColor: 'rgba(6, 27, 18, 0.72)',
           alignItems: 'center',
           justifyContent: 'center',
-          padding: 18,
+          padding: 12,
         }}
       >
         <View
           style={{
             width: '100%',
-            maxWidth: 370,
+            maxWidth: 380,
             backgroundColor: '#FFFFFF',
             borderRadius: 20,
-            padding: 16,
+            padding: 15,
             gap: 12,
             borderWidth: 1,
             borderColor: NGZ_THEME.border,
           }}
         >
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-            <Text style={{ fontSize: 15, fontWeight: '900', color: NGZ_THEME.forest }}>{title}</Text>
-            <TouchableOpacity onPress={onClose}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+            <Text style={{ fontSize: 14.5, fontWeight: '900', color: NGZ_THEME.forest, flex: 1 }} numberOfLines={1}>
+              {title}
+            </Text>
+            <TouchableOpacity onPress={onClose} style={{ paddingHorizontal: 6, paddingVertical: 4 }}>
               <Text style={{ fontSize: 13, fontWeight: '800', color: NGZ_THEME.muted }}>Close</Text>
             </TouchableOpacity>
           </View>
-          <Text style={{ fontSize: 11.5, color: NGZ_THEME.muted }}>
-            Sign inside the box below using your finger. It will be embedded directly onto the Pre-Sign Proposal &amp; Agreement PDF.
+          <Text style={{ fontSize: 11.5, color: NGZ_THEME.muted, lineHeight: 16 }}>
+            Sign inside the box below using your finger. It syncs straight to Admin &amp; embeds onto the Proposal / Agreement PDFs.
           </Text>
 
           <View
             {...panResponder.panHandlers}
             style={{
-              width: 320,
-              height: 180,
+              width: padWidth,
+              height: padHeight,
               alignSelf: 'center',
               backgroundColor: '#F8FAFC',
               borderWidth: 1.5,
@@ -117,7 +123,7 @@ export function SignaturePadModal(props: {
               overflow: 'hidden',
             }}
           >
-            <Svg width="100%" height="100%" viewBox="0 0 320 180">
+            <Svg width="100%" height="100%" viewBox={`0 0 ${padWidth} ${padHeight}`}>
               {paths.map((d, i) => (
                 <Path
                   key={i}
