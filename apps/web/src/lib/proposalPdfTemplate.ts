@@ -31,6 +31,9 @@ export interface ProposalTemplateFillParams {
   status?: string;
   paymentMethod?: 'Cash' | 'Cheque';
   zmRmSignatureNote?: string;
+  dataCheckedBy?: string;
+  dataEnteredBy?: string;
+  approvedByName?: string;
 }
 
 const INK = rgb(0.06, 0.1, 0.16);
@@ -57,16 +60,16 @@ function drawCharGrid(opts: {
 }
 
 function drawCheckMark(page: PDFPage, x: number, y: number, font: PDFFont) {
-  // Draw a crisp 'X' or diagonal checkmark inside a 13x13 box at (x, y)
+  // Draw a crisp checkmark squarely centered inside a 13x13 box
   page.drawLine({
-    start: { x: x + 2.5, y: y + 6.5 },
-    end: { x: x + 5.5, y: y + 3 },
+    start: { x: x + 2.5, y: y + 1.2 },
+    end: { x: x + 5.2, y: y - 1.8 },
     thickness: 1.6,
     color: FOREST,
   });
   page.drawLine({
-    start: { x: x + 5.5, y: y + 3 },
-    end: { x: x + 11, y: y + 10.5 },
+    start: { x: x + 5.2, y: y - 1.8 },
+    end: { x: x + 10.5, y: y + 4.8 },
     thickness: 1.6,
     color: FOREST,
   });
@@ -215,10 +218,10 @@ export async function generateExactProposalPdfBytes(
 
   // 02. Details of Nominee (Row 1)
   if (params.nomineeName) {
-    p1.drawText(params.nomineeName.toUpperCase().slice(0, 44), { x: 38, y: 303, size: 8.8, font: boldFont, color: INK });
-    p1.drawText((params.nomineeNic || '—').toUpperCase(), { x: 324, y: 303, size: 8.8, font, color: INK });
-    p1.drawText((params.nomineeRelationship || '—').toUpperCase(), { x: 452, y: 303, size: 8.8, font, color: INK });
-    p1.drawText('100%', { x: 547, y: 303, size: 8.8, font: boldFont, color: INK });
+    p1.drawText(params.nomineeName.toUpperCase().slice(0, 44), { x: 38, y: 298, size: 8.8, font: boldFont, color: INK });
+    p1.drawText((params.nomineeNic || '—').toUpperCase(), { x: 324, y: 298, size: 8.8, font, color: INK });
+    p1.drawText((params.nomineeRelationship || '—').toUpperCase(), { x: 452, y: 298, size: 8.8, font, color: INK });
+    p1.drawText('100%', { x: 547, y: 298, size: 8.8, font: boldFont, color: INK });
   }
 
   // 03. Details of Cultivation Investment
@@ -235,7 +238,7 @@ export async function generateExactProposalPdfBytes(
   if (isGold) drawCheckMark(p1, 511, 193, boldFont);
   if (isOther) {
     drawCheckMark(p1, 511, 171, boldFont);
-    p1.drawText((params.planName || '').slice(0, 18), { x: 420, y: 174, size: 7.8, font: boldFont, color: INK });
+    p1.drawText((params.planName || '').slice(0, 22), { x: 416, y: 170, size: 7.4, font: boldFont, color: INK });
   }
 
   // 3.2 Investment Period (Years)
@@ -243,7 +246,7 @@ export async function generateExactProposalPdfBytes(
     params.tenureMonths % 12 === 0
       ? String(params.tenureMonths / 12)
       : (params.tenureMonths / 12).toFixed(1);
-  p1.drawText(yearsStr, { x: 221, y: 124, size: 9.5, font: boldFont, color: INK });
+  p1.drawText(yearsStr, { x: 229, y: 119, size: 9.5, font: boldFont, color: INK });
 
   // 3.3 Payment Method & 3.4 Single Installment
   if (params.paymentMethod === 'Cheque') {
@@ -351,17 +354,29 @@ export async function generateExactProposalPdfBytes(
     p2.drawText(params.zmRmSignatureNote.slice(0, 34), { x: 184, y: 80, size: 8.0, font: boldFont, color: FOREST });
   }
 
-  // FOR HEAD OFFICE USE ONLY
-  if (params.status === 'approved') {
-    const hoCenterX = 490;
-    const drawHoLabel = (txt: string, y: number, color = FOREST) => {
-      const w = boldFont.widthOfTextAtSize(txt, 8.5);
-      p2.drawText(txt, { x: hoCenterX - w / 2, y, size: 8.5, font: boldFont, color });
-    };
-    drawHoLabel('VERIFIED', 200, INK);
-    drawHoLabel('ENTERED', 150, INK);
-    drawHoLabel('APPROVED & SCHEDULED', 96, FOREST);
-  }
+  // FOR HEAD OFFICE USE ONLY (display real staff names, auto-fitted cleanly inside each white box)
+  const hoCenterX = 490;
+  const hoMaxW = 122;
+  const drawHoLabel = (rawTxt: string, y: number, color = FOREST) => {
+    const txt = rawTxt.trim().toUpperCase();
+    if (!txt) return;
+    let size = 8.4;
+    while (size > 6.0 && boldFont.widthOfTextAtSize(txt, size) > hoMaxW) {
+      size -= 0.4;
+    }
+    const w = boldFont.widthOfTextAtSize(txt, size);
+    p2.drawText(txt, { x: hoCenterX - w / 2, y, size, font: boldFont, color });
+  };
+
+  const enteredName = params.dataEnteredBy || params.advisorName || (params.status === 'approved' ? 'ENTERED' : '');
+  const checkedName =
+    params.dataCheckedBy || (params.status === 'approved' ? params.approvedByName || 'VERIFIED' : '');
+  const approvedName =
+    params.status === 'approved' ? params.approvedByName || 'APPROVED & SCHEDULED' : '';
+
+  if (checkedName) drawHoLabel(checkedName, 200, INK);
+  if (enteredName) drawHoLabel(enteredName, 150, INK);
+  if (approvedName) drawHoLabel(approvedName, 96, FOREST);
 
   return await pdfDoc.save();
 }

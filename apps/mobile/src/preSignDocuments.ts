@@ -1,6 +1,7 @@
 import QRCode from 'qrcode';
 import {
   buildOfficialSinhalaAgreementContent,
+  DISTRICT_BY_CODE,
   expandSinhalaRuns,
   formatAgreementLongDate,
   formatLKR,
@@ -312,9 +313,10 @@ export async function buildMobilePreSignAgreementHtml(params: {
   branch?: Branch;
   bdo?: UserProfile;
   agreementNo?: string;
+  executionTown?: string;
   signatures?: MobilePreSignSignatures;
 }): Promise<string> {
-  const { proposal, investor, nominees, plan, agreementNo, signatures } = params;
+  const { proposal, investor, nominees, plan, branch, agreementNo, executionTown, signatures } = params;
   const principal = Number(proposal.principal_amount || 0);
   const annualRate = Number(proposal.annual_interest_rate || 0);
   const tenureMonths = Math.max(1, Number(proposal.tenure_months || 12));
@@ -419,6 +421,7 @@ export async function buildMobilePreSignAgreementHtml(params: {
     investorName: invName,
     startDate,
     tenureMonths,
+    executionTown: executionTown || DISTRICT_BY_CODE[branch?.district_code || '']?.name || undefined,
   });
 
   const sigSlotHtml = signatures?.investorSvg

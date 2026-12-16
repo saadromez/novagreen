@@ -91,6 +91,7 @@ export function ProposalWizardModal({
   const [busy, setBusy] = useState(false);
   const [busyLabel, setBusyLabel] = useState('');
   const [sendSms, setSendSms] = useState(true);
+  const [agreementDistrict, setAgreementDistrict] = useState('');
 
   // Step 1: Investor search / selection / inline creation
   const [investorMode, setInvestorMode] = useState<'existing' | 'new'>(investors.length > 0 ? 'existing' : 'new');
@@ -474,6 +475,31 @@ export function ProposalWizardModal({
           updated_at: new Date().toISOString(),
         });
       } catch {}
+
+      // Persist Agreement District / Execution Town if entered
+      const cleanDistrict = agreementDistrict.trim();
+      if (cleanDistrict) {
+        try {
+          const { data: cfRow } = await supabaseMobile
+            .from('system_settings')
+            .select('value')
+            .eq('key', 'agreement_custom_fields_map')
+            .maybeSingle();
+          const prevCf =
+            cfRow?.value && typeof cfRow.value === 'object'
+              ? (cfRow.value as Record<string, Record<string, unknown>>)
+              : {};
+          await supabaseMobile.from('system_settings').upsert({
+            key: 'agreement_custom_fields_map',
+            value: {
+              ...prevCf,
+              [propRow.id]: { ...(prevCf[propRow.id] || {}), executionTown: cleanDistrict },
+            },
+            updated_by: currentUser.id,
+            updated_at: new Date().toISOString(),
+          });
+        } catch {}
+      }
 
       if (hasDeferredUploads) {
         setBusyLabel(
@@ -933,6 +959,19 @@ export function ProposalWizardModal({
                       />
                     </View>
                   )}
+
+                  <View style={{ marginTop: 4, gap: 4 }}>
+                    <Text style={{ fontSize: 11, fontWeight: '800', color: NGZ_THEME.forest }}>
+                      AGREEMENT DISTRICT / EXECUTION TOWN (OPTIONAL)
+                    </Text>
+                    <TextInput
+                      placeholder="e.g. Ratnapura, Colombo, Balangoda, Kandy..."
+                      placeholderTextColor={NGZ_THEME.subtle}
+                      value={agreementDistrict}
+                      onChangeText={setAgreementDistrict}
+                      style={[inpStyle, { backgroundColor: '#FFFFFF' }]}
+                    />
+                  </View>
                 </View>
               </>
             )}

@@ -168,6 +168,7 @@ export default function App() {
   const [terminatedMap, setTerminatedMap] = useState<Record<string, { netRefundable?: number; reason?: string }>>({});
   const [paymentsMap, setPaymentsMap] = useState<Record<string, Array<{ id: string; receiptNo: string; amount: number; paymentKind: string; paidAt: string; paymentMethod: string; referenceNo?: string | null; notes?: string | null; receivedBy?: string }>>>({});
   const [smsPrefsMap, setSmsPrefsMap] = useState<Record<string, boolean>>({});
+  const [customFieldsMap, setCustomFieldsMap] = useState<Record<string, { executionTown?: string }>>({});
   const [mobilePayOpen, setMobilePayOpen] = useState(false);
   const [mobilePayKind, setMobilePayKind] = useState<'investment_capital' | 'capital_handover'>('investment_capital');
   const [mobilePayAmount, setMobilePayAmount] = useState('');
@@ -456,7 +457,7 @@ export default function App() {
         }
       }
 
-      const nativeAppVer = '1.2.13';
+      const nativeAppVer = '1.2.14';
       const storedDeltaVer = (await AsyncStorage.getItem('ng_mobile_delta_ver')) || nativeAppVer;
       const cmpVer = (a: string, b: string) => {
         const pa = a.split('.').map((n) => parseInt(n, 10) || 0);
@@ -641,7 +642,7 @@ export default function App() {
       supabaseMobile
         .from('system_settings')
         .select('key, value')
-        .in('key', ['agreement_number_map', 'terminated_agreements_map', 'proposal_payments_map', 'proposal_sms_prefs_map']),
+        .in('key', ['agreement_number_map', 'terminated_agreements_map', 'proposal_payments_map', 'proposal_sms_prefs_map', 'agreement_custom_fields_map']),
     ]);
 
     const currentProfile = (profRes.data as UserProfile) || null;
@@ -753,6 +754,8 @@ export default function App() {
           setPaymentsMap(row.value as Record<string, Array<{ id: string; receiptNo: string; amount: number; paymentKind: string; paidAt: string; paymentMethod: string }>>);
         } else if (row.key === 'proposal_sms_prefs_map' && row.value && typeof row.value === 'object') {
           setSmsPrefsMap(row.value as Record<string, boolean>);
+        } else if (row.key === 'agreement_custom_fields_map' && row.value && typeof row.value === 'object') {
+          setCustomFieldsMap(row.value as Record<string, { executionTown?: string }>);
         }
       }
     }
@@ -1224,6 +1227,7 @@ export default function App() {
             branch: br,
             bdo: bdoUser,
             agreementNo: agrNo,
+            executionTown: customFieldsMap[prop.id]?.executionTown,
             signatures: drawnSigs,
           });
     const jobName =

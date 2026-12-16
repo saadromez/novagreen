@@ -43,6 +43,8 @@ import {
   type TerminationPolicyConfig,
   type TerminationSettlementRecord,
   summarizeProposalPayments,
+  DISTRICT_BY_CODE,
+  SRI_LANKA_DISTRICTS,
 } from '@novagreen/shared';
 import { useApp } from '@/components/AppProvider';
 import { getSupabaseBrowser } from '@/lib/supabase';
@@ -128,6 +130,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
   const [paymentsMap, setPaymentsMap] = useState<Record<string, InvestmentPaymentRecord[]>>({});
   const [smsPrefsMap, setSmsPrefsMap] = useState<Record<string, boolean>>({});
   const [createSendSms, setCreateSendSms] = useState(true);
+  const [agreementDistrict, setAgreementDistrict] = useState('');
   const [actionSendSms, setActionSendSms] = useState(true);
 
   // Investment Capital Payment (Full / Partial) & Handover Recorder State
@@ -267,7 +270,10 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
       securityText:
         saved.securityText ||
         'Land as security will be provided based on total payment amount (as per Agreement Clauses 07–11).',
-      executionTown: saved.executionTown || 'Moratuwa / Balangoda',
+      executionTown:
+        saved.executionTown ||
+        DISTRICT_BY_CODE[branches.find((b) => b.id === p.branch_id)?.district_code || '']?.name ||
+        'Moratuwa / Balangoda',
     });
     setShowAgrEditor((v) => !v);
   };
@@ -584,6 +590,19 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
         const nextPrefs = await saveProposalSmsPref(sb, propData.id, createSendSms);
         setSmsPrefsMap(nextPrefs);
       } catch {}
+
+      const effectiveDistrict =
+        agreementDistrict.trim() ||
+        DISTRICT_BY_CODE[submitterBranch?.district_code || '']?.name ||
+        '';
+      if (effectiveDistrict) {
+        try {
+          const nextCustom = await saveAgreementCustomFields(sb, propData.id, {
+            executionTown: effectiveDistrict,
+          });
+          setCustomFieldsMap(nextCustom);
+        } catch {}
+      }
 
       // Record optional Part or Full Payment received at Proposal creation via /api/proposals/payments
       const paidNowNum =
@@ -1807,6 +1826,32 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                     </div>
                   </div>
 
+                  {/* Agreement District / Execution Town */}
+                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
+                    <label className="block text-xs font-extrabold uppercase text-[#0D4A1F]">
+                      Agreement District / Execution Town (Optional)
+                    </label>
+                    <input
+                      list="ngz-sri-lanka-districts"
+                      placeholder={
+                        DISTRICT_BY_CODE[branches.find((b) => b.id === currentUser?.branch_id)?.district_code || '']?.name
+                          ? `Default: ${DISTRICT_BY_CODE[branches.find((b) => b.id === currentUser?.branch_id)?.district_code || '']?.name} (or type/select another district/town)`
+                          : 'Select or type District / Town (e.g. Ratnapura, Colombo, Balangoda)...'
+                      }
+                      value={agreementDistrict}
+                      onChange={(e) => setAgreementDistrict(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm"
+                    />
+                    <datalist id="ngz-sri-lanka-districts">
+                      {SRI_LANKA_DISTRICTS.map((d) => (
+                        <option key={d.code} value={d.name} />
+                      ))}
+                    </datalist>
+                    <div className="text-[11px] text-slate-500">
+                      Printed on the Legal Agreement execution clause (you can also edit it later via Customize Highlighted Fields).
+                    </div>
+                  </div>
+
                   {/* 05. Optional Investment Payment Received at Proposal */}
                   <div className="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2514,6 +2559,9 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                           const br = branches.find((b) => b.id === selectedProposal.branch_id);
                           const reg = regions.find((r) => r.id === selectedProposal.region_id);
                           const zn = zones.find((z) => z.id === selectedProposal.zone_id);
+                          const submittedByUser =
+                            users.find((u) => u.id === selectedProposal.submitted_by) || advisor;
+                          const approvedByUser = users.find((u) => u.id === selectedProposal.approved_by);
                           const agrNo = await ensureAgreementNoForProposal(selectedProposal);
                           await exportNGZProposalPdf({
                             proposalNo: selectedProposal.proposal_no,
@@ -2553,6 +2601,9 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                             zmRmSignatureNote: docs.some((d) => d.file_name.startsWith('[ZM_RM_SIGNED_PROPOSAL]'))
                               ? 'Signed / Endorsed by ZM / RM (On File)'
                               : undefined,
+                            dataEnteredBy: submittedByUser?.full_name || advisor?.full_name,
+                            dataCheckedBy: approvedByUser?.full_name,
+                            approvedByName: approvedByUser?.full_name,
                           });
                         }}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0D4A1F] text-[#C4E344] text-xs font-bold cursor-pointer"
@@ -2570,6 +2621,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                         type="button"
                         onClick={async () => {
                           const planObj = plans.find((pl) => pl.id === selectedProposal.plan_id);
+                          const br = branches.find((b) => b.id === selectedProposal.branch_id);
                           const agrNo = await ensureAgreementNoForProposal(selectedProposal);
                           const custom = customFieldsMap[selectedProposal.id] || {};
                           await exportNGZAgreementSchedulePdf({
@@ -2596,7 +2648,8 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                             dueDayLabel: custom.dueDayLabel,
                             allocatedExtent: custom.allocatedExtent,
                             securityText: custom.securityText,
-                            executionTown: custom.executionTown,
+                            executionTown:
+                              custom.executionTown || DISTRICT_BY_CODE[br?.district_code || '']?.name || undefined,
                           });
                         }}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold cursor-pointer"
