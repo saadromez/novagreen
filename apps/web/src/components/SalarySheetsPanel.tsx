@@ -49,6 +49,7 @@ export interface PayrollExtraItem {
 
 export interface StaffSalaryEntry {
   staffId: string;
+  epfNumber?: string;
   basicSalary: number;
   commission25th: number;
   columnAmounts: Record<string, number>;
@@ -67,10 +68,15 @@ export interface StoredSalarySheet {
 }
 
 const DEFAULT_PAYROLL_COLUMNS: PayrollCustomColumn[] = [
-  { id: 'col_fuel', label: 'Fuel & Travel Allowance', kind: 'earning' },
-  { id: 'col_bonus', label: 'Performance Bonus', kind: 'earning' },
+  { id: 'col_vehicle', label: 'Vehicle Allowance', kind: 'earning' },
+  { id: 'col_fuel', label: 'Fuel Allowance', kind: 'earning' },
+  { id: 'col_target', label: 'Target Allowance', kind: 'earning' },
+  { id: 'col_entertainment', label: 'Entertainment Allowance', kind: 'earning' },
+  { id: 'col_incentive', label: 'Incentive', kind: 'earning' },
   { id: 'col_epf', label: 'EPF (8%)', kind: 'deduction' },
-  { id: 'col_adv', label: 'Advance / Deduction', kind: 'deduction' },
+  { id: 'col_welfare', label: 'Welfare', kind: 'deduction' },
+  { id: 'col_paye', label: 'PAYE', kind: 'deduction' },
+  { id: 'col_wht', label: 'WHT', kind: 'deduction' },
 ];
 
 function prevMonthStr(ym: string): string {
@@ -782,30 +788,42 @@ export function SalarySheetsPanel() {
 
   const handlePrintPayslip = (u: UserProfile) => {
     const t = computeStaffRowTotals(u);
+
+    // Order Earnings to match Imanthi_Aug.pdf exact template:
+    // Basic Pay -> Allowances (Vehicle, Fuel, Target, Entertainment, etc.) -> Commission -> Incentive -> extra items
+    const nonIncentiveEarnings = earningCols.filter((c) => !/incentive/i.test(c.label));
+    const incentiveEarnings = earningCols.filter((c) => /incentive/i.test(c.label));
+
     const earningsList: Array<{ label: string; amount: number }> = [
-      { label: 'Basic Salary (10th Payroll)', amount: t.basic },
-      ...(t.comm > 0 ? [{ label: '25th Commission & Incentives', amount: t.comm }] : []),
+      { label: 'Basic Pay', amount: t.basic },
+      ...nonIncentiveEarnings.map((c) => ({
+        label: c.label,
+        amount: Number(t.entry.columnAmounts[c.id] || 0),
+      })),
+      { label: 'Commission', amount: t.comm },
+      ...incentiveEarnings.map((c) => ({
+        label: c.label,
+        amount: Number(t.entry.columnAmounts[c.id] || 0),
+      })),
     ];
-    for (const c of earningCols) {
-      const amt = Number(t.entry.columnAmounts[c.id] || 0);
-      if (amt > 0) earningsList.push({ label: c.label, amount: amt });
-    }
     for (const item of t.entry.extraItems || []) {
       if (item.kind === 'earning' && item.amount > 0) {
         earningsList.push({ label: item.label, amount: Number(item.amount) });
       }
     }
 
-    const deductionsList: Array<{ label: string; amount: number }> = [];
-    for (const c of deductionCols) {
-      const amt = Number(t.entry.columnAmounts[c.id] || 0);
-      if (amt > 0) deductionsList.push({ label: c.label, amount: amt });
-    }
+    const deductionsList: Array<{ label: string; amount: number }> = deductionCols.map((c) => ({
+      label: c.label,
+      amount: Number(t.entry.columnAmounts[c.id] || 0),
+    }));
     for (const item of t.entry.extraItems || []) {
       if (item.kind === 'deduction' && item.amount > 0) {
         deductionsList.push({ label: item.label, amount: Number(item.amount) });
       }
     }
+
+    const employerEpf12 = Math.round(t.basic * 0.12 * 100) / 100;
+    const employerEtf3 = Math.round(t.basic * 0.03 * 100) / 100;
 
     void exportEmployeePayslipPdf({
       payrollMonth: month,
@@ -813,6 +831,7 @@ export function SalarySheetsPanel() {
       status,
       employeeName: u.full_name,
       employeeCode: u.employee_code || u.role.toUpperCase(),
+      epfNumber: t.entry.epfNumber || u.employee_code || '—',
       designation: ROLE_LABELS[u.role],
       branchOrTerritory: territoryLabelFor(u),
       mobile: u.phone,
@@ -821,6 +840,9 @@ export function SalarySheetsPanel() {
       grossEarnings: t.gross,
       totalDeductions: t.customDeductions,
       netSalary: t.net,
+      employerEpf12,
+      employerEtf3,
+      signatoryTitle: 'Human Resources Assistant',
       notes: t.entry.notes,
     });
   };
@@ -1374,6 +1396,24 @@ export function SalarySheetsPanel() {
             </div>
 
             <div className="p-5 space-y-4 text-xs">
+              <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-1">
+                <label className="block text-[11px] font-bold text-[#0D4A1F]">
+                  EPF Number (printed on Employee Pay Sheet)
+                </label>
+                <input
+                  disabled={!canManagePayroll}
+                  placeholder="e.g. 17553/T/5"
+                  value={getEntry(extraTarget.id).epfNumber || ''}
+                  onChange={(e) =>
+                    updateEntry(extraTarget.id, (cur) => ({
+                      ...cur,
+                      epfNumber: e.target.value,
+                    }))
+                  }
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-mono disabled:bg-slate-100"
+                />
+              </div>
+
               <div className="space-y-2 max-h-56 overflow-y-auto">
                 {(getEntry(extraTarget.id).extraItems || []).map((item) => (
                   <div

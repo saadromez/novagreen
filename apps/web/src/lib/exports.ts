@@ -1728,6 +1728,23 @@ export async function exportExpenseVoucherPdf(params: {
   doc.save(`NGZ_Expense_Voucher_${params.expenseCode}.pdf`);
 }
 
+function formatPaySheetAmount(val: number): string {
+  const num = Number(val || 0);
+  return num.toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+function formatShortPayrollMonth(ym: string, fallback: string): string {
+  const m = /^(\d{4})-(\d{2})$/.exec((ym || '').trim());
+  if (!m) return fallback;
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const mo = months[Number(m[2]) - 1];
+  if (!mo) return fallback;
+  return `${mo}-${m[1].slice(-2)}`;
+}
+
 export async function exportEmployeePayslipPdf(params: {
   payrollMonth: string;
   monthLabel: string;
@@ -1737,119 +1754,218 @@ export async function exportEmployeePayslipPdf(params: {
   designation: string;
   branchOrTerritory: string;
   mobile?: string | null;
+  epfNumber?: string | null;
   earnings: Array<{ label: string; amount: number }>;
   deductions: Array<{ label: string; amount: number }>;
   grossEarnings: number;
   totalDeductions: number;
   netSalary: number;
+  employerEpf12?: number;
+  employerEtf3?: number;
+  signatoryTitle?: string;
   notes?: string;
 }) {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
   const pw = doc.internal.pageSize.getWidth();
   const logoUrl = await fetchNgzLogoDataUrl();
-  drawPdfWatermark(doc, logoUrl, 300);
 
-  doc.setFillColor(13, 74, 31);
-  doc.rect(0, 0, pw, 86, 'F');
-  doc.setFillColor(196, 227, 68);
-  doc.rect(0, 86, pw, 4, 'F');
+  const ML = 71;
+  const MR = 55;
+  const CW = pw - ML - MR; // 469.28 pt
+  const RIGHT_X = ML + CW;
 
+  // 1. Header: Logo on left + Company Title & Contact on right (exact match to Imanthi_Aug.pdf)
   if (logoUrl) {
-    doc.setFillColor(255, 255, 255);
-    doc.roundedRect(30, 14, 56, 56, 8, 8, 'F');
-    doc.addImage(logoUrl, 'PNG', 34, 18, 48, 48);
+    doc.addImage(logoUrl, 'PNG', 39, 72, 88, 88);
   }
 
-  doc.setTextColor(255, 255, 255);
+  doc.setTextColor(62, 92, 34); // #3E5C22 olive-forest title
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(15);
-  doc.text('NOVA GREEN ZEST (PVT) LTD', 98, 36);
+  doc.setFontSize(26);
+  doc.text('NOVA GREEN ZEST (PVT) LTD', 132, 106);
+
+  doc.setTextColor(34, 34, 34);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.text('Head Office: No. 86/C/1/1, Barns Rathwaththa Mawatha, Balangoda.', 136, 125);
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
-  doc.text('Official Employee Monthly Payslip & Compensation Statement', 98, 52);
-  doc.text('Head Office: No. 86/C/1/1, Barns Rathwaththa Mawatha, Balangoda', 98, 66);
+  doc.setFontSize(9.2);
+  doc.text('Hotline: +94 452289814', 136, 138);
+  doc.text('Email: info@novagreenzest.com', 136, 150);
+  doc.text('Web: www.novagreenzest.com', 136, 162);
+
+  // 2. Title Band: Light sage-green bar with centered dark green "EMPLOYEE PAY SHEET"
+  const titleY = 186;
+  const titleH = 25;
+  doc.setFillColor(226, 237, 229); // #E2EDE5
+  doc.rect(ML, titleY, CW, titleH, 'F');
+  doc.setTextColor(30, 107, 56); // #1E6B38
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(13.5);
+  doc.text('EMPLOYEE PAY SHEET', ML + CW / 2, titleY + 17.5, { align: 'center' });
+
+  // 3. Employee Info Grid (2 rows x 4 columns)
+  const colL1 = ML + 6;
+  const colL2 = ML + 151;
+  const colR1 = ML + 247;
+  const colR2 = ML + 391;
+  const leftValMaxW = colR1 - colL2 - 8;
+
+  let curY = titleY + titleH + 14;
+  const nameLines = doc.splitTextToSize(params.employeeName || '—', leftValMaxW) as string[];
+  const row1H = Math.max(22, nameLines.length * 13 + 8);
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(12);
-  doc.setTextColor(196, 227, 68);
-  doc.text(params.monthLabel.toUpperCase(), pw - 32, 38, { align: 'right' });
+  doc.setFontSize(9.8);
+  doc.setTextColor(30, 107, 56);
+  doc.text('Employee Name', colL1, curY + 13);
+  doc.text('Month', colR1, curY + 13);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(17, 24, 39);
+  doc.text(nameLines, colL2, curY + 13);
+  doc.text(formatShortPayrollMonth(params.payrollMonth, params.monthLabel), colR2, curY + 13);
+
+  curY += row1H;
+  doc.setDrawColor(226, 232, 240);
+  doc.setLineWidth(0.6);
+  doc.line(ML, curY, RIGHT_X, curY);
+
+  // Row 2: Designation & EPF Number
+  const row2H = 23;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.8);
+  doc.setTextColor(30, 107, 56);
+  doc.text('Designation', colL1, curY + 15);
+  doc.text('EPF Number', colR1, curY + 15);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(17, 24, 39);
+  doc.text(params.designation || '—', colL2, curY + 15);
+  doc.text(params.epfNumber?.trim() || params.employeeCode || '—', colR2, curY + 15);
+
+  curY += row2H;
+  doc.line(ML, curY, RIGHT_X, curY);
+
+  // 4. Main EARNINGS & DEDUCTIONS Table
+  curY += 20;
+  const hdrH = 22;
+  doc.setFillColor(31, 107, 59); // #1F6B3B
+  doc.rect(ML, curY, CW, hdrH, 'F');
   doc.setTextColor(255, 255, 255);
-  doc.setFontSize(8.5);
-  doc.text(`Employee ID: ${params.employeeCode}`, pw - 32, 54, { align: 'right' });
-  doc.text(`Status: ${params.status.toUpperCase()}`, pw - 32, 68, { align: 'right' });
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10);
+  doc.text('EARNINGS', colL1, curY + 14.5);
+  doc.text('DEDUCTIONS', colR1, curY + 14.5);
+  curY += hdrH;
 
-  autoTable(doc, {
-    startY: 108,
-    head: [['Employee Details', '']],
-    body: [
-      ['Full Name', params.employeeName],
-      ['Designation / Role', params.designation],
-      ['Territory / Branch', params.branchOrTerritory],
-      ['Mobile Number', params.mobile || '—'],
-    ],
-    theme: 'grid',
-    styles: { fontSize: 9, cellPadding: 5.5 },
-    headStyles: { fillColor: [13, 74, 31], textColor: [255, 255, 255], fontStyle: 'bold' },
-    columnStyles: { 0: { cellWidth: 155, fontStyle: 'bold' } },
-  });
+  const rowH = 22.5;
+  const maxRows = Math.max(params.earnings.length, params.deductions.length, 7);
+  const leftAmtRightX = ML + 237;
+  const rightAmtRightX = RIGHT_X - 6;
 
-  const afterInfoY = ((doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY || 220) + 14;
-  const maxRows = Math.max(params.earnings.length, params.deductions.length, 1);
-  const compRows: Array<[string, string, string, string]> = [];
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9.6);
+  doc.setTextColor(17, 24, 39);
+  doc.setDrawColor(226, 232, 240);
+  doc.setLineWidth(0.6);
+
   for (let i = 0; i < maxRows; i++) {
     const e = params.earnings[i];
     const d = params.deductions[i];
-    compRows.push([
-      e ? e.label : '',
-      e ? formatLKR(e.amount) : '',
-      d ? d.label : '',
-      d ? formatLKR(d.amount) : '',
-    ]);
+    const textY = curY + 15;
+    if (e) {
+      doc.text(e.label, colL1, textY);
+      doc.text(formatPaySheetAmount(e.amount), leftAmtRightX, textY, { align: 'right' });
+    }
+    if (d) {
+      doc.text(d.label, colR1, textY);
+      doc.text(formatPaySheetAmount(d.amount), rightAmtRightX, textY, { align: 'right' });
+    }
+    curY += rowH;
+    doc.line(ML, curY, RIGHT_X, curY);
   }
-  compRows.push([
-    'TOTAL GROSS EARNINGS',
-    formatLKR(params.grossEarnings),
-    'TOTAL DEDUCTIONS',
-    formatLKR(params.totalDeductions),
-  ]);
 
-  autoTable(doc, {
-    startY: afterInfoY,
-    head: [['Earnings / Allowances & Bonuses', 'Amount (LKR)', 'Deductions & Recoveries', 'Amount (LKR)']],
-    body: compRows,
-    theme: 'grid',
-    styles: { fontSize: 8.8, cellPadding: 6 },
-    headStyles: { fillColor: [13, 74, 31], textColor: [255, 255, 255], fontStyle: 'bold' },
-    columnStyles: {
-      1: { halign: 'right' },
-      3: { halign: 'right' },
-    },
-  });
+  // Thick forest-green divider above GROSS PAY / TOTAL DEDUCTIONS
+  doc.setDrawColor(31, 107, 59);
+  doc.setLineWidth(1.2);
+  doc.line(ML, curY, RIGHT_X, curY);
 
-  const afterCompY = ((doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY || 420) + 14;
-  autoTable(doc, {
-    startY: afterCompY,
-    head: [['Net Salary Summary', 'Amount / Details']],
-    body: [
-      ['Net Payable Salary (LKR)', formatLKR(params.netSalary)],
-      ['Net Amount in Words', numberToWordsLKR(Math.max(0, params.netSalary))],
-      ...(params.notes ? [['Payroll Notes', params.notes]] : []),
-    ],
-    theme: 'grid',
-    styles: { fontSize: 9.2, cellPadding: 6.5 },
-    headStyles: { fillColor: [22, 163, 74], textColor: [255, 255, 255], fontStyle: 'bold' },
-    columnStyles: { 0: { cellWidth: 165, fontStyle: 'bold' }, 1: { fontStyle: 'bold' } },
-  });
+  // Summary Row 1: GROSS PAY | TOTAL DEDUCTIONS (light sage with clean white column gutters matching template)
+  const sumH = 22.5;
+  const gap1X = ML + 145;
+  const gap1W = 14;
+  const gap2X = ML + 385;
+  const gap2W = 14;
 
-  const sigY = ((doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY || 560) + 52;
-  doc.setDrawColor(148, 163, 184);
-  doc.line(36, sigY, 205, sigY);
-  doc.line(pw - 205, sigY, pw - 36, sigY);
-  doc.setFontSize(8.5);
-  doc.setTextColor(71, 85, 105);
-  doc.text('Authorized Finance / Director', 36, sigY + 14);
-  doc.text('Employee Acknowledgement Signature', pw - 205, sigY + 14);
+  doc.setFillColor(226, 237, 229);
+  doc.rect(ML, curY, CW, sumH, 'F');
+  doc.setFillColor(255, 255, 255);
+  doc.rect(gap1X, curY + 0.6, gap1W, sumH - 1.2, 'F');
+  doc.rect(gap2X, curY + 0.6, gap2W, sumH - 1.2, 'F');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.8);
+  doc.setTextColor(31, 107, 59);
+  doc.text('GROSS PAY', colL1, curY + 15);
+  doc.text(formatPaySheetAmount(params.grossEarnings), leftAmtRightX, curY + 15, { align: 'right' });
+  doc.text('TOTAL DEDUCTIONS', colR1, curY + 15);
+  doc.text(formatPaySheetAmount(params.totalDeductions), rightAmtRightX, curY + 15, { align: 'right' });
+  curY += sumH;
+
+  // Summary Row 2: NET PAY | PAYABLE AMOUNT (solid forest green with white text)
+  const netH = 23.5;
+  doc.setFillColor(31, 107, 59);
+  doc.rect(ML, curY, CW, netH, 'F');
+  doc.setFillColor(255, 255, 255);
+  doc.rect(gap1X, curY, gap1W, netH, 'F');
+  doc.rect(gap2X, curY, gap2W, netH, 'F');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.8);
+  doc.setTextColor(255, 255, 255);
+  doc.text('NET PAY', colL1, curY + 15.5);
+  doc.text(formatPaySheetAmount(params.netSalary), leftAmtRightX, curY + 15.5, { align: 'right' });
+  doc.text('PAYABLE AMOUNT', colR1, curY + 15.5);
+  doc.text(formatPaySheetAmount(params.netSalary), rightAmtRightX, curY + 15.5, { align: 'right' });
+  curY += netH;
+
+  // 5. EMPLOYER CONTRIBUTIONS Table (Steel Blue Header #4472C4)
+  curY += 44;
+  const empHdrH = 27;
+  doc.setFillColor(68, 114, 196); // #4472C4
+  doc.rect(ML, curY, CW, empHdrH, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10);
+  doc.setTextColor(255, 255, 255);
+  doc.text('EMPLOYER CONTRIBUTIONS', colL1, curY + 17.5);
+  curY += empHdrH;
+
+  const empRowH = 23;
+  const epf12 = params.employerEpf12 ?? 0;
+  const etf3 = params.employerEtf3 ?? 0;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9.6);
+  doc.setTextColor(17, 24, 39);
+  doc.text('EPF (12%)', colL1, curY + 15.5);
+  doc.text(formatPaySheetAmount(epf12), leftAmtRightX, curY + 15.5, { align: 'right' });
+  doc.text('ETF (3%)', colR1, curY + 15.5);
+  doc.text(formatPaySheetAmount(etf3), rightAmtRightX, curY + 15.5, { align: 'right' });
+  curY += empRowH;
+  doc.setDrawColor(226, 232, 240);
+  doc.setLineWidth(0.6);
+  doc.line(ML, curY, RIGHT_X, curY);
+
+  // 6. Centered Dotted Signature Line + Human Resources Assistant
+  const sigY = Math.min(curY + 78, 760);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(10.5);
+  doc.setTextColor(17, 24, 39);
+  doc.text('..................................................', pw / 2, sigY, { align: 'center' });
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10);
+  doc.text(params.signatoryTitle || 'Human Resources Assistant', pw / 2, sigY + 20, { align: 'center' });
 
   const safeName = params.employeeName.replace(/[^a-zA-Z0-9_-]+/g, '_');
-  doc.save(`NGZ_Payslip_${params.payrollMonth}_${safeName}.pdf`);
+  doc.save(`NGZ_Pay_Sheet_${params.payrollMonth}_${safeName}.pdf`);
 }
