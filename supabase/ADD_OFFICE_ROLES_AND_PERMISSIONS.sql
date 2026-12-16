@@ -15,14 +15,14 @@ INSERT INTO public.role_templates (role, label, hierarchy_level, permissions) VA
     100,
     '{
       "dashboard": {"view_national": true, "view_zone": true, "view_region": true, "view_branch": true, "view_own": true},
-      "proposals": {"view": true, "create": true, "edit_own": true, "approve_branch": true, "approve_region": true, "approve_zone": true, "approve_admin": true, "reject": true, "return_redo": true, "export": true},
-      "investors": {"view": true, "create": true, "edit_kyc": true, "view_kyc": true, "export": true},
+      "proposals": {"view": true, "create": true, "edit": true, "approve_branch": true, "approve_region": true, "approve_zone": true, "approve_admin": true, "reject": true, "export": true},
+      "investors": {"view": true, "create": true, "edit": true, "view_kyc": true, "upload_kyc": true, "export": true},
       "payouts": {"view": true, "mark_paid": true, "export": true},
-      "commissions": {"view_own": true, "view_team": true, "view_all": true, "mark_paid": true, "export": true},
-      "projects": {"view": true, "create": true, "edit": true, "allocate_capital": true, "record_revenue": true},
+      "commissions": {"view_own": true, "view_team": true, "view_all": true, "configure_rates": true, "mark_paid": true, "export": true},
+      "projects": {"view": true, "create": true, "edit": true, "allocate_capital": true, "record_income": true, "export": true},
       "expenses": {"view": true, "create_branch": true, "create_project": true, "create_general": true, "approve": true, "export": true},
       "salary_sheets": {"view": true, "edit": true, "approve": true, "export": true},
-      "accounting": {"view_pnl": true, "view_cashflow": true, "export": true},
+      "accounting": {"view_pnl": true, "view_cashflow": true, "export_pdf": true, "export_excel": true},
       "admin": {"manage_users": true, "manage_permissions": true, "manage_hierarchy": true, "manage_plans": true, "view_audit_logs": true}
     }'::jsonb
   ),
@@ -32,14 +32,14 @@ INSERT INTO public.role_templates (role, label, hierarchy_level, permissions) VA
     90,
     '{
       "dashboard": {"view_national": true, "view_zone": true, "view_region": true, "view_branch": true, "view_own": true},
-      "proposals": {"view": true, "create": false, "edit_own": false, "approve_branch": false, "approve_region": false, "approve_zone": false, "approve_admin": false, "reject": false, "return_redo": false, "export": true},
-      "investors": {"view": true, "create": false, "edit_kyc": false, "view_kyc": true, "export": true},
+      "proposals": {"view": true, "create": false, "edit": false, "approve_branch": false, "approve_region": false, "approve_zone": false, "approve_admin": false, "reject": false, "export": true},
+      "investors": {"view": true, "create": false, "edit": false, "view_kyc": true, "upload_kyc": false, "export": true},
       "payouts": {"view": true, "mark_paid": false, "export": true},
-      "commissions": {"view_own": true, "view_team": true, "view_all": true, "mark_paid": false, "export": true},
-      "projects": {"view": true, "create": false, "edit": false, "allocate_capital": false, "record_revenue": false},
+      "commissions": {"view_own": true, "view_team": true, "view_all": true, "configure_rates": false, "mark_paid": false, "export": true},
+      "projects": {"view": true, "create": false, "edit": false, "allocate_capital": false, "record_income": false, "export": true},
       "expenses": {"view": true, "create_branch": false, "create_project": false, "create_general": false, "approve": false, "export": true},
       "salary_sheets": {"view": true, "edit": false, "approve": false, "export": true},
-      "accounting": {"view_pnl": true, "view_cashflow": true, "export": true},
+      "accounting": {"view_pnl": true, "view_cashflow": true, "export_pdf": true, "export_excel": true},
       "admin": {"manage_users": false, "manage_permissions": false, "manage_hierarchy": false, "manage_plans": false, "view_audit_logs": true}
     }'::jsonb
   ),
@@ -49,14 +49,14 @@ INSERT INTO public.role_templates (role, label, hierarchy_level, permissions) VA
     85,
     '{
       "dashboard": {"view_national": true, "view_zone": true, "view_region": true, "view_branch": true, "view_own": true},
-      "proposals": {"view": true, "create": false, "edit_own": false, "approve_branch": false, "approve_region": false, "approve_zone": false, "approve_admin": false, "reject": false, "return_redo": false, "export": true},
-      "investors": {"view": true, "create": false, "edit_kyc": false, "view_kyc": true, "export": true},
+      "proposals": {"view": true, "create": false, "edit": false, "approve_branch": false, "approve_region": false, "approve_zone": false, "approve_admin": false, "reject": false, "export": true},
+      "investors": {"view": true, "create": false, "edit": false, "view_kyc": true, "upload_kyc": false, "export": true},
       "payouts": {"view": true, "mark_paid": true, "export": true},
-      "commissions": {"view_own": true, "view_team": true, "view_all": true, "mark_paid": true, "export": true},
-      "projects": {"view": true, "create": true, "edit": true, "allocate_capital": true, "record_revenue": true},
+      "commissions": {"view_own": true, "view_team": true, "view_all": true, "configure_rates": false, "mark_paid": true, "export": true},
+      "projects": {"view": true, "create": true, "edit": true, "allocate_capital": true, "record_income": true, "export": true},
       "expenses": {"view": true, "create_branch": true, "create_project": true, "create_general": true, "approve": true, "export": true},
       "salary_sheets": {"view": true, "edit": true, "approve": true, "export": true},
-      "accounting": {"view_pnl": true, "view_cashflow": true, "export": true},
+      "accounting": {"view_pnl": true, "view_cashflow": true, "export_pdf": true, "export_excel": true},
       "admin": {"manage_users": false, "manage_permissions": false, "manage_hierarchy": false, "manage_plans": false, "view_audit_logs": true}
     }'::jsonb
   ),
@@ -66,14 +66,14 @@ INSERT INTO public.role_templates (role, label, hierarchy_level, permissions) VA
     75,
     '{
       "dashboard": {"view_national": true, "view_zone": false, "view_region": false, "view_branch": false, "view_own": true},
-      "proposals": {"view": false, "create": false, "edit_own": false, "approve_branch": false, "approve_region": false, "approve_zone": false, "approve_admin": false, "reject": false, "return_redo": false, "export": false},
-      "investors": {"view": false, "create": false, "edit_kyc": false, "view_kyc": false, "export": false},
+      "proposals": {"view": false, "create": false, "edit": false, "approve_branch": false, "approve_region": false, "approve_zone": false, "approve_admin": false, "reject": false, "export": false},
+      "investors": {"view": false, "create": false, "edit": false, "view_kyc": false, "upload_kyc": false, "export": false},
       "payouts": {"view": false, "mark_paid": false, "export": false},
-      "commissions": {"view_own": true, "view_team": true, "view_all": true, "mark_paid": false, "export": true},
-      "projects": {"view": false, "create": false, "edit": false, "allocate_capital": false, "record_revenue": false},
+      "commissions": {"view_own": true, "view_team": true, "view_all": true, "configure_rates": false, "mark_paid": false, "export": true},
+      "projects": {"view": false, "create": false, "edit": false, "allocate_capital": false, "record_income": false, "export": false},
       "expenses": {"view": false, "create_branch": false, "create_project": false, "create_general": false, "approve": false, "export": false},
       "salary_sheets": {"view": true, "edit": true, "approve": true, "export": true},
-      "accounting": {"view_pnl": false, "view_cashflow": false, "export": false},
+      "accounting": {"view_pnl": false, "view_cashflow": false, "export_pdf": false, "export_excel": false},
       "admin": {"manage_users": false, "manage_permissions": false, "manage_hierarchy": false, "manage_plans": false, "view_audit_logs": false}
     }'::jsonb
   ),
@@ -83,14 +83,14 @@ INSERT INTO public.role_templates (role, label, hierarchy_level, permissions) VA
     70,
     '{
       "dashboard": {"view_national": false, "view_zone": true, "view_region": true, "view_branch": true, "view_own": true},
-      "proposals": {"view": true, "create": true, "edit_own": true, "approve_branch": false, "approve_region": false, "approve_zone": false, "approve_admin": false, "reject": false, "return_redo": false, "export": true},
-      "investors": {"view": true, "create": true, "edit_kyc": false, "view_kyc": true, "export": true},
-      "payouts": {"view": true, "mark_paid": false, "export": true},
-      "commissions": {"view_own": true, "view_team": true, "view_all": false, "mark_paid": false, "export": false},
-      "projects": {"view": true, "create": false, "edit": false, "allocate_capital": false, "record_revenue": false},
+      "proposals": {"view": true, "create": true, "edit": false, "approve_branch": false, "approve_region": false, "approve_zone": false, "approve_admin": false, "reject": false, "export": false},
+      "investors": {"view": true, "create": true, "edit": false, "view_kyc": true, "upload_kyc": true, "export": false},
+      "payouts": {"view": true, "mark_paid": false, "export": false},
+      "commissions": {"view_own": true, "view_team": true, "view_all": false, "configure_rates": false, "mark_paid": false, "export": false},
+      "projects": {"view": false, "create": false, "edit": false, "allocate_capital": false, "record_income": false, "export": false},
       "expenses": {"view": true, "create_branch": true, "create_project": false, "create_general": false, "approve": false, "export": false},
       "salary_sheets": {"view": false, "edit": false, "approve": false, "export": false},
-      "accounting": {"view_pnl": false, "view_cashflow": false, "export": false},
+      "accounting": {"view_pnl": false, "view_cashflow": false, "export_pdf": false, "export_excel": false},
       "admin": {"manage_users": false, "manage_permissions": false, "manage_hierarchy": false, "manage_plans": false, "view_audit_logs": false}
     }'::jsonb
   ),
@@ -100,14 +100,14 @@ INSERT INTO public.role_templates (role, label, hierarchy_level, permissions) VA
     50,
     '{
       "dashboard": {"view_national": false, "view_zone": false, "view_region": true, "view_branch": true, "view_own": true},
-      "proposals": {"view": true, "create": true, "edit_own": true, "approve_branch": false, "approve_region": false, "approve_zone": false, "approve_admin": false, "reject": false, "return_redo": false, "export": true},
-      "investors": {"view": true, "create": true, "edit_kyc": false, "view_kyc": true, "export": true},
-      "payouts": {"view": true, "mark_paid": false, "export": true},
-      "commissions": {"view_own": true, "view_team": true, "view_all": false, "mark_paid": false, "export": false},
-      "projects": {"view": true, "create": false, "edit": false, "allocate_capital": false, "record_revenue": false},
+      "proposals": {"view": true, "create": true, "edit": false, "approve_branch": false, "approve_region": false, "approve_zone": false, "approve_admin": false, "reject": false, "export": false},
+      "investors": {"view": true, "create": true, "edit": false, "view_kyc": true, "upload_kyc": true, "export": false},
+      "payouts": {"view": true, "mark_paid": false, "export": false},
+      "commissions": {"view_own": true, "view_team": true, "view_all": false, "configure_rates": false, "mark_paid": false, "export": false},
+      "projects": {"view": false, "create": false, "edit": false, "allocate_capital": false, "record_income": false, "export": false},
       "expenses": {"view": true, "create_branch": true, "create_project": false, "create_general": false, "approve": false, "export": false},
       "salary_sheets": {"view": false, "edit": false, "approve": false, "export": false},
-      "accounting": {"view_pnl": false, "view_cashflow": false, "export": false},
+      "accounting": {"view_pnl": false, "view_cashflow": false, "export_pdf": false, "export_excel": false},
       "admin": {"manage_users": false, "manage_permissions": false, "manage_hierarchy": false, "manage_plans": false, "view_audit_logs": false}
     }'::jsonb
   ),
@@ -117,14 +117,14 @@ INSERT INTO public.role_templates (role, label, hierarchy_level, permissions) VA
     30,
     '{
       "dashboard": {"view_national": false, "view_zone": false, "view_region": false, "view_branch": true, "view_own": true},
-      "proposals": {"view": true, "create": true, "edit_own": true, "approve_branch": false, "approve_region": false, "approve_zone": false, "approve_admin": false, "reject": false, "return_redo": false, "export": false},
-      "investors": {"view": true, "create": true, "edit_kyc": false, "view_kyc": true, "export": false},
+      "proposals": {"view": true, "create": true, "edit": true, "approve_branch": false, "approve_region": false, "approve_zone": false, "approve_admin": false, "reject": false, "export": false},
+      "investors": {"view": true, "create": true, "edit": true, "view_kyc": true, "upload_kyc": true, "export": false},
       "payouts": {"view": true, "mark_paid": false, "export": false},
-      "commissions": {"view_own": true, "view_team": true, "view_all": false, "mark_paid": false, "export": false},
-      "projects": {"view": false, "create": false, "edit": false, "allocate_capital": false, "record_revenue": false},
+      "commissions": {"view_own": true, "view_team": true, "view_all": false, "configure_rates": false, "mark_paid": false, "export": false},
+      "projects": {"view": false, "create": false, "edit": false, "allocate_capital": false, "record_income": false, "export": false},
       "expenses": {"view": true, "create_branch": true, "create_project": false, "create_general": false, "approve": false, "export": false},
       "salary_sheets": {"view": false, "edit": false, "approve": false, "export": false},
-      "accounting": {"view_pnl": false, "view_cashflow": false, "export": false},
+      "accounting": {"view_pnl": false, "view_cashflow": false, "export_pdf": false, "export_excel": false},
       "admin": {"manage_users": false, "manage_permissions": false, "manage_hierarchy": false, "manage_plans": false, "view_audit_logs": false}
     }'::jsonb
   ),
@@ -134,14 +134,14 @@ INSERT INTO public.role_templates (role, label, hierarchy_level, permissions) VA
     10,
     '{
       "dashboard": {"view_national": false, "view_zone": false, "view_region": false, "view_branch": false, "view_own": true},
-      "proposals": {"view": true, "create": true, "edit_own": true, "approve_branch": false, "approve_region": false, "approve_zone": false, "approve_admin": false, "reject": false, "return_redo": false, "export": false},
-      "investors": {"view": true, "create": true, "edit_kyc": false, "view_kyc": true, "export": false},
+      "proposals": {"view": true, "create": true, "edit": true, "approve_branch": false, "approve_region": false, "approve_zone": false, "approve_admin": false, "reject": false, "export": false},
+      "investors": {"view": true, "create": true, "edit": true, "view_kyc": true, "upload_kyc": true, "export": false},
       "payouts": {"view": true, "mark_paid": false, "export": false},
-      "commissions": {"view_own": true, "view_team": false, "view_all": false, "mark_paid": false, "export": false},
-      "projects": {"view": false, "create": false, "edit": false, "allocate_capital": false, "record_revenue": false},
+      "commissions": {"view_own": true, "view_team": false, "view_all": false, "configure_rates": false, "mark_paid": false, "export": false},
+      "projects": {"view": false, "create": false, "edit": false, "allocate_capital": false, "record_income": false, "export": false},
       "expenses": {"view": false, "create_branch": false, "create_project": false, "create_general": false, "approve": false, "export": false},
       "salary_sheets": {"view": false, "edit": false, "approve": false, "export": false},
-      "accounting": {"view_pnl": false, "view_cashflow": false, "export": false},
+      "accounting": {"view_pnl": false, "view_cashflow": false, "export_pdf": false, "export_excel": false},
       "admin": {"manage_users": false, "manage_permissions": false, "manage_hierarchy": false, "manage_plans": false, "view_audit_logs": false}
     }'::jsonb
   )
@@ -218,7 +218,10 @@ BEGIN
   IF v_me.role IN ('super_admin', 'management', 'finance', 'hr') THEN
     RETURN true;
   END IF;
-  RETURN public.has_app_permission('dashboard', 'view_national');
+  RETURN public.has_app_permission('dashboard', 'view_national')
+    OR public.has_app_permission('proposals', 'approve_admin')
+    OR public.has_app_permission('accounting', 'view_pnl')
+    OR public.has_app_permission('accounting', 'view_cashflow');
 END;
 $$;
 
@@ -241,7 +244,7 @@ BEGIN
   IF NOT FOUND OR NOT v_me.is_active THEN
     RETURN false;
   END IF;
-  IF v_me.role IN ('super_admin', 'management', 'finance', 'hr') OR public.has_app_permission('dashboard', 'view_national') THEN
+  IF public.is_global_office_role() THEN
     RETURN true;
   ELSIF v_me.role = 'zonal_manager' THEN
     RETURN (v_me.zone_id IS NOT NULL AND p_zone_id = v_me.zone_id) OR p_owner_id = v_me.id;
@@ -256,6 +259,18 @@ END;
 $$;
 
 -- 3. Update RLS Policies to respect new office roles & Admin-granted custom permissions
+DROP POLICY IF EXISTS "read_profiles" ON public.user_profiles;
+CREATE POLICY "read_profiles" ON public.user_profiles FOR SELECT TO authenticated
+  USING (
+    id = auth.uid()
+    OR public.has_app_permission('admin', 'manage_users')
+    OR public.has_app_permission('admin', 'manage_permissions')
+    OR public.has_app_permission('admin', 'manage_hierarchy')
+    OR public.has_app_permission('salary_sheets', 'view')
+    OR public.has_app_permission('commissions', 'view_all')
+    OR public.can_view_hierarchy(zone_id, region_id, branch_id, id)
+  );
+
 DROP POLICY IF EXISTS "admin_profiles" ON public.user_profiles;
 CREATE POLICY "admin_profiles" ON public.user_profiles FOR ALL TO authenticated
   USING (
@@ -287,7 +302,7 @@ DROP POLICY IF EXISTS "update_investors" ON public.investors;
 CREATE POLICY "update_investors" ON public.investors FOR UPDATE TO authenticated
   USING (
     public.is_super_admin()
-    OR public.has_app_permission('investors', 'edit_kyc')
+    OR public.has_app_permission('investors', 'edit')
     OR created_by = auth.uid()
     OR assigned_bdo_id = auth.uid()
   );
@@ -317,6 +332,7 @@ CREATE POLICY "select_commissions" ON public.commissions FOR SELECT TO authentic
   USING (
     public.is_global_office_role()
     OR public.has_app_permission('commissions', 'view_all')
+    OR public.has_app_permission('salary_sheets', 'view')
     OR staff_id = auth.uid()
     OR EXISTS (SELECT 1 FROM public.proposals p WHERE p.id = commissions.proposal_id)
   );
@@ -348,14 +364,15 @@ CREATE POLICY "admin_allocations" ON public.project_allocations FOR ALL TO authe
 
 DROP POLICY IF EXISTS "admin_revenues" ON public.project_revenues;
 CREATE POLICY "admin_revenues" ON public.project_revenues FOR ALL TO authenticated
-  USING (public.is_super_admin() OR public.has_app_permission('projects', 'record_revenue'))
-  WITH CHECK (public.is_super_admin() OR public.has_app_permission('projects', 'record_revenue'));
+  USING (public.is_super_admin() OR public.has_app_permission('projects', 'record_income'))
+  WITH CHECK (public.is_super_admin() OR public.has_app_permission('projects', 'record_income'));
 
 DROP POLICY IF EXISTS "select_expenses" ON public.expenses;
 CREATE POLICY "select_expenses" ON public.expenses FOR SELECT TO authenticated
   USING (
     public.is_global_office_role()
-    OR public.has_app_permission('expenses', 'view')
+    OR public.has_app_permission('expenses', 'approve')
+    OR public.has_app_permission('expenses', 'create_general')
     OR submitted_by = auth.uid()
     OR (scope = 'branch' AND EXISTS (
       SELECT 1 FROM public.branches b JOIN public.regions r ON r.id = b.region_id

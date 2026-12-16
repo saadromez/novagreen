@@ -263,10 +263,11 @@ export function PayoutsCommissionsView({ searchQuery }: { searchQuery: string })
   }, [visiblePayouts, queueScope, todayStr]);
 
   const visibleCommissions = useMemo(() => {
+    const canAll = hierarchyScope.hasGlobalScope || canPerform(permissions, 'commissions', 'view_all');
     const canTeam = canPerform(permissions, 'commissions', 'view_team');
     return commissions.filter((c) => {
-      if (!hierarchyScope.canSeeCommission(c)) return false;
-      if (!hierarchyScope.isAdmin && !canTeam && currentUser && c.staff_id !== currentUser.id) return false;
+      if (!canAll && !hierarchyScope.canSeeCommission(c)) return false;
+      if (!canAll && !canTeam && currentUser && c.staff_id !== currentUser.id) return false;
       if (!searchQuery) return true;
       const staff = users.find((u) => u.id === c.staff_id);
       return staff?.full_name.toLowerCase().includes(searchQuery.toLowerCase());

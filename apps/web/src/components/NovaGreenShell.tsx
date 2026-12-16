@@ -97,11 +97,51 @@ export function NovaGreenShell() {
   }, [currentUser?.id]);
 
   useEffect(() => {
-    const adminOnlyTabs = new Set(['admin', 'sms', 'projects', 'salary', 'accounting']);
-    if (!hierarchyScope.isAdmin && adminOnlyTabs.has(activeTab)) {
+    if (!currentUser || loading) return;
+    const allowed = new Set<string>(['dashboard', 'settings']);
+    if (canPerform(permissions, 'proposals', 'view')) {
+      allowed.add('proposals');
+      allowed.add('deals');
+    }
+    if (canPerform(permissions, 'investors', 'view')) allowed.add('investors');
+    if (
+      hierarchyScope.isAdmin ||
+      canPerform(permissions, 'admin', 'manage_users') ||
+      canPerform(permissions, 'admin', 'manage_hierarchy')
+    ) {
+      allowed.add('sms');
+    }
+    if (
+      canPerform(permissions, 'payouts', 'view') ||
+      canPerform(permissions, 'commissions', 'view_own') ||
+      canPerform(permissions, 'commissions', 'view_team') ||
+      canPerform(permissions, 'commissions', 'view_all')
+    ) {
+      allowed.add('payouts');
+    }
+    if (hierarchyScope.isAdmin || canPerform(permissions, 'projects', 'view')) allowed.add('projects');
+    if (hierarchyScope.isAdmin || canPerform(permissions, 'expenses', 'view')) allowed.add('expenses');
+    if (hierarchyScope.isAdmin || canPerform(permissions, 'salary_sheets', 'view')) allowed.add('salary');
+    if (
+      hierarchyScope.isAdmin ||
+      canPerform(permissions, 'accounting', 'view_pnl') ||
+      canPerform(permissions, 'accounting', 'view_cashflow')
+    ) {
+      allowed.add('accounting');
+    }
+    if (
+      hierarchyScope.isAdmin ||
+      canPerform(permissions, 'admin', 'manage_users') ||
+      canPerform(permissions, 'admin', 'manage_permissions') ||
+      canPerform(permissions, 'admin', 'manage_hierarchy') ||
+      canPerform(permissions, 'admin', 'view_audit_logs')
+    ) {
+      allowed.add('admin');
+    }
+    if (!allowed.has(activeTab)) {
       setActiveTab('dashboard');
     }
-  }, [hierarchyScope.isAdmin, activeTab]);
+  }, [currentUser, loading, hierarchyScope.isAdmin, permissions, activeTab]);
 
   useEffect(() => {
     try {
@@ -493,6 +533,10 @@ export function NovaGreenShell() {
 
   // ORGANIZED NAVIGATION GROUPS (Filtered cleanly by user permissions)
   const isAdmin = hierarchyScope.isAdmin;
+  const canViewSms =
+    isAdmin ||
+    canPerform(permissions, 'admin', 'manage_users') ||
+    canPerform(permissions, 'admin', 'manage_hierarchy');
   const canViewProjects = isAdmin || canPerform(permissions, 'projects', 'view');
   const canViewSalary = isAdmin || canPerform(permissions, 'salary_sheets', 'view');
   const canViewAccounting =
@@ -512,13 +556,22 @@ export function NovaGreenShell() {
         { id: 'proposals', label: 'Proposals', icon: FileCheck2, show: canPerform(permissions, 'proposals', 'view') },
         { id: 'deals', label: 'Deals', icon: Briefcase, show: canPerform(permissions, 'proposals', 'view') },
         { id: 'investors', label: 'Investors & KYC', icon: Users, show: canPerform(permissions, 'investors', 'view') },
-        { id: 'sms', label: 'SMS & Alerts', icon: MessageSquare, show: isAdmin },
+        { id: 'sms', label: 'SMS & Alerts', icon: MessageSquare, show: canViewSms },
       ],
     },
     {
       section: 'Finance & Harvest',
       items: [
-        { id: 'payouts', label: 'Payouts & Comm.', icon: Percent, show: canPerform(permissions, 'payouts', 'view') || canPerform(permissions, 'commissions', 'view_own') },
+        {
+          id: 'payouts',
+          label: 'Payouts & Comm.',
+          icon: Percent,
+          show:
+            canPerform(permissions, 'payouts', 'view') ||
+            canPerform(permissions, 'commissions', 'view_own') ||
+            canPerform(permissions, 'commissions', 'view_team') ||
+            canPerform(permissions, 'commissions', 'view_all'),
+        },
         { id: 'projects', label: 'Projects & Farms', icon: Sprout, show: canViewProjects },
         { id: 'expenses', label: 'Expenses', icon: Receipt, show: isAdmin || canPerform(permissions, 'expenses', 'view') },
         { id: 'salary', label: 'Salary Sheets', icon: Calculator, show: canViewSalary },
@@ -540,7 +593,8 @@ export function NovaGreenShell() {
   const visibleInvIds = new Set(scopedInvestors.map((i) => i.id));
 
   const pendingBadgeCount = scopedProposals.filter((p) => p.status.startsWith('pending')).length;
-  const isAdminApprover = isAdmin;
+  const isAdminApprover = isAdmin || canPerform(permissions, 'proposals', 'approve_admin');
+  const canApproveExpensesBell = isAdmin || canPerform(permissions, 'expenses', 'approve');
   const todayStr = new Date().toISOString().slice(0, 10);
   const plus7Str = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
   const recentOutcomeCutoff = new Date(Date.now() - 14 * 86400000).toISOString();
@@ -562,7 +616,7 @@ export function NovaGreenShell() {
       p.due_date <= plus7Str &&
       hierarchyScope.canSeePayout(p, visiblePropIds, visibleInvIds)
   );
-  const pendingExpenseAlerts = isAdminApprover ? expenses.filter((e) => e.status === 'pending') : [];
+  const pendingExpenseAlerts = canApproveExpensesBell ? expenses.filter((e) => e.status === 'pending') : [];
   const totalReminderBadge =
     (isAdminApprover ? pendingBadgeCount : 0) +
     myReturnedProposals.length +
@@ -1028,7 +1082,7 @@ export function NovaGreenShell() {
             {activeTab === 'proposals' && <ProposalsView searchQuery={searchQuery} />}
             {activeTab === 'deals' && <DealsView searchQuery={searchQuery} />}
             {activeTab === 'investors' && <InvestorsKycView searchQuery={searchQuery} />}
-            {activeTab === 'sms' && isAdmin && <SmsCenterView searchQuery={searchQuery} />}
+            {activeTab === 'sms' && canViewSms && <SmsCenterView searchQuery={searchQuery} />}
             {activeTab === 'payouts' && <PayoutsCommissionsView searchQuery={searchQuery} />}
             {activeTab === 'projects' && canViewProjects && <ProjectsCapitalView />}
             {activeTab === 'expenses' && <ExpensesAccountingView key="expenses" defaultTab="expenses" />}

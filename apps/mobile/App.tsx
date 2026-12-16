@@ -453,7 +453,7 @@ export default function App() {
         }
       }
 
-      const nativeAppVer = '1.2.11';
+      const nativeAppVer = '1.2.12';
       const storedDeltaVer = (await AsyncStorage.getItem('ng_mobile_delta_ver')) || nativeAppVer;
       const cmpVer = (a: string, b: string) => {
         const pa = a.split('.').map((n) => parseInt(n, 10) || 0);
@@ -660,6 +660,10 @@ export default function App() {
     const rawExpenses = (expRes.data as Expense[]) || [];
     const rawDocs = (docRes.data as InvestorDocument[]) || [];
 
+    const activePerms = resolveEffectivePermissions(
+      currentProfile,
+      (rolesRes.data as RoleTemplate[] | null) || []
+    );
     const scope = buildUserHierarchyScope({
       currentUser: currentProfile,
       zones: rawZones,
@@ -683,20 +687,48 @@ export default function App() {
       revenues: rawRevenues,
     });
 
-    setZones(scopedData.zones);
-    setRegions(scopedData.regions);
-    setBranches(scopedData.branches);
-    setStaffUsers(scopedData.users);
+    const canSeeAllTerritories =
+      scope.hasGlobalScope ||
+      activePerms.admin.manage_hierarchy ||
+      activePerms.admin.manage_users ||
+      activePerms.salary_sheets.view ||
+      activePerms.accounting.view_pnl ||
+      activePerms.accounting.view_cashflow ||
+      activePerms.proposals.approve_admin ||
+      activePerms.expenses.approve;
+    const canSeeAllUsers =
+      canSeeAllTerritories ||
+      activePerms.admin.manage_permissions ||
+      activePerms.commissions.view_all;
+    const canSeeAllFinanceLedger =
+      scope.hasGlobalScope ||
+      activePerms.accounting.view_pnl ||
+      activePerms.accounting.view_cashflow;
+    const canSeeAllProposals = canSeeAllFinanceLedger || activePerms.proposals.approve_admin;
+    const canSeeCompanyProjects = canSeeAllFinanceLedger || activePerms.projects.view;
+
+    setZones(canSeeAllTerritories ? rawZones : scopedData.zones);
+    setRegions(canSeeAllTerritories ? rawRegions : scopedData.regions);
+    setBranches(canSeeAllTerritories ? rawBranches : scopedData.branches);
+    setStaffUsers(canSeeAllUsers ? rawUsers : scopedData.users);
     if (plRes.data) setPlans(plRes.data as InvestmentPlan[]);
-    setInvestors(scopedData.investors);
-    setProposals(scopedData.proposals);
-    setCommissions(scopedData.commissions);
-    setPayouts(scopedData.payouts);
-    setProjects(scope.isAdmin ? rawProjects : []);
-    setAllocations(scope.isAdmin ? rawAllocations : []);
-    setRevenues(scope.isAdmin ? rawRevenues : []);
-    setExpenses(scopedData.expenses);
-    setInvestorDocuments(scopedData.investorDocuments);
+    setInvestors(canSeeAllProposals ? rawInvestors : scopedData.investors);
+    setProposals(canSeeAllProposals ? rawProposals : scopedData.proposals);
+    setCommissions(
+      canSeeAllFinanceLedger || activePerms.commissions.view_all || activePerms.salary_sheets.view
+        ? rawCommissions
+        : scopedData.commissions
+    );
+    setPayouts(canSeeAllFinanceLedger || activePerms.payouts.mark_paid ? rawPayouts : scopedData.payouts);
+    setProjects(canSeeCompanyProjects ? rawProjects : []);
+    setAllocations(canSeeCompanyProjects ? rawAllocations : []);
+    setRevenues(canSeeCompanyProjects ? rawRevenues : []);
+    setExpenses(
+      canSeeAllFinanceLedger || activePerms.expenses.approve || activePerms.expenses.create_general
+        ? rawExpenses
+        : scopedData.expenses
+    );
+    setInvestorDocuments(canSeeAllProposals ? rawDocs : scopedData.investorDocuments);
     void hydrateMobileSignaturesFromDocs(scopedData.investorDocuments, sessionToken).then((cloudSigs) => {
       if (Object.keys(cloudSigs).length > 0) {
         setDrawnSigsByProposal((prev) => {
@@ -2865,7 +2897,7 @@ export default function App() {
                 ) : (
                   <View style={styles.gridWrap}>
                     {scopedCommissions
-                      .filter((c) => isMobileAdmin || canPerform(permissions, 'commissions', 'view_team') || c.staff_id === currentUser.id)
+                      .filter((c) => isMobileAdmin || canPerform(permissions, 'commissions', 'view_all') || canPerform(permissions, 'commissions', 'view_team') || c.staff_id === currentUser.id)
                       .map((c) => {
                         const staff = staffUsers.find((u) => u.id === c.staff_id);
                         return (
@@ -3166,7 +3198,7 @@ export default function App() {
                 </View>
               )}
 
-              {adminSub === 'territories' && isMobileAdmin && (
+              {adminSub === 'territories' && (isMobileAdmin || canPerform(permissions, 'admin', 'manage_hierarchy')) && (
                 <View style={{ gap: 14 }}>
                   <Text style={[styles.sectionTitle, { fontSize: layout.titleFont }]}>Branches ({branches.length})</Text>
                   <View style={styles.gridWrap}>

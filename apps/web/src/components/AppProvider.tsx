@@ -168,6 +168,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const rawExpenses = (expRes.data as Expense[]) || [];
     const rawAuditLogs = (auditRes.data as AuditLog[]) || [];
 
+    const activePerms = resolveEffectivePermissions(
+      currentProfile,
+      (rolesRes.data as RoleTemplate[] | null) || FALLBACK_ROLE_TEMPLATES
+    );
     const scope = buildUserHierarchyScope({
       currentUser: currentProfile,
       zones: rawZones,
@@ -192,30 +196,49 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       auditLogs: rawAuditLogs,
     });
 
-    setZones(scopedData.zones);
-    setRegions(scopedData.regions);
-    setBranches(scopedData.branches);
-    setUsers(scopedData.users);
-    if (plansRes.data) setPlans(plansRes.data as InvestmentPlan[]);
-    setInvestors(scopedData.investors);
-    setInvestorDocuments(scopedData.investorDocuments);
-    setProposals(scopedData.proposals);
-    setCommissions(scopedData.commissions);
-    setPayouts(scopedData.payouts);
-    const activePerms = resolveEffectivePermissions(
-      currentProfile,
-      (rolesRes.data as RoleTemplate[] | null) || FALLBACK_ROLE_TEMPLATES
-    );
-    const canSeeCompanyProjects =
-      scope.isAdmin ||
-      activePerms.projects.view ||
+    const canSeeAllTerritories =
+      scope.hasGlobalScope ||
+      activePerms.admin.manage_hierarchy ||
+      activePerms.admin.manage_users ||
+      activePerms.salary_sheets.view ||
+      activePerms.accounting.view_pnl ||
+      activePerms.accounting.view_cashflow ||
+      activePerms.proposals.approve_admin ||
+      activePerms.expenses.approve;
+    const canSeeAllUsers =
+      canSeeAllTerritories ||
+      activePerms.admin.manage_permissions ||
+      activePerms.commissions.view_all;
+    const canSeeAllFinanceLedger =
+      scope.hasGlobalScope ||
       activePerms.accounting.view_pnl ||
       activePerms.accounting.view_cashflow;
+    const canSeeAllProposals = canSeeAllFinanceLedger || activePerms.proposals.approve_admin;
+    const canSeeCompanyProjects = canSeeAllFinanceLedger || activePerms.projects.view;
+
+    setZones(canSeeAllTerritories ? rawZones : scopedData.zones);
+    setRegions(canSeeAllTerritories ? rawRegions : scopedData.regions);
+    setBranches(canSeeAllTerritories ? rawBranches : scopedData.branches);
+    setUsers(canSeeAllUsers ? rawUsers : scopedData.users);
+    if (plansRes.data) setPlans(plansRes.data as InvestmentPlan[]);
+    setInvestors(canSeeAllProposals ? rawInvestors : scopedData.investors);
+    setInvestorDocuments(canSeeAllProposals ? rawDocs : scopedData.investorDocuments);
+    setProposals(canSeeAllProposals ? rawProposals : scopedData.proposals);
+    setCommissions(
+      canSeeAllFinanceLedger || activePerms.commissions.view_all || activePerms.salary_sheets.view
+        ? rawCommissions
+        : scopedData.commissions
+    );
+    setPayouts(canSeeAllFinanceLedger || activePerms.payouts.mark_paid ? rawPayouts : scopedData.payouts);
     setProjects(canSeeCompanyProjects ? rawProjects : []);
     setAllocations(canSeeCompanyProjects ? rawAllocations : []);
     setRevenues(canSeeCompanyProjects ? rawRevenues : []);
-    setExpenses(scopedData.expenses);
-    setAuditLogs(scopedData.auditLogs);
+    setExpenses(
+      canSeeAllFinanceLedger || activePerms.expenses.approve || activePerms.expenses.create_general
+        ? rawExpenses
+        : scopedData.expenses
+    );
+    setAuditLogs(scope.hasGlobalScope || activePerms.admin.view_audit_logs ? rawAuditLogs : scopedData.auditLogs);
   }, []);
 
   useEffect(() => {

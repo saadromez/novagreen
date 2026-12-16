@@ -866,7 +866,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
           <InfoTip text="Create, review, and approve investment proposals and legal agreements." />
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {hierarchyScope.isAdmin && canPerform(permissions, 'proposals', 'export') && (
+          {canPerform(permissions, 'proposals', 'export') && (
             <>
               <button
                 onClick={() => handleExportProposals('excel')}

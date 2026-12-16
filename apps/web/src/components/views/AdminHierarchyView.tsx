@@ -51,7 +51,27 @@ export function AdminHierarchyView() {
   } = useApp();
 
   const isSuperAdmin = currentUser?.role === 'super_admin';
-  const [tab, setTab] = useState<'hierarchy' | 'users' | 'audit'>('hierarchy');
+  const canManageHierarchy = isSuperAdmin || canPerform(permissions, 'admin', 'manage_hierarchy');
+  const canManageUsersTab =
+    isSuperAdmin ||
+    canPerform(permissions, 'admin', 'manage_users') ||
+    canPerform(permissions, 'admin', 'manage_permissions');
+  const canViewAuditTab = isSuperAdmin || canPerform(permissions, 'admin', 'view_audit_logs');
+  const [tab, setTab] = useState<'hierarchy' | 'users' | 'audit'>(
+    canManageHierarchy ? 'hierarchy' : canManageUsersTab ? 'users' : 'audit'
+  );
+  const activeAdminTab: 'hierarchy' | 'users' | 'audit' =
+    tab === 'hierarchy' && canManageHierarchy
+      ? 'hierarchy'
+      : tab === 'users' && canManageUsersTab
+      ? 'users'
+      : tab === 'audit' && canViewAuditTab
+      ? 'audit'
+      : canManageHierarchy
+      ? 'hierarchy'
+      : canManageUsersTab
+      ? 'users'
+      : 'audit';
   const [feedback, setFeedback] = useState<string | null>(null);
 
   // Create Zone form
@@ -332,33 +352,39 @@ export function AdminHierarchyView() {
       )}
 
       <div className="flex flex-wrap gap-2">
-        <button
-          onClick={() => setTab('hierarchy')}
-          className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer ${
-            tab === 'hierarchy' ? 'bg-[#0D4A1F] text-[#C4E344]' : 'bg-white border border-slate-200 text-slate-600'
-          }`}
-        >
-          <MapPin className="w-4 h-4" /> Custom Sri Lanka Zones, Regions &amp; Branches
-        </button>
-        <button
-          onClick={() => setTab('users')}
-          className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer ${
-            tab === 'users' ? 'bg-[#0D4A1F] text-[#C4E344]' : 'bg-white border border-slate-200 text-slate-600'
-          }`}
-        >
-          <Shield className="w-4 h-4" /> Staff &amp; User-Wise Permissions ({users.length})
-        </button>
-        <button
-          onClick={() => setTab('audit')}
-          className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer ${
-            tab === 'audit' ? 'bg-[#0D4A1F] text-[#C4E344]' : 'bg-white border border-slate-200 text-slate-600'
-          }`}
-        >
-          <History className="w-4 h-4" /> Security Audit Log
-        </button>
+        {canManageHierarchy && (
+          <button
+            onClick={() => setTab('hierarchy')}
+            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer ${
+              activeAdminTab === 'hierarchy' ? 'bg-[#0D4A1F] text-[#C4E344]' : 'bg-white border border-slate-200 text-slate-600'
+            }`}
+          >
+            <MapPin className="w-4 h-4" /> Custom Sri Lanka Zones, Regions &amp; Branches
+          </button>
+        )}
+        {canManageUsersTab && (
+          <button
+            onClick={() => setTab('users')}
+            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer ${
+              activeAdminTab === 'users' ? 'bg-[#0D4A1F] text-[#C4E344]' : 'bg-white border border-slate-200 text-slate-600'
+            }`}
+          >
+            <Shield className="w-4 h-4" /> Staff &amp; User-Wise Permissions ({users.length})
+          </button>
+        )}
+        {canViewAuditTab && (
+          <button
+            onClick={() => setTab('audit')}
+            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer ${
+              activeAdminTab === 'audit' ? 'bg-[#0D4A1F] text-[#C4E344]' : 'bg-white border border-slate-200 text-slate-600'
+            }`}
+          >
+            <History className="w-4 h-4" /> Security Audit Log
+          </button>
+        )}
       </div>
 
-      {tab === 'hierarchy' && (
+      {activeAdminTab === 'hierarchy' && canManageHierarchy && (
         <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">
           {/* Custom Zone Builder */}
           <form onSubmit={handleCreateZone} className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
@@ -524,7 +550,7 @@ export function AdminHierarchyView() {
         </div>
       )}
 
-      {tab === 'users' && (
+      {activeAdminTab === 'users' && canManageUsersTab && (
         <div className="space-y-4">
           <div className="flex justify-end">
             <button
@@ -619,7 +645,7 @@ export function AdminHierarchyView() {
         </div>
       )}
 
-      {tab === 'audit' && (
+      {activeAdminTab === 'audit' && canViewAuditTab && (
         <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
           <div className="p-4 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-3 bg-slate-50/70">
             <div>
