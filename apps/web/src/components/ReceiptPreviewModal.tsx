@@ -241,10 +241,10 @@ export function ReceiptPreviewModal({
             )}
             {activeUrl && (
               <a
-                href={activeUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                download
+                href={activeUrl.startsWith('data:') ? activeUrl : activeUrl}
+                target={activeUrl.startsWith('data:') ? undefined : '_blank'}
+                rel={activeUrl.startsWith('data:') ? undefined : 'noopener noreferrer'}
+                download={target.fileName?.split('/').pop() || true}
                 className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-bold"
               >
                 <Download className="w-3.5 h-3.5" /> Open / Save
@@ -299,7 +299,7 @@ export function ReceiptPreviewModal({
               </p>
               {activeUrl && (
                 <a
-                  href={activeUrl}
+                  href={target.fallbackUrl || activeUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0D4A1F] text-[#C4E344] text-xs font-bold"
@@ -328,7 +328,11 @@ export function ReceiptPreviewModal({
                   transform: `scale(${zoom}) rotate(${rotation}deg)`,
                   transformOrigin: 'center center',
                 }}
-                className={`max-w-full max-h-[72vh] rounded-xl border border-[#E2E8F0] shadow-md object-contain bg-white transition-all duration-200 cursor-zoom-in ${
+                className={`${
+                  activeUrl.startsWith('data:image/svg+xml') || /\.svg(\?|$)/i.test(target.fileName || '')
+                    ? 'w-[540px] max-w-full min-h-[240px] p-4'
+                    : 'max-w-full'
+                } max-h-[72vh] rounded-xl border border-[#E2E8F0] shadow-md object-contain bg-white transition-all duration-200 cursor-zoom-in ${
                   mediaLoaded ? 'opacity-100' : 'opacity-0'
                 }`}
               />

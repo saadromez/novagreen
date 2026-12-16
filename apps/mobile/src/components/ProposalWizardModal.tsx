@@ -11,6 +11,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { AlertTriangle, Camera, RefreshCw, Search, Trash2, X } from 'lucide-react-native';
+import { SvgXml } from 'react-native-svg';
 import * as ImagePicker from 'expo-image-picker';
 import {
   calculateProposalPreview,
@@ -29,6 +30,7 @@ import {
 } from '@novagreen/shared';
 import { supabaseMobile } from '../supabase';
 import {
+  normalizeSvgForNativePreview,
   saveMobileProposalSignatureToCloud,
   uploadMobileVaultFile,
   type MobileSignatureRole,
@@ -1171,7 +1173,8 @@ export function ProposalWizardModal({
                         { role: 'managerSvg' as const, label: 'Sign BM/RM/ZM', title: 'Manager (BM / RM / ZM) Signature' },
                       ] as const
                     ).map((s) => {
-                      const signed = Boolean(wizardSigs[s.role]);
+                      const sigSvg = wizardSigs[s.role];
+                      const signed = Boolean(sigSvg);
                       return (
                         <TouchableOpacity
                           key={s.role}
@@ -1183,14 +1186,31 @@ export function ProposalWizardModal({
                             borderWidth: 1,
                             borderColor: signed ? '#16A34A' : '#86EFAC',
                             borderRadius: 10,
-                            paddingVertical: 9,
+                            paddingVertical: 8,
                             paddingHorizontal: 8,
                             alignItems: 'center',
+                            gap: 5,
                           }}
                         >
                           <Text numberOfLines={1} style={{ fontSize: 11.5, fontWeight: '800', color: NGZ_THEME.forest }}>
                             {signed ? `✓ ${s.label} (Ready)` : `✍ ${s.label}`}
                           </Text>
+                          {sigSvg && (
+                            <View
+                              style={{
+                                width: '100%',
+                                height: 38,
+                                backgroundColor: '#FFFFFF',
+                                borderRadius: 6,
+                                borderWidth: 1,
+                                borderColor: '#BBF7D0',
+                                overflow: 'hidden',
+                                padding: 2,
+                              }}
+                            >
+                              <SvgXml xml={normalizeSvgForNativePreview(sigSvg)} width="100%" height="100%" />
+                            </View>
+                          )}
                         </TouchableOpacity>
                       );
                     })}

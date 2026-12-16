@@ -63,6 +63,9 @@ function resolveDocLabel(docType: string, fileName: string): string {
   if (fileName.startsWith('[INVESTOR_SIGNED_PROPOSAL]') || fileName.startsWith('[SIGNED_PROPOSAL]'))
     return 'Investor-Signed Proposal';
   if (fileName.startsWith('[INVESTOR_SIGNED_AGREEMENT]')) return 'Investor-Signed Agreement';
+  if (fileName.startsWith('[SIGNATURE_INVESTOR]')) return 'Investor Digital Signature';
+  if (fileName.startsWith('[SIGNATURE_BDO]')) return 'BDO Digital Signature';
+  if (fileName.startsWith('[SIGNATURE_MANAGER]')) return 'BM / RM / ZM Signature';
   if (fileName.startsWith('[DRIVING_LICENSE]')) return 'Driving License';
   if (fileName.startsWith('[SIGNATURE]')) return 'Investor Signature';
   return docType.replace(/_/g, ' ');
@@ -70,7 +73,7 @@ function resolveDocLabel(docType: string, fileName: string): string {
 
 function cleanDocFileName(fileName: string): string {
   return fileName.replace(
-    /^\[(ADMIN_SEALED_PROPOSAL|ADMIN_SEALED_AGREEMENT|ZM_RM_SIGNED_PROPOSAL|INVESTOR_SIGNED_PROPOSAL|INVESTOR_SIGNED_AGREEMENT|SIGNED_PROPOSAL|DRIVING_LICENSE|SIGNATURE|PAYOUT_RECEIPT:[^\]]+)\]\s*/i,
+    /^\[(ADMIN_SEALED_PROPOSAL|ADMIN_SEALED_AGREEMENT|ZM_RM_SIGNED_PROPOSAL|INVESTOR_SIGNED_PROPOSAL|INVESTOR_SIGNED_AGREEMENT|SIGNED_PROPOSAL|SIGNATURE_INVESTOR|SIGNATURE_BDO|SIGNATURE_MANAGER|DRIVING_LICENSE|SIGNATURE|PAYOUT_RECEIPT:[^\]]+)\]\s*/i,
     ''
   );
 }

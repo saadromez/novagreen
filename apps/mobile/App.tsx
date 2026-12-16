@@ -21,6 +21,7 @@ import { StatusBar } from 'expo-status-bar';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Updates from 'expo-updates';
 import * as ImagePicker from 'expo-image-picker';
+import { SvgXml } from 'react-native-svg';
 import {
   Bell,
   Building2,
@@ -83,7 +84,9 @@ import {
 } from '@novagreen/shared';
 import { API_BASE_URL, isMobileSupabaseReady, supabaseMobile } from './src/supabase';
 import {
+  fetchMobileSvgXml,
   hydrateMobileSignaturesFromDocs,
+  normalizeSvgForNativePreview,
   resolveMobileDocumentSignedUrl,
   saveMobileProposalSignatureToCloud,
   uploadMobileVaultFile,
@@ -222,12 +225,14 @@ export default function App() {
     subtitle?: string;
     url: string | null;
     isPdf: boolean;
+    svgXml?: string;
     loading?: boolean;
     error?: string | null;
   } | null>(null);
   const [previewImageLoading, setPreviewImageLoading] = useState(false);
   const previewSeqRef = useRef(0);
   const [docThumbUrls, setDocThumbUrls] = useState<Record<string, string>>({});
+  const [docSvgXmls, setDocSvgXmls] = useState<Record<string, string>>({});
 
   const [showProposalWizard, setShowProposalWizard] = useState(false);
   const [proposalInitialInvestorId, setProposalInitialInvestorId] = useState<string | null>(null);
@@ -448,7 +453,7 @@ export default function App() {
         }
       }
 
-      const nativeAppVer = '1.2.10';
+      const nativeAppVer = '1.2.11';
       const storedDeltaVer = (await AsyncStorage.getItem('ng_mobile_delta_ver')) || nativeAppVer;
       const cmpVer = (a: string, b: string) => {
         const pa = a.split('.').map((n) => parseInt(n, 10) || 0);
@@ -569,20 +574,28 @@ export default function App() {
         !d.file_name.startsWith('[PAYOUT_RECEIPT:')
     );
     relevant.forEach((doc) => {
+      const isPdf = doc.mime_type === 'application/pdf' || /\.pdf(\?|$)/i.test(doc.file_name);
+      const isSvg = doc.mime_type === 'image/svg+xml' || /\.svg(\?|$)/i.test(doc.file_name);
       if (!docThumbUrls[doc.b2_file_name]) {
         void resolveMobileDocumentSignedUrl(doc.b2_file_name, sessionToken).then((url) => {
           if (url) {
             setDocThumbUrls((prev) => ({ ...prev, [doc.b2_file_name]: url }));
-            const isPdf = doc.mime_type === 'application/pdf' || /\.pdf(\?|$)/i.test(doc.file_name);
-            const isSvg = doc.mime_type === 'image/svg+xml' || /\.svg(\?|$)/i.test(doc.file_name);
-            if (!isPdf && !isSvg) {
+            if (isSvg && !docSvgXmls[doc.b2_file_name]) {
+              void fetchMobileSvgXml(doc.b2_file_name, sessionToken, url).then((xml) => {
+                if (xml) setDocSvgXmls((prev) => ({ ...prev, [doc.b2_file_name]: xml }));
+              });
+            } else if (!isPdf && !isSvg) {
               void Image.prefetch(url).catch(() => {});
             }
           }
         });
+      } else if (isSvg && !docSvgXmls[doc.b2_file_name]) {
+        void fetchMobileSvgXml(doc.b2_file_name, sessionToken, docThumbUrls[doc.b2_file_name]).then((xml) => {
+          if (xml) setDocSvgXmls((prev) => ({ ...prev, [doc.b2_file_name]: xml }));
+        });
       }
     });
-  }, [selectedProposal, selectedInvestor360, investorDocuments, docThumbUrls, sessionToken]);
+  }, [selectedProposal, selectedInvestor360, investorDocuments, docThumbUrls, docSvgXmls, sessionToken]);
 
   const loadLiveCloud = useCallback(async (userId: string) => {
     const [
@@ -770,23 +783,26 @@ export default function App() {
       return;
     }
     const isPdf = mimeType === 'application/pdf' || /\.pdf(\?|$)/i.test(b2FileName);
+    const isSvg = mimeType === 'image/svg+xml' || /\.svg(\?|$)/i.test(b2FileName);
     const cachedUrl = docThumbUrls[b2FileName];
+    const cachedSvg = isSvg ? docSvgXmls[b2FileName] : undefined;
     const seq = ++previewSeqRef.current;
 
-    if (cachedUrl) {
+    if (cachedUrl && (!isSvg || cachedSvg)) {
       setPreviewImageLoading(false);
       setPreviewDocModal({
         title,
         subtitle,
         url: cachedUrl,
         isPdf,
+        svgXml: cachedSvg,
         loading: false,
         error: null,
       });
       return;
     }
 
-    setPreviewImageLoading(!isPdf);
+    setPreviewImageLoading(!isPdf && !isSvg);
     setPreviewDocModal({
       title,
       subtitle,
@@ -797,7 +813,7 @@ export default function App() {
     });
 
     try {
-      const signedUrl = await resolveMobileDocumentSignedUrl(b2FileName, sessionToken);
+      const signedUrl = cachedUrl || (await resolveMobileDocumentSignedUrl(b2FileName, sessionToken));
       if (previewSeqRef.current !== seq) return;
       if (!signedUrl) {
         setPreviewImageLoading(false);
@@ -812,11 +828,32 @@ export default function App() {
         return;
       }
       setDocThumbUrls((prev) => ({ ...prev, [b2FileName]: signedUrl }));
+      let resolvedSvg: string | undefined = cachedSvg;
+      if (isSvg && !resolvedSvg) {
+        const fetched = await fetchMobileSvgXml(b2FileName, sessionToken, signedUrl);
+        if (previewSeqRef.current !== seq) return;
+        if (fetched) {
+          resolvedSvg = fetched;
+          setDocSvgXmls((prev) => ({ ...prev, [b2FileName]: fetched }));
+        } else {
+          setPreviewImageLoading(false);
+          setPreviewDocModal({
+            title,
+            subtitle,
+            url: signedUrl,
+            isPdf: false,
+            loading: false,
+            error: 'Signature SVG could not be parsed cleanly. Tap Open Externally below.',
+          });
+          return;
+        }
+      }
       setPreviewDocModal({
         title,
         subtitle,
         url: signedUrl,
         isPdf,
+        svgXml: resolvedSvg,
         loading: false,
         error: null,
       });
@@ -3608,7 +3645,8 @@ export default function App() {
                                 { role: 'managerSvg' as const, label: 'Sign Manager', title: 'Manager (BM / RM / ZM) Signature' },
                               ]
                             ).map((s) => {
-                              const hasSig = Boolean(drawnSigsByProposal[selectedProposal.id]?.[s.role]);
+                              const sigXml = drawnSigsByProposal[selectedProposal.id]?.[s.role];
+                              const hasSig = Boolean(sigXml);
                               return (
                                 <TouchableOpacity
                                   key={s.role}
@@ -3626,14 +3664,31 @@ export default function App() {
                                     borderWidth: 1,
                                     borderColor: hasSig ? '#16A34A' : '#86EFAC',
                                     borderRadius: 10,
-                                    paddingVertical: 9,
+                                    paddingVertical: 8,
                                     paddingHorizontal: 8,
                                     alignItems: 'center',
+                                    gap: 5,
                                   }}
                                 >
                                   <Text numberOfLines={1} style={{ fontSize: 11, fontWeight: '800', color: NGZ_THEME.forest }}>
                                     {hasSig ? `✓ ${s.label}` : `✍ ${s.label}`}
                                   </Text>
+                                  {sigXml && (
+                                    <View
+                                      style={{
+                                        width: '100%',
+                                        height: 36,
+                                        backgroundColor: '#FFFFFF',
+                                        borderRadius: 6,
+                                        borderWidth: 1,
+                                        borderColor: '#BBF7D0',
+                                        padding: 2,
+                                        overflow: 'hidden',
+                                      }}
+                                    >
+                                      <SvgXml xml={normalizeSvgForNativePreview(sigXml)} width="100%" height="100%" />
+                                    </View>
+                                  )}
                                 </TouchableOpacity>
                               );
                             })}
@@ -3688,8 +3743,9 @@ export default function App() {
                                   ''
                                 );
                                 const isPdf = d.mime_type === 'application/pdf' || /\.pdf$/i.test(d.file_name);
-                                const isSvg = d.mime_type === 'image/svg+xml' || /\.svg$/i.test(d.file_name);
+                                const isSvg = d.mime_type === 'image/svg+xml' || /\.svg(\?|$)/i.test(d.file_name);
                                 const thumbUrl = docThumbUrls[d.b2_file_name];
+                                const svgXml = docSvgXmls[d.b2_file_name];
                                 return (
                                   <TouchableOpacity
                                     key={d.id}
@@ -3715,7 +3771,22 @@ export default function App() {
                                     }}
                                   >
                                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, minWidth: 0 }}>
-                                      {!isPdf && !isSvg && thumbUrl ? (
+                                      {isSvg && svgXml ? (
+                                        <View
+                                          style={{
+                                            width: 60,
+                                            height: 44,
+                                            borderRadius: 8,
+                                            backgroundColor: '#FFFFFF',
+                                            borderWidth: 1,
+                                            borderColor: '#BBF7D0',
+                                            padding: 2,
+                                            overflow: 'hidden',
+                                          }}
+                                        >
+                                          <SvgXml xml={normalizeSvgForNativePreview(svgXml)} width="100%" height="100%" />
+                                        </View>
+                                      ) : !isPdf && !isSvg && thumbUrl ? (
                                         <Image
                                           source={{ uri: thumbUrl }}
                                           style={{ width: 44, height: 44, borderRadius: 8, backgroundColor: NGZ_THEME.creamAlt }}
@@ -5343,12 +5414,18 @@ export default function App() {
                             ? 'Investor-Signed Proposal'
                             : doc.file_name.startsWith('[INVESTOR_SIGNED_AGREEMENT]')
                             ? 'Investor-Signed Agreement'
+                            : doc.file_name.startsWith('[SIGNATURE_INVESTOR]')
+                            ? 'Investor Digital Signature'
+                            : doc.file_name.startsWith('[SIGNATURE_BDO]')
+                            ? 'BDO Digital Signature'
+                            : doc.file_name.startsWith('[SIGNATURE_MANAGER]')
+                            ? 'BM / RM / ZM Signature'
                             : doc.file_name.startsWith('[DRIVING_LICENSE]')
                             ? 'Driving License'
                             : doc.file_name.startsWith('[SIGNATURE]')
                             ? 'Investor Signature'
                             : doc.doc_type.replace(/_/g, ' ');
-                          const cleanFile = doc.file_name.replace(/^\[(ADMIN_SEALED_PROPOSAL|ADMIN_SEALED_AGREEMENT|INVESTOR_SIGNED_PROPOSAL|INVESTOR_SIGNED_AGREEMENT|SIGNED_PROPOSAL|DRIVING_LICENSE|SIGNATURE)\]\s*/i, '');
+                          const cleanFile = doc.file_name.replace(/^\[(ADMIN_SEALED_PROPOSAL|ADMIN_SEALED_AGREEMENT|INVESTOR_SIGNED_PROPOSAL|INVESTOR_SIGNED_AGREEMENT|SIGNED_PROPOSAL|SIGNATURE_INVESTOR|SIGNATURE_BDO|SIGNATURE_MANAGER|DRIVING_LICENSE|SIGNATURE)\]\s*/i, '');
                           const docPrefix = doc.file_name.startsWith('[ADMIN_SEALED_PROPOSAL]')
                             ? '[ADMIN_SEALED_PROPOSAL] '
                             : doc.file_name.startsWith('[ADMIN_SEALED_AGREEMENT]')
@@ -5365,7 +5442,9 @@ export default function App() {
                             ? '[SIGNATURE] '
                             : undefined;
                           const isPdf = doc.mime_type === 'application/pdf' || /\.pdf$/i.test(doc.file_name);
+                          const isSvg = doc.mime_type === 'image/svg+xml' || /\.svg(\?|$)/i.test(doc.file_name);
                           const thumbUrl = docThumbUrls[doc.b2_file_name];
+                          const svgXml = docSvgXmls[doc.b2_file_name];
                           const linkedProp = doc.proposal_id ? invProps.find((p) => p.id === doc.proposal_id) : null;
                           const linkedPlan = linkedProp ? plans.find((x) => x.id === linkedProp.plan_id) : null;
                           const planTag = linkedProp
@@ -5376,7 +5455,22 @@ export default function App() {
                             <View key={doc.id} style={[styles.detailBox, { gap: 6 }]}>
                               <View style={styles.rowBetween}>
                                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, paddingRight: 8 }}>
-                                  {!isPdf && thumbUrl ? (
+                                  {isSvg && svgXml ? (
+                                    <View
+                                      style={{
+                                        width: 58,
+                                        height: 42,
+                                        borderRadius: 8,
+                                        backgroundColor: '#FFFFFF',
+                                        borderWidth: 1,
+                                        borderColor: '#BBF7D0',
+                                        padding: 2,
+                                        overflow: 'hidden',
+                                      }}
+                                    >
+                                      <SvgXml xml={normalizeSvgForNativePreview(svgXml)} width="100%" height="100%" />
+                                    </View>
+                                  ) : !isPdf && !isSvg && thumbUrl ? (
                                     <Image
                                       source={{ uri: thumbUrl }}
                                       style={{ width: 42, height: 42, borderRadius: 8, backgroundColor: NGZ_THEME.creamAlt }}
@@ -5388,7 +5482,7 @@ export default function App() {
                                         width: 42,
                                         height: 42,
                                         borderRadius: 8,
-                                        backgroundColor: isPdf ? NGZ_THEME.roseBg : NGZ_THEME.creamAlt,
+                                        backgroundColor: isPdf ? NGZ_THEME.roseBg : isSvg ? '#ECFDF5' : NGZ_THEME.creamAlt,
                                         alignItems: 'center',
                                         justifyContent: 'center',
                                       }}
@@ -5604,6 +5698,22 @@ export default function App() {
                       >
                         <Text style={{ color: NGZ_THEME.lime, fontWeight: '800', fontSize: 13 }}>Open PDF Document</Text>
                       </TouchableOpacity>
+                    </View>
+                  ) : previewDocModal.svgXml ? (
+                    <View
+                      style={{
+                        width: '100%',
+                        height: 260,
+                        backgroundColor: '#FFFFFF',
+                        borderRadius: 12,
+                        borderWidth: 1,
+                        borderColor: NGZ_THEME.border,
+                        padding: 16,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <SvgXml xml={normalizeSvgForNativePreview(previewDocModal.svgXml)} width="100%" height="100%" />
                     </View>
                   ) : (
                     <View style={{ width: '100%', height: 420, alignItems: 'center', justifyContent: 'center', position: 'relative' }}>

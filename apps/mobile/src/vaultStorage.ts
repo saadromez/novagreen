@@ -271,6 +271,61 @@ export async function saveMobileProposalSignatureToCloud(params: {
   return inserted as InvestorDocument;
 }
 
+export function normalizeSvgForNativePreview(rawSvg: string): string {
+  const idx = rawSvg.indexOf('<svg');
+  if (idx === -1) return rawSvg;
+  let svg = rawSvg.slice(idx).trim();
+  const vbMatch = svg.match(/viewBox\s*=\s*["']([^"']+)["']/i);
+  let width = 320;
+  let height = 180;
+  if (vbMatch) {
+    const parts = vbMatch[1].trim().split(/[\s,]+/).map(Number);
+    if (parts.length === 4 && parts[2] > 0 && parts[3] > 0) {
+      width = parts[2];
+      height = parts[3];
+    }
+  }
+  svg = svg.replace(/<svg\b([^>]*)>/i, (_full, attrs: string) => {
+    const cleaned = attrs
+      .replace(/\sstyle\s*=\s*["'][^"']*["']/gi, '')
+      .replace(/\swidth\s*=\s*["'][^"']*["']/gi, '')
+      .replace(/\sheight\s*=\s*["'][^"']*["']/gi, '')
+      .trim();
+    const hasXmlns = /\bxmlns\s*=/i.test(cleaned);
+    const hasVb = /\bviewBox\s*=/i.test(cleaned);
+    return `<svg${hasXmlns ? '' : ' xmlns="http://www.w3.org/2000/svg"'}${hasVb ? '' : ` viewBox="0 0 ${width} ${height}"`} width="${width}" height="${height}"${cleaned ? ` ${cleaned}` : ''}>`;
+  });
+  return svg;
+}
+
+const mobileSvgTextCache = new Map<string, string>();
+
+export async function fetchMobileSvgXml(
+  vaultFileName: string,
+  sessionToken: string | null,
+  signedUrlHint?: string | null
+): Promise<string | null> {
+  if (!vaultFileName) return null;
+  const cached = mobileSvgTextCache.get(vaultFileName);
+  if (cached) return cached;
+
+  try {
+    const url = signedUrlHint || (await resolveMobileDocumentSignedUrl(vaultFileName, sessionToken));
+    if (!url) return null;
+    const res = await fetchWithTimeout(url, {}, 5000);
+    if (!res.ok) return null;
+    const txt = await res.text();
+    if (txt.includes('<svg')) {
+      const normalized = normalizeSvgForNativePreview(txt);
+      mobileSvgTextCache.set(vaultFileName, normalized);
+      return normalized;
+    }
+  } catch {
+    // Non-fatal
+  }
+  return null;
+}
+
 export async function hydrateMobileSignaturesFromDocs(
   docs: InvestorDocument[],
   sessionToken: string | null
@@ -303,17 +358,9 @@ export async function hydrateMobileSignaturesFromDocs(
 
   await Promise.all(
     Array.from(latestPairs.values()).map(async (item) => {
-      try {
-        const url = await resolveMobileDocumentSignedUrl(item.b2FileName, sessionToken);
-        if (!url) return;
-        const res = await fetchWithTimeout(url, {}, 4000);
-        if (!res.ok) return;
-        const txt = await res.text();
-        if (txt.includes('<svg')) {
-          out[item.proposalId] = { ...(out[item.proposalId] || {}), [item.role]: txt };
-        }
-      } catch {
-        // Non-fatal
+      const txt = await fetchMobileSvgXml(item.b2FileName, sessionToken);
+      if (txt) {
+        out[item.proposalId] = { ...(out[item.proposalId] || {}), [item.role]: txt };
       }
     })
   );

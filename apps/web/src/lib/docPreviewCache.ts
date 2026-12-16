@@ -28,7 +28,7 @@ export function getCachedSignedDocUrl(fileName: string): SignedDocUrlEntry | nul
 }
 
 export function preloadDocumentMedia(url: string, isPdfHint?: boolean): void {
-  if (typeof window === 'undefined' || !url || preloadedImages.has(url)) return;
+  if (typeof window === 'undefined' || !url || url.startsWith('data:') || preloadedImages.has(url)) return;
   const looksPdf = isPdfHint ?? /\.pdf(\?|$)/i.test(url);
   if (looksPdf) return;
   preloadedImages.add(url);

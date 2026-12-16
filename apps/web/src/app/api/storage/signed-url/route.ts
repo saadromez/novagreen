@@ -48,6 +48,33 @@ async function isUrlReachable(url: string): Promise<boolean> {
   }
 }
 
+function normalizeSvgMarkupForImg(rawSvg: string): string | null {
+  const idx = rawSvg.indexOf('<svg');
+  if (idx === -1) return null;
+  let svg = rawSvg.slice(idx).trim();
+  const vbMatch = svg.match(/viewBox\s*=\s*["']([^"']+)["']/i);
+  let width = 320;
+  let height = 180;
+  if (vbMatch) {
+    const parts = vbMatch[1].trim().split(/[\s,]+/).map(Number);
+    if (parts.length === 4 && parts[2] > 0 && parts[3] > 0) {
+      width = parts[2];
+      height = parts[3];
+    }
+  }
+  svg = svg.replace(/<svg\b([^>]*)>/i, (_full, attrs: string) => {
+    const cleaned = attrs
+      .replace(/\sstyle\s*=\s*["'][^"']*["']/gi, '')
+      .replace(/\swidth\s*=\s*["'][^"']*["']/gi, '')
+      .replace(/\sheight\s*=\s*["'][^"']*["']/gi, '')
+      .trim();
+    const hasXmlns = /\bxmlns\s*=/i.test(cleaned);
+    const hasVb = /\bviewBox\s*=/i.test(cleaned);
+    return `<svg${hasXmlns ? '' : ' xmlns="http://www.w3.org/2000/svg"'}${hasVb ? '' : ` viewBox="0 0 ${width} ${height}"`} width="${width}" height="${height}"${cleaned ? ` ${cleaned}` : ''}>`;
+  });
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
 async function resolveFastSignedUrl(
   cleanName: string,
   supabaseAdmin: NonNullable<Awaited<ReturnType<typeof authenticateApiRequest>>>['supabaseAdmin']
@@ -57,10 +84,13 @@ async function resolveFastSignedUrl(
     return { ok: true, url: cached.url, fallbackUrl: cached.fallbackUrl };
   }
 
-  // Generate B2 and Supabase signed URLs concurrently instead of sequentially.
-  const [b2Res, sbRes] = await Promise.allSettled([
+  const isSvg = /\.svg(\?|$)/i.test(cleanName);
+
+  // Generate B2 and Supabase signed URLs concurrently (and download SVG directly if .svg).
+  const [b2Res, sbRes, sbBlobRes] = await Promise.allSettled([
     getB2SignedDownloadUrl(cleanName, 3600),
     supabaseAdmin.storage.from('novagreen-vault').createSignedUrl(cleanName, 3600),
+    isSvg ? supabaseAdmin.storage.from('novagreen-vault').download(cleanName) : Promise.resolve(null),
   ]);
 
   const b2Url = b2Res.status === 'fulfilled' ? b2Res.value : null;
@@ -68,6 +98,37 @@ async function resolveFastSignedUrl(
     sbRes.status === 'fulfilled' && !sbRes.value.error ? sbRes.value.data?.signedUrl || null : null;
   const sbErrMsg =
     sbRes.status === 'fulfilled' && sbRes.value.error ? sbRes.value.error.message : undefined;
+
+  if (isSvg) {
+    let svgText: string | null = null;
+    if (sbBlobRes.status === 'fulfilled' && sbBlobRes.value && !sbBlobRes.value.error && sbBlobRes.value.data) {
+      svgText = await sbBlobRes.value.data.text().catch(() => null);
+    }
+    if (!svgText && sbSigned) {
+      try {
+        const r = await fetch(sbSigned, { cache: 'no-store' });
+        if (r.ok) svgText = await r.text();
+      } catch {}
+    }
+    if (!svgText && b2Url) {
+      try {
+        const r = await fetch(b2Url, { cache: 'no-store' });
+        if (r.ok) svgText = await r.text();
+      } catch {}
+    }
+    const dataUri = svgText ? normalizeSvgMarkupForImg(svgText) : null;
+    if (dataUri) {
+      const entry = {
+        url: dataUri,
+        fallbackUrl: sbSigned || b2Url || undefined,
+      };
+      setServerCached(cleanName, {
+        ...entry,
+        expiresAt: Date.now() + SERVER_SIGN_TTL_MS,
+      });
+      return { ok: true, ...entry };
+    }
+  }
 
   if (!b2Url && !sbSigned) {
     return { ok: false, error: sbErrMsg || 'Document not found in vault' };

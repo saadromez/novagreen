@@ -68,7 +68,7 @@ export function SignaturePadModal(props: {
           `<path d="${d}" stroke="#0f172a" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round" />`
       )
       .join('');
-    const svgMarkup = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${padWidth} ${padHeight}" style="width:150px;height:52px;display:block;">${svgPaths}</svg>`;
+    const svgMarkup = `<svg xmlns="http://www.w3.org/2000/svg" width="${padWidth}" height="${padHeight}" viewBox="0 0 ${padWidth} ${padHeight}">${svgPaths}</svg>`;
     onSave(svgMarkup);
     handleClear();
     onClose();
