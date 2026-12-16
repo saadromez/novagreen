@@ -168,7 +168,7 @@ export default function App() {
   const [terminatedMap, setTerminatedMap] = useState<Record<string, { netRefundable?: number; reason?: string }>>({});
   const [paymentsMap, setPaymentsMap] = useState<Record<string, Array<{ id: string; receiptNo: string; amount: number; paymentKind: string; paidAt: string; paymentMethod: string; referenceNo?: string | null; notes?: string | null; receivedBy?: string }>>>({});
   const [smsPrefsMap, setSmsPrefsMap] = useState<Record<string, boolean>>({});
-  const [customFieldsMap, setCustomFieldsMap] = useState<Record<string, { executionTown?: string }>>({});
+  const [customFieldsMap, setCustomFieldsMap] = useState<Record<string, { arbitrationDistrict?: string; executionTown?: string }>>({});
   const [mobilePayOpen, setMobilePayOpen] = useState(false);
   const [mobilePayKind, setMobilePayKind] = useState<'investment_capital' | 'capital_handover'>('investment_capital');
   const [mobilePayAmount, setMobilePayAmount] = useState('');
@@ -457,7 +457,7 @@ export default function App() {
         }
       }
 
-      const nativeAppVer = '1.2.14';
+      const nativeAppVer = '1.2.15';
       const storedDeltaVer = (await AsyncStorage.getItem('ng_mobile_delta_ver')) || nativeAppVer;
       const cmpVer = (a: string, b: string) => {
         const pa = a.split('.').map((n) => parseInt(n, 10) || 0);
@@ -755,7 +755,7 @@ export default function App() {
         } else if (row.key === 'proposal_sms_prefs_map' && row.value && typeof row.value === 'object') {
           setSmsPrefsMap(row.value as Record<string, boolean>);
         } else if (row.key === 'agreement_custom_fields_map' && row.value && typeof row.value === 'object') {
-          setCustomFieldsMap(row.value as Record<string, { executionTown?: string }>);
+          setCustomFieldsMap(row.value as Record<string, { arbitrationDistrict?: string; executionTown?: string }>);
         }
       }
     }
@@ -1227,6 +1227,7 @@ export default function App() {
             branch: br,
             bdo: bdoUser,
             agreementNo: agrNo,
+            arbitrationDistrict: customFieldsMap[prop.id]?.arbitrationDistrict,
             executionTown: customFieldsMap[prop.id]?.executionTown,
             signatures: drawnSigs,
           });

@@ -131,6 +131,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
   const [smsPrefsMap, setSmsPrefsMap] = useState<Record<string, boolean>>({});
   const [createSendSms, setCreateSendSms] = useState(true);
   const [agreementDistrict, setAgreementDistrict] = useState('');
+  const [agreementTown, setAgreementTown] = useState('');
   const [actionSendSms, setActionSendSms] = useState(true);
 
   // Investment Capital Payment (Full / Partial) & Handover Recorder State
@@ -270,10 +271,11 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
       securityText:
         saved.securityText ||
         'Land as security will be provided based on total payment amount (as per Agreement Clauses 07–11).',
-      executionTown:
-        saved.executionTown ||
+      arbitrationDistrict:
+        saved.arbitrationDistrict ||
         DISTRICT_BY_CODE[branches.find((b) => b.id === p.branch_id)?.district_code || '']?.name ||
-        'Moratuwa / Balangoda',
+        'Colombo',
+      executionTown: saved.executionTown || 'Moratuwa',
     });
     setShowAgrEditor((v) => !v);
   };
@@ -595,10 +597,12 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
         agreementDistrict.trim() ||
         DISTRICT_BY_CODE[submitterBranch?.district_code || '']?.name ||
         '';
-      if (effectiveDistrict) {
+      const effectiveTown = agreementTown.trim();
+      if (effectiveDistrict || effectiveTown) {
         try {
           const nextCustom = await saveAgreementCustomFields(sb, propData.id, {
-            executionTown: effectiveDistrict,
+            ...(effectiveDistrict ? { arbitrationDistrict: effectiveDistrict } : {}),
+            ...(effectiveTown ? { executionTown: effectiveTown } : {}),
           });
           setCustomFieldsMap(nextCustom);
         } catch {}
@@ -1826,29 +1830,43 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                     </div>
                   </div>
 
-                  {/* Agreement District / Execution Town */}
-                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
-                    <label className="block text-xs font-extrabold uppercase text-[#0D4A1F]">
-                      Agreement District / Execution Town (Optional)
-                    </label>
-                    <input
-                      list="ngz-sri-lanka-districts"
-                      placeholder={
-                        DISTRICT_BY_CODE[branches.find((b) => b.id === currentUser?.branch_id)?.district_code || '']?.name
-                          ? `Default: ${DISTRICT_BY_CODE[branches.find((b) => b.id === currentUser?.branch_id)?.district_code || '']?.name} (or type/select another district/town)`
-                          : 'Select or type District / Town (e.g. Ratnapura, Colombo, Balangoda)...'
-                      }
-                      value={agreementDistrict}
-                      onChange={(e) => setAgreementDistrict(e.target.value)}
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm"
-                    />
+                  {/* Agreement District (Clause 20) & Signed Town / Place */}
+                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                    <div className="text-xs font-extrabold uppercase text-[#0D4A1F]">
+                      Legal Agreement Location Details (Optional)
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                      <label className="space-y-1">
+                        <span className="font-semibold text-slate-700">Agreement District (Clause 20)</span>
+                        <input
+                          list="ngz-sri-lanka-districts"
+                          placeholder={
+                            DISTRICT_BY_CODE[branches.find((b) => b.id === currentUser?.branch_id)?.district_code || '']?.name
+                              ? `Default: ${DISTRICT_BY_CODE[branches.find((b) => b.id === currentUser?.branch_id)?.district_code || '']?.name} (or select district)`
+                              : 'e.g. Colombo, Kandy, Galle, Ratnapura...'
+                          }
+                          value={agreementDistrict}
+                          onChange={(e) => setAgreementDistrict(e.target.value)}
+                          className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="font-semibold text-slate-700">Signed Town / Place (Execution Clause)</span>
+                        <input
+                          placeholder="e.g. Moratuwa, Balangoda, Kandy, Nugegoda..."
+                          value={agreementTown}
+                          onChange={(e) => setAgreementTown(e.target.value)}
+                          className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm"
+                        />
+                      </label>
+                    </div>
                     <datalist id="ngz-sri-lanka-districts">
                       {SRI_LANKA_DISTRICTS.map((d) => (
                         <option key={d.code} value={d.name} />
                       ))}
                     </datalist>
                     <div className="text-[11px] text-slate-500">
-                      Printed on the Legal Agreement execution clause (you can also edit it later via Customize Highlighted Fields).
+                      Clause 20 prints &quot;Ratnapura District or [District]&quot;, and the signing line prints &quot;Signed at [Town]&quot; (editable anytime in Customize Highlighted Fields).
                     </div>
                   </div>
 
@@ -2648,8 +2666,9 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                             dueDayLabel: custom.dueDayLabel,
                             allocatedExtent: custom.allocatedExtent,
                             securityText: custom.securityText,
-                            executionTown:
-                              custom.executionTown || DISTRICT_BY_CODE[br?.district_code || '']?.name || undefined,
+                            arbitrationDistrict:
+                              custom.arbitrationDistrict || DISTRICT_BY_CODE[br?.district_code || '']?.name || undefined,
+                            executionTown: custom.executionTown || undefined,
                           });
                         }}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold cursor-pointer"
@@ -3067,8 +3086,24 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                           />
                         </label>
                         <label>
-                          <span className="text-[10px] font-bold text-slate-500">Execution Town (Clause 20)</span>
+                          <span className="text-[10px] font-bold text-slate-500">Agreement District (Clause 20)</span>
                           <input
+                            list="ngz-sri-lanka-districts-edit"
+                            placeholder="e.g. Colombo, Kandy, Galle, Ratnapura"
+                            value={agrDraft.arbitrationDistrict || ''}
+                            onChange={(e) => setAgrDraft({ ...agrDraft, arbitrationDistrict: e.target.value })}
+                            className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+                          />
+                          <datalist id="ngz-sri-lanka-districts-edit">
+                            {SRI_LANKA_DISTRICTS.map((d) => (
+                              <option key={d.code} value={d.name} />
+                            ))}
+                          </datalist>
+                        </label>
+                        <label>
+                          <span className="text-[10px] font-bold text-slate-500">Signed Town / Place (Execution)</span>
+                          <input
+                            placeholder="e.g. Moratuwa, Balangoda, Kandy"
                             value={agrDraft.executionTown || ''}
                             onChange={(e) => setAgrDraft({ ...agrDraft, executionTown: e.target.value })}
                             className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"

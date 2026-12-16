@@ -92,6 +92,7 @@ export function ProposalWizardModal({
   const [busyLabel, setBusyLabel] = useState('');
   const [sendSms, setSendSms] = useState(true);
   const [agreementDistrict, setAgreementDistrict] = useState('');
+  const [agreementTown, setAgreementTown] = useState('');
 
   // Step 1: Investor search / selection / inline creation
   const [investorMode, setInvestorMode] = useState<'existing' | 'new'>(investors.length > 0 ? 'existing' : 'new');
@@ -476,9 +477,10 @@ export function ProposalWizardModal({
         });
       } catch {}
 
-      // Persist Agreement District / Execution Town if entered
+      // Persist Agreement District (Clause 20) & Signed Town / Place if entered
       const cleanDistrict = agreementDistrict.trim();
-      if (cleanDistrict) {
+      const cleanTown = agreementTown.trim();
+      if (cleanDistrict || cleanTown) {
         try {
           const { data: cfRow } = await supabaseMobile
             .from('system_settings')
@@ -493,7 +495,11 @@ export function ProposalWizardModal({
             key: 'agreement_custom_fields_map',
             value: {
               ...prevCf,
-              [propRow.id]: { ...(prevCf[propRow.id] || {}), executionTown: cleanDistrict },
+              [propRow.id]: {
+                ...(prevCf[propRow.id] || {}),
+                ...(cleanDistrict ? { arbitrationDistrict: cleanDistrict } : {}),
+                ...(cleanTown ? { executionTown: cleanTown } : {}),
+              },
             },
             updated_by: currentUser.id,
             updated_at: new Date().toISOString(),
@@ -960,15 +966,22 @@ export function ProposalWizardModal({
                     </View>
                   )}
 
-                  <View style={{ marginTop: 4, gap: 4 }}>
+                  <View style={{ marginTop: 4, gap: 6 }}>
                     <Text style={{ fontSize: 11, fontWeight: '800', color: NGZ_THEME.forest }}>
-                      AGREEMENT DISTRICT / EXECUTION TOWN (OPTIONAL)
+                      AGREEMENT DISTRICT (CLAUSE 20) &amp; SIGNED TOWN (OPTIONAL)
                     </Text>
                     <TextInput
-                      placeholder="e.g. Ratnapura, Colombo, Balangoda, Kandy..."
+                      placeholder="Agreement District (e.g. Colombo, Kandy, Galle, Ratnapura)"
                       placeholderTextColor={NGZ_THEME.subtle}
                       value={agreementDistrict}
                       onChangeText={setAgreementDistrict}
+                      style={[inpStyle, { backgroundColor: '#FFFFFF' }]}
+                    />
+                    <TextInput
+                      placeholder="Signed Town / Place (e.g. Moratuwa, Balangoda, Kandy)"
+                      placeholderTextColor={NGZ_THEME.subtle}
+                      value={agreementTown}
+                      onChangeText={setAgreementTown}
                       style={[inpStyle, { backgroundColor: '#FFFFFF' }]}
                     />
                   </View>

@@ -383,6 +383,7 @@ export async function exportNGZAgreementSchedulePdf(params: {
   dueDayLabel?: string;
   allocatedExtent?: string;
   securityText?: string;
+  arbitrationDistrict?: string;
   executionTown?: string;
 }) {
   // Legal Size Document: 8.5" x 14" (612 x 1008 pt) — exact match to Agreement.pdf
@@ -682,6 +683,7 @@ export async function exportNGZAgreementSchedulePdf(params: {
       nicOrPassport: params.nicOrPassport,
       startDate: params.startDate,
       tenureMonths: params.tenureMonths,
+      arbitrationDistrict: params.arbitrationDistrict,
       executionTown: params.executionTown,
       logoDataUrl: logoUrl,
       qrDataUrl: agreementQrUrl,

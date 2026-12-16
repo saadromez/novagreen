@@ -14,6 +14,7 @@ export interface SinhalaAgreementFillParams {
   nicOrPassport: string;
   startDate: string;
   tenureMonths: number;
+  arbitrationDistrict?: string;
   executionTown?: string;
   logoDataUrl?: string | null;
   qrDataUrl?: string | null;
@@ -151,6 +152,7 @@ export async function appendOfficialSinhalaAgreementPages(
     investorName: params.investorName,
     startDate: params.startDate,
     tenureMonths: params.tenureMonths,
+    arbitrationDistrict: params.arbitrationDistrict,
     executionTown: params.executionTown,
   });
 

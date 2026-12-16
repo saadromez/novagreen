@@ -313,10 +313,11 @@ export async function buildMobilePreSignAgreementHtml(params: {
   branch?: Branch;
   bdo?: UserProfile;
   agreementNo?: string;
+  arbitrationDistrict?: string;
   executionTown?: string;
   signatures?: MobilePreSignSignatures;
 }): Promise<string> {
-  const { proposal, investor, nominees, plan, branch, agreementNo, executionTown, signatures } = params;
+  const { proposal, investor, nominees, plan, branch, agreementNo, arbitrationDistrict, executionTown, signatures } = params;
   const principal = Number(proposal.principal_amount || 0);
   const annualRate = Number(proposal.annual_interest_rate || 0);
   const tenureMonths = Math.max(1, Number(proposal.tenure_months || 12));
@@ -421,7 +422,8 @@ export async function buildMobilePreSignAgreementHtml(params: {
     investorName: invName,
     startDate,
     tenureMonths,
-    executionTown: executionTown || DISTRICT_BY_CODE[branch?.district_code || '']?.name || undefined,
+    arbitrationDistrict: arbitrationDistrict || DISTRICT_BY_CODE[branch?.district_code || '']?.name || undefined,
+    executionTown: executionTown || undefined,
   });
 
   const sigSlotHtml = signatures?.investorSvg

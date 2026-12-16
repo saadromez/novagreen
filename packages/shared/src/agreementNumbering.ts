@@ -126,6 +126,7 @@ export interface AgreementCustomFields {
   dueDayLabel: string;
   allocatedExtent: string;
   securityText: string;
+  arbitrationDistrict?: string;
   executionTown: string;
 }
 
