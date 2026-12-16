@@ -24,6 +24,7 @@ export async function POST(req: Request) {
       documentName?: string;
       notes?: string;
       testRecipient?: string;
+      sendSms?: boolean;
     };
 
     const eventType: ApprovalEmailEventType = body.eventType || 'document_uploaded';
@@ -53,7 +54,7 @@ export async function POST(req: Request) {
       document_uploaded: 'document_uploaded',
       termination_requested: 'termination_requested',
     };
-    const smsEvent = !body.testRecipient ? smsEventMap[eventType] : undefined;
+    const smsEvent = !body.testRecipient && body.sendSms !== false ? smsEventMap[eventType] : undefined;
     if (smsEvent) {
       void sendAdminSmsAlert({
         supabaseAdmin: auth.supabaseAdmin,

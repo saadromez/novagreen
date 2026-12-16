@@ -230,6 +230,7 @@ export async function sendMobileDirectEmail(params: {
   documentName?: string | null;
   notes?: string | null;
   overrideRecipients?: string[];
+  sendSms?: boolean;
 }): Promise<void> {
   try {
     // Prefer configured portal if reachable (supports custom SMTP relay when available);
@@ -246,6 +247,7 @@ export async function sendMobileDirectEmail(params: {
           amount: params.amount,
           documentName: params.documentName,
           notes: params.notes,
+          sendSms: params.sendSms,
         }
       );
       if (handledByPortal) return;
@@ -257,7 +259,7 @@ export async function sendMobileDirectEmail(params: {
         document_uploaded: 'document_uploaded',
         termination_requested: 'termination_requested',
       };
-      const smsEv = smsMap[params.eventType];
+      const smsEv = params.sendSms !== false ? smsMap[params.eventType] : undefined;
       if (smsEv) {
         void sendMobileAdminSmsAlert({
           eventType: smsEv,

@@ -69,10 +69,15 @@ export function PayoutsCommissionsView({ searchQuery }: { searchQuery: string })
   const [payingId, setPayingId] = useState<string | null>(null);
   const { previewTarget, openPreview, closePreview } = useReceiptPreview();
   const [agreementMap, setAgreementMap] = useState<Record<string, string>>({});
+  const [smsPrefsMap, setSmsPrefsMap] = useState<Record<string, boolean>>({});
+  const [payoutSendSmsOverride, setPayoutSendSmsOverride] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     loadAgreementNumberState(getSupabaseBrowser())
-      .then((st) => setAgreementMap(st.agreementMap))
+      .then((st) => {
+        setAgreementMap(st.agreementMap);
+        setSmsPrefsMap(st.smsPrefsMap || {});
+      })
       .catch(() => {});
   }, [payouts.length]);
 
@@ -320,7 +325,10 @@ export function PayoutsCommissionsView({ searchQuery }: { searchQuery: string })
         .eq('id', payoutId);
       if (error) throw new Error(error.message);
 
-      if (payout && inv?.phone) {
+      const shouldSendSms = payout
+        ? payoutSendSmsOverride[payoutId] ?? smsPrefsMap[payout.proposal_id] !== false
+        : false;
+      if (shouldSendSms && payout && inv?.phone) {
         apiFetch('/api/sms/send', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -579,6 +587,23 @@ export function PayoutsCommissionsView({ searchQuery }: { searchQuery: string })
                                 }))
                               }
                             />
+                          </label>
+                          <label
+                            title="Send SMS receipt to investor when marking paid (unchecked by default for historical/no-SMS deals)"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-bold text-slate-700 cursor-pointer select-none"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={payoutSendSmsOverride[pay.id] ?? smsPrefsMap[pay.proposal_id] !== false}
+                              onChange={(e) =>
+                                setPayoutSendSmsOverride((prev) => ({
+                                  ...prev,
+                                  [pay.id]: e.target.checked,
+                                }))
+                              }
+                              className="w-3.5 h-3.5 accent-[#0D4A1F]"
+                            />
+                            SMS
                           </label>
                           <button
                             type="button"

@@ -36,6 +36,7 @@ export async function POST(req: Request) {
       referenceNo?: string | null;
       paidAt?: string;
       notes?: string | null;
+      sendSms?: boolean;
     };
 
     const amount = Number(body.amount || 0);
@@ -100,13 +101,17 @@ export async function POST(req: Request) {
 
     const summary = summarizeProposalPayments(Number(proposal.principal_amount), nextList);
 
-    // Trigger investor SMS confirmation cleanly
-    if (investor?.phone) {
+    // Trigger investor SMS confirmation cleanly (unless disabled for historical / no-SMS deals)
+    const shouldSendSms =
+      typeof body.sendSms === 'boolean' ? body.sendSms : state.smsPrefsMap[proposal.id] !== false;
+    let smsSent = false;
+    if (shouldSendSms && investor?.phone) {
       const smsText =
         record.paymentKind === 'capital_handover'
           ? `Nova Green Zest: Capital Handover of ${formatLKR(amount)} for Agreement ${agreementNo} (Receipt ${receiptNo}) has been disbursed. Thank you.`
           : `Nova Green Zest: Received ${formatLKR(amount)} for Agreement ${agreementNo} (Receipt ${receiptNo}). Total Paid: ${formatLKR(summary.totalCapitalPaid)}. Balance Due: ${formatLKR(summary.balanceDue)}. Thank you.`;
 
+      smsSent = true;
       void sendAndLogSms({
         supabaseAdmin: auth.supabaseAdmin,
         triggerEvent: 'benefit_paid',
@@ -126,6 +131,7 @@ export async function POST(req: Request) {
       record,
       records: nextList,
       summary,
+      smsSent,
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Failed to record payment';

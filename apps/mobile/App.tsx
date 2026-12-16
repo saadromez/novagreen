@@ -167,12 +167,15 @@ export default function App() {
   const [proposalFilter, setProposalFilter] = useState<'all' | 'draft' | 'ongoing' | 'pending' | 'returned' | 'terminated' | 'matured' | 'rejected'>('all');
   const [terminatedMap, setTerminatedMap] = useState<Record<string, { netRefundable?: number; reason?: string }>>({});
   const [paymentsMap, setPaymentsMap] = useState<Record<string, Array<{ id: string; receiptNo: string; amount: number; paymentKind: string; paidAt: string; paymentMethod: string; referenceNo?: string | null; notes?: string | null; receivedBy?: string }>>>({});
+  const [smsPrefsMap, setSmsPrefsMap] = useState<Record<string, boolean>>({});
   const [mobilePayOpen, setMobilePayOpen] = useState(false);
   const [mobilePayKind, setMobilePayKind] = useState<'investment_capital' | 'capital_handover'>('investment_capital');
   const [mobilePayAmount, setMobilePayAmount] = useState('');
   const [mobilePayMethod, setMobilePayMethod] = useState<'Cash' | 'Bank Transfer' | 'Cheque' | 'Other'>('Cash');
   const [mobilePayRef, setMobilePayRef] = useState('');
   const [mobilePayNotes, setMobilePayNotes] = useState('');
+  const [mobilePaySendSms, setMobilePaySendSms] = useState(true);
+  const [mobileActionSendSms, setMobileActionSendSms] = useState(true);
   const [mobilePayBusy, setMobilePayBusy] = useState(false);
   const [paymentSub, setPaymentSub] = useState<'month' | 'by_investor' | 'due' | 'paid' | 'commissions'>('month');
   const [mobileCalMonth, setMobileCalMonth] = useState<string>(new Date().toISOString().slice(0, 7));
@@ -453,7 +456,7 @@ export default function App() {
         }
       }
 
-      const nativeAppVer = '1.2.12';
+      const nativeAppVer = '1.2.13';
       const storedDeltaVer = (await AsyncStorage.getItem('ng_mobile_delta_ver')) || nativeAppVer;
       const cmpVer = (a: string, b: string) => {
         const pa = a.split('.').map((n) => parseInt(n, 10) || 0);
@@ -638,7 +641,7 @@ export default function App() {
       supabaseMobile
         .from('system_settings')
         .select('key, value')
-        .in('key', ['agreement_number_map', 'terminated_agreements_map', 'proposal_payments_map']),
+        .in('key', ['agreement_number_map', 'terminated_agreements_map', 'proposal_payments_map', 'proposal_sms_prefs_map']),
     ]);
 
     const currentProfile = (profRes.data as UserProfile) || null;
@@ -748,10 +751,19 @@ export default function App() {
           setTerminatedMap(row.value as Record<string, { netRefundable?: number; reason?: string }>);
         } else if (row.key === 'proposal_payments_map' && row.value && typeof row.value === 'object') {
           setPaymentsMap(row.value as Record<string, Array<{ id: string; receiptNo: string; amount: number; paymentKind: string; paidAt: string; paymentMethod: string }>>);
+        } else if (row.key === 'proposal_sms_prefs_map' && row.value && typeof row.value === 'object') {
+          setSmsPrefsMap(row.value as Record<string, boolean>);
         }
       }
     }
   }, []);
+
+  useEffect(() => {
+    if (!selectedProposal) return;
+    const enabled = smsPrefsMap[selectedProposal.id] !== false;
+    setMobileActionSendSms(enabled);
+    setMobilePaySendSms(enabled);
+  }, [selectedProposal?.id, smsPrefsMap]);
 
   useEffect(() => {
     Animated.timing(fadeAnim, { toValue: 1, duration: 650, useNativeDriver: true }).start();
@@ -1413,6 +1425,7 @@ export default function App() {
         branches,
         regions,
         zones,
+        sendSms: mobileActionSendSms,
       });
       if (!wfRes.ok) {
         Alert.alert('Action Failed', wfRes.error || 'Unable to process workflow step');
@@ -4110,7 +4123,7 @@ export default function App() {
                               setMobilePayRef('');
                               setMobilePayNotes('');
 
-                              if (inv?.phone) {
+                              if (mobilePaySendSms && inv?.phone) {
                                 const newPaid = capPaid + (mobilePayKind === 'investment_capital' ? amt : 0);
                                 const newDue = Math.max(0, Number(selectedProposal.principal_amount || 0) - newPaid);
                                 const smsText =
@@ -4130,7 +4143,10 @@ export default function App() {
                                   isAutoTrigger: false,
                                 });
                               }
-                              Alert.alert('Receipt Saved', `Recorded ${receiptNo} and notified investor.`);
+                              Alert.alert(
+                                'Receipt Saved',
+                                `Recorded ${receiptNo}${mobilePaySendSms ? ' and notified investor.' : ' (SMS skipped).'}`
+                              );
                             } catch (err) {
                               Alert.alert('Error', err instanceof Error ? err.message : 'Unable to save payment');
                             } finally {
@@ -4217,12 +4233,39 @@ export default function App() {
                                     style={[styles.input, { paddingVertical: 7, fontSize: 12 }]}
                                   />
                                   <TouchableOpacity
+                                    onPress={() => setMobilePaySendSms((v) => !v)}
+                                    style={{
+                                      flexDirection: 'row',
+                                      alignItems: 'center',
+                                      gap: 8,
+                                      backgroundColor: mobilePaySendSms ? '#ECFDF5' : '#FFFBEB',
+                                      borderWidth: 1,
+                                      borderColor: mobilePaySendSms ? '#86EFAC' : '#FDE68A',
+                                      borderRadius: 10,
+                                      paddingHorizontal: 10,
+                                      paddingVertical: 7,
+                                    }}
+                                  >
+                                    <Text style={{ fontSize: 14, fontWeight: '900', color: mobilePaySendSms ? NGZ_THEME.forest : NGZ_THEME.amberInk }}>
+                                      {mobilePaySendSms ? '☑' : '☐'}
+                                    </Text>
+                                    <Text style={{ flex: 1, fontSize: 11.5, fontWeight: '700', color: NGZ_THEME.ink }}>
+                                      Send SMS Receipt to Investor (uncheck for historical deals)
+                                    </Text>
+                                  </TouchableOpacity>
+                                  <TouchableOpacity
                                     disabled={mobilePayBusy}
                                     onPress={() => void handleSaveMobileCapitalPay()}
                                     style={{ backgroundColor: NGZ_THEME.forest, borderRadius: 10, paddingVertical: 9, alignItems: 'center' }}
                                   >
                                     <Text style={{ color: NGZ_THEME.lime, fontWeight: '800', fontSize: 12 }}>
-                                      {mobilePayBusy ? 'Saving & Sending SMS...' : 'Save Payment & Send SMS'}
+                                      {mobilePayBusy
+                                        ? mobilePaySendSms
+                                          ? 'Saving & Sending SMS...'
+                                          : 'Saving...'
+                                        : mobilePaySendSms
+                                        ? 'Save Payment & Send SMS'
+                                        : 'Save Payment (No SMS)'}
                                     </Text>
                                   </TouchableOpacity>
                                 </View>
@@ -4745,6 +4788,27 @@ export default function App() {
                               onChangeText={setReviewRemarks}
                               style={[styles.input, { paddingVertical: 11 }]}
                             />
+                            <TouchableOpacity
+                              onPress={() => setMobileActionSendSms((v) => !v)}
+                              style={{
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                gap: 8,
+                                backgroundColor: mobileActionSendSms ? '#ECFDF5' : '#FFFBEB',
+                                borderWidth: 1,
+                                borderColor: mobileActionSendSms ? '#86EFAC' : '#FDE68A',
+                                borderRadius: 10,
+                                paddingHorizontal: 10,
+                                paddingVertical: 8,
+                              }}
+                            >
+                              <Text style={{ fontSize: 15, fontWeight: '900', color: mobileActionSendSms ? NGZ_THEME.forest : NGZ_THEME.amberInk }}>
+                                {mobileActionSendSms ? '☑' : '☐'}
+                              </Text>
+                              <Text style={{ flex: 1, fontSize: 11.5, fontWeight: '700', color: NGZ_THEME.ink }}>
+                                Send SMS Notification (Customer / Staff)
+                              </Text>
+                            </TouchableOpacity>
                             <View style={{ flexDirection: 'row', gap: 8 }}>
                               {canAct && (
                                 <TouchableOpacity
@@ -4842,6 +4906,27 @@ export default function App() {
                               onChangeText={setReviewRemarks}
                               style={[styles.input, { paddingVertical: 10, backgroundColor: '#FFFFFF' }]}
                             />
+                            <TouchableOpacity
+                              onPress={() => setMobileActionSendSms((v) => !v)}
+                              style={{
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                gap: 8,
+                                backgroundColor: '#FFFFFF',
+                                borderWidth: 1,
+                                borderColor: mobileActionSendSms ? '#86EFAC' : '#FDE68A',
+                                borderRadius: 10,
+                                paddingHorizontal: 10,
+                                paddingVertical: 8,
+                              }}
+                            >
+                              <Text style={{ fontSize: 15, fontWeight: '900', color: mobileActionSendSms ? NGZ_THEME.forest : NGZ_THEME.amberInk }}>
+                                {mobileActionSendSms ? '☑' : '☐'}
+                              </Text>
+                              <Text style={{ flex: 1, fontSize: 11.5, fontWeight: '700', color: NGZ_THEME.ink }}>
+                                Send Admin SMS Alert on Submit (uncheck for historical deals)
+                              </Text>
+                            </TouchableOpacity>
                             <TouchableOpacity
                               disabled={actionBusy}
                               onPress={() => void handleProposalAction(selectedProposal, 'submit')}
@@ -5646,6 +5731,7 @@ export default function App() {
         userRole={currentUser.role}
         sessionToken={sessionToken}
         maxWidth={layout.modalMaxWidth}
+        defaultSendSms={activePayTarget ? smsPrefsMap[activePayTarget.proposal_id] !== false : true}
         onClose={() => setActivePayTarget(null)}
         onSettled={() => loadLiveCloud(currentUser.id)}
       />

@@ -77,6 +77,7 @@ export async function executeMobileProposalWorkflow(params: {
   branches: Branch[];
   regions: Region[];
   zones: Zone[];
+  sendSms?: boolean;
 }): Promise<{ ok: true; status: string } | { ok: false; error: string }> {
   const {
     proposal,
@@ -90,6 +91,7 @@ export async function executeMobileProposalWorkflow(params: {
     branches,
     regions,
     zones,
+    sendSms,
   } = params;
 
   // 1. Try optional Web/Desktop backend first (when configured on LAN or server so SMS/Email can fire)
@@ -97,6 +99,7 @@ export async function executeMobileProposalWorkflow(params: {
     proposalId: proposal.id,
     action,
     remarks,
+    ...(typeof sendSms === 'boolean' ? { sendSms } : {}),
     ...(isAdminApprove && commissionAllocations.length > 0
       ? {
           commissionAllocations: commissionAllocations.map((c) => ({
@@ -117,6 +120,22 @@ export async function executeMobileProposalWorkflow(params: {
   }
 
   // 2. Direct cloud fallback (works anywhere on 4G/Wi-Fi without a separate Web server)
+  let smsAllowed = true;
+  if (typeof sendSms === 'boolean') {
+    smsAllowed = sendSms;
+  } else {
+    try {
+      const { data: prefRow } = await supabaseMobile
+        .from('system_settings')
+        .select('value')
+        .eq('key', 'proposal_sms_prefs_map')
+        .maybeSingle();
+      if (prefRow?.value && typeof prefRow.value === 'object') {
+        smsAllowed = (prefRow.value as Record<string, boolean>)[proposal.id] !== false;
+      }
+    } catch {}
+  }
+
   const currentStatus = proposal.status;
   const nowIso = new Date().toISOString();
 
@@ -160,6 +179,7 @@ export async function executeMobileProposalWorkflow(params: {
       investorOrVendor: invName,
       amount: proposal.principal_amount,
       notes: remarks || 'Submitted for Admin Approval',
+      sendSms: smsAllowed,
     });
 
     return { ok: true, status: nextStatus };
@@ -222,7 +242,7 @@ export async function executeMobileProposalWorkflow(params: {
       });
     }
 
-    if (bdoUser?.phone) {
+    if (smsAllowed && bdoUser?.phone) {
       const msg =
         action === 'return'
           ? `Nova Green Zest: Proposal ${proposal.proposal_no} (${inv?.full_name || 'Investor'}) was RETURNED for correction. Reason: ${remarks}. Open Proposal Details to resubmit.`
@@ -352,7 +372,7 @@ export async function executeMobileProposalWorkflow(params: {
       .eq('id', proposal.investor_id)
       .maybeSingle();
 
-    if (inv?.phone) {
+    if (smsAllowed && inv?.phone) {
       void sendMobileDirectSms({
         sessionToken,
         triggerEvent: 'investment_approved',
@@ -371,14 +391,16 @@ export async function executeMobileProposalWorkflow(params: {
       });
     }
 
-    void sendMobileAdminSmsAlert({
-      eventType: 'proposal_approved',
-      referenceNo: proposal.proposal_no,
-      investorOrVendor: inv?.full_name || 'Investor',
-      amount: principalNum,
-      submittedByName: currentUser.full_name,
-      entityId: proposal.id,
-    });
+    if (smsAllowed) {
+      void sendMobileAdminSmsAlert({
+        eventType: 'proposal_approved',
+        referenceNo: proposal.proposal_no,
+        investorOrVendor: inv?.full_name || 'Investor',
+        amount: principalNum,
+        submittedByName: currentUser.full_name,
+        entityId: proposal.id,
+      });
+    }
 
     return { ok: true, status: 'approved' };
   }
@@ -403,7 +425,7 @@ export async function executeMobileProposalWorkflow(params: {
     remarks: remarks || `Verified at ${currentStatus}`,
   });
 
-  if (nextStatus === 'pending_admin') {
+  if (nextStatus === 'pending_admin' && smsAllowed) {
     const { data: inv } = await supabaseMobile
       .from('investors')
       .select('full_name')

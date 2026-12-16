@@ -50,6 +50,7 @@ import {
   allocateAgreementNumberForProposal,
   loadAgreementNumberState,
   saveAgreementCustomFields,
+  saveProposalSmsPref,
 } from '@/lib/agreementNumbering';
 import {
   exportBrandedPdf,
@@ -125,6 +126,9 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
   const [terminationPolicy, setTerminationPolicy] = useState<TerminationPolicyConfig>(DEFAULT_TERMINATION_POLICY);
   const [terminatedMap, setTerminatedMap] = useState<Record<string, TerminationSettlementRecord>>({});
   const [paymentsMap, setPaymentsMap] = useState<Record<string, InvestmentPaymentRecord[]>>({});
+  const [smsPrefsMap, setSmsPrefsMap] = useState<Record<string, boolean>>({});
+  const [createSendSms, setCreateSendSms] = useState(true);
+  const [actionSendSms, setActionSendSms] = useState(true);
 
   // Investment Capital Payment (Full / Partial) & Handover Recorder State
   const [showPayBox, setShowPayBox] = useState(false);
@@ -133,6 +137,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
   const [payMethod, setPayMethod] = useState<PaymentSettlementMethod>('Cash');
   const [payRef, setPayRef] = useState('');
   const [payNotes, setPayNotes] = useState('');
+  const [paySendSms, setPaySendSms] = useState(true);
   const [payBusy, setPayBusy] = useState(false);
 
   // Custom Highlighted Agreement Editor State
@@ -204,11 +209,19 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
         setTerminationPolicy(st.terminationPolicy);
         setTerminatedMap(st.terminatedMap);
         setPaymentsMap(st.paymentsMap || {});
+        setSmsPrefsMap(st.smsPrefsMap || {});
         setTermPenaltyPct(st.terminationPolicy.defaultPenaltyPct);
         setTermAdminFee(st.terminationPolicy.adminFeeLkr);
       })
       .catch(() => {});
   }, [proposals.length]);
+
+  useEffect(() => {
+    if (!selectedProposal) return;
+    const enabled = smsPrefsMap[selectedProposal.id] !== false;
+    setActionSendSms(enabled);
+    setPaySendSms(enabled);
+  }, [selectedProposal?.id, smsPrefsMap]);
 
   const ensureAgreementNoForProposal = async (p: Proposal): Promise<string> => {
     if (agreementMap[p.id]) return agreementMap[p.id];
@@ -510,7 +523,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
         if (invErr || !invData) throw new Error(invErr?.message || 'Failed to register investor');
         targetInvestorId = invData.id;
 
-        if (newInv.phone) {
+        if (createSendSms && newInv.phone) {
           apiFetch('/api/sms/send', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -567,6 +580,11 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
 
       const allocatedAgrNo = await ensureAgreementNoForProposal(propData as Proposal).catch(() => '');
 
+      try {
+        const nextPrefs = await saveProposalSmsPref(sb, propData.id, createSendSms);
+        setSmsPrefsMap(nextPrefs);
+      } catch {}
+
       // Record optional Part or Full Payment received at Proposal creation via /api/proposals/payments
       const paidNowNum =
         initPayStatus === 'full'
@@ -587,6 +605,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
               paymentMethod: initPayMethod,
               referenceNo: initPayRef.trim() || undefined,
               notes: initPayStatus === 'full' ? 'Full investment payment at proposal' : 'Part investment payment at proposal',
+              sendSms: createSendSms,
             }),
           });
         } catch {}
@@ -650,16 +669,18 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
           amount: Number(principalAmount),
           documentName: kycFiles.map((k) => `${k.label || k.docType}: ${k.file.name}`).join(', ') || undefined,
           notes: `Plan: ${selectedPlan?.name || 'Custom'}`,
+          sendSms: createSendSms,
         }),
       }).catch(() => {});
 
       await refreshAll();
       setShowCreate(false);
       setCreateStep(1);
+      setCreateSendSms(true);
       setKycFiles([]);
       setModalError(null);
       setFeedback(
-        `Proposal ${propNo}${allocatedAgrNo ? ` (Agreement ${allocatedAgrNo})` : ''} submitted & Admin email/SMS queued!`
+        `Proposal ${propNo}${allocatedAgrNo ? ` (Agreement ${allocatedAgrNo})` : ''} submitted${createSendSms ? ' & SMS notifications queued!' : ' (SMS disabled for this deal).'}`
       );
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to create proposal';
@@ -764,6 +785,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
           proposalId: proposal.id,
           action,
           remarks,
+          sendSms: actionSendSms,
           ...(isAdminApprove && commissionAllocations.length > 0
             ? {
                 commissionAllocations: commissionAllocations.map((c) => ({
@@ -1906,6 +1928,25 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                       </div>
                     </div>
                   </div>
+
+                  <label className={`flex items-start gap-2.5 p-3.5 rounded-xl border cursor-pointer select-none ${createSendSms ? 'bg-emerald-50/70 border-emerald-200' : 'bg-amber-50/80 border-amber-200'}`}>
+                    <input
+                      type="checkbox"
+                      checked={createSendSms}
+                      onChange={(e) => setCreateSendSms(e.target.checked)}
+                      className="mt-0.5 w-4 h-4 accent-[#0D4A1F]"
+                    />
+                    <span className="text-xs">
+                      <span className="font-extrabold text-slate-900 block">
+                        Send SMS Notifications for this Deal (Creation, Initial Payment, Approval &amp; Payouts)
+                      </span>
+                      <span className="text-[11px] text-slate-600">
+                        {createSendSms
+                          ? 'SMS alerts will send normally for this deal. Uncheck if entering an old/historical deal from previous years.'
+                          : 'Historical / No-SMS mode enabled: SMS will be skipped on creation, approval, payments, and payout settlements by default (you can still tick SMS on anytime later).'}
+                      </span>
+                    </span>
+                  </label>
                 </div>
               )}
 
@@ -2682,6 +2723,17 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                                 />
                               </label>
                             </div>
+                            <label className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 cursor-pointer select-none">
+                              <input
+                                type="checkbox"
+                                checked={paySendSms}
+                                onChange={(e) => setPaySendSms(e.target.checked)}
+                                className="w-3.5 h-3.5 accent-[#0D4A1F]"
+                              />
+                              <span className="text-[11px] font-bold text-slate-700">
+                                Send SMS Receipt to Investor (uncheck for historical / past payments)
+                              </span>
+                            </label>
                             <div className="flex justify-end gap-2">
                               <button
                                 type="button"
@@ -2707,6 +2759,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                                         paymentKind: payKind,
                                         referenceNo: payRef,
                                         notes: payNotes,
+                                        sendSms: paySendSms,
                                       }),
                                     });
                                     const json = await res.json();
@@ -2718,7 +2771,9 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                                     setShowPayBox(false);
                                     setPayRef('');
                                     setPayNotes('');
-                                    setFeedback(`Saved receipt ${json.record.receiptNo} & triggered Investor SMS.`);
+                                    setFeedback(
+                                      `Saved receipt ${json.record.receiptNo}${paySendSms ? ' & triggered Investor SMS.' : ' (SMS skipped).'}`
+                                    );
                                   } catch (err) {
                                     setModalError(err instanceof Error ? err.message : 'Payment failed');
                                   } finally {
@@ -2727,7 +2782,13 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                                 }}
                                 className="px-4 py-1.5 rounded-lg bg-[#0D4A1F] text-[#C4E344] font-bold disabled:opacity-50 cursor-pointer"
                               >
-                                {payBusy ? 'Recording & Sending SMS...' : 'Save Payment & Trigger SMS'}
+                                {payBusy
+                                  ? paySendSms
+                                    ? 'Recording & Sending SMS...'
+                                    : 'Recording...'
+                                  : paySendSms
+                                  ? 'Save Payment & Trigger SMS'
+                                  : 'Save Payment (No SMS)'}
                               </button>
                             </div>
                           </div>
@@ -3514,6 +3575,20 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                         onChange={(e) => setRemarks(e.target.value)}
                         className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
                       />
+                      <label className={`flex items-center gap-2 rounded-xl border px-3 py-2 cursor-pointer select-none ${actionSendSms ? 'bg-emerald-50/70 border-emerald-200' : 'bg-amber-50/80 border-amber-200'}`}>
+                        <input
+                          type="checkbox"
+                          checked={actionSendSms}
+                          onChange={(e) => setActionSendSms(e.target.checked)}
+                          className="w-4 h-4 accent-[#0D4A1F]"
+                        />
+                        <span className="text-xs font-bold text-slate-800">
+                          Send SMS Notification (Customer / Staff)
+                          <span className="ml-1.5 font-normal text-slate-500">
+                            {actionSendSms ? '— SMS will be sent on Approve / Return / Reject' : '— Historical / No-SMS mode: SMS skipped'}
+                          </span>
+                        </span>
+                      </label>
                       <div className="flex flex-wrap justify-between items-center gap-2.5">
                         <div>
                           {canReject && (
@@ -3562,6 +3637,15 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                             ? 'DRAFT PROPOSAL — Download & print the Pre-Sign Proposal above, collect signatures, upload the signed copy, then submit to Admin for Approval.'
                             : 'Returned for Re-do — Attach corrected document(s) above if needed, then resubmit for approval.'}
                         </div>
+                        <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-800 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={actionSendSms}
+                            onChange={(e) => setActionSendSms(e.target.checked)}
+                            className="w-3.5 h-3.5 accent-[#0D4A1F]"
+                          />
+                          Send Admin SMS Alert on Submit (uncheck for historical deals)
+                        </label>
                         <div className="flex flex-wrap items-center gap-2">
                           <input
                             type="text"

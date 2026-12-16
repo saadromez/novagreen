@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Alert, Modal, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { Camera, CheckCircle2, ImagePlus, Landmark, X } from 'lucide-react-native';
@@ -16,6 +16,7 @@ interface StepPayoutModalProps {
   userRole?: string;
   sessionToken: string | null;
   maxWidth: number;
+  defaultSendSms?: boolean;
   onClose: () => void;
   onSettled: () => Promise<void>;
 }
@@ -28,13 +29,21 @@ export function StepPayoutModal({
   userRole,
   sessionToken,
   maxWidth,
+  defaultSendSms = true,
   onClose,
   onSettled,
 }: StepPayoutModalProps) {
   const [step, setStep] = useState<1 | 2>(1);
   const [bankRef, setBankRef] = useState('');
   const [slipPhoto, setSlipPhoto] = useState<{ uri: string; name: string } | null>(null);
+  const [sendSms, setSendSms] = useState<boolean>(defaultSendSms);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (payout) {
+      setSendSms(defaultSendSms);
+    }
+  }, [payout?.id, defaultSendSms]);
 
   if (!payout) return null;
 
@@ -103,7 +112,7 @@ export function StepPayoutModal({
 
       if (error) throw new Error(error.message);
 
-      if (investor?.phone) {
+      if (sendSms && investor?.phone) {
         void sendMobileDirectSms({
           sessionToken,
           triggerEvent: 'benefit_paid',
@@ -123,7 +132,10 @@ export function StepPayoutModal({
       }
 
       await onSettled();
-      Alert.alert('Payment Settled', `${formatLKR(payout.amount)} settled to ${investor?.full_name || 'Investor'}.`);
+      Alert.alert(
+        'Payment Settled',
+        `${formatLKR(payout.amount)} settled to ${investor?.full_name || 'Investor'}${sendSms ? ' & SMS sent.' : ' (SMS skipped).'}`
+      );
       setStep(1);
       setBankRef('');
       setSlipPhoto(null);
@@ -182,9 +194,36 @@ export function StepPayoutModal({
                 <View style={{ backgroundColor: NGZ_THEME.limeSoft, borderRadius: 14, padding: 12, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                   <CheckCircle2 size={18} color={NGZ_THEME.forest} />
                   <Text style={{ flex: 1, fontSize: 12, fontWeight: '700', color: NGZ_THEME.forest }}>
-                    Paying {formatLKR(payout.amount)} to {investor?.full_name || 'Investor'} (Auto-SMS sent on confirm)
+                    Paying {formatLKR(payout.amount)} to {investor?.full_name || 'Investor'} ({sendSms ? 'SMS will be sent' : 'No SMS'})
                   </Text>
                 </View>
+
+                <TouchableOpacity
+                  onPress={() => setSendSms((v) => !v)}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 10,
+                    backgroundColor: sendSms ? '#ECFDF5' : NGZ_THEME.cream,
+                    borderWidth: 1,
+                    borderColor: sendSms ? '#86EFAC' : NGZ_THEME.border,
+                    borderRadius: 12,
+                    paddingHorizontal: 12,
+                    paddingVertical: 10,
+                  }}
+                >
+                  <Text style={{ fontSize: 16, fontWeight: '900', color: sendSms ? NGZ_THEME.forest : NGZ_THEME.muted }}>
+                    {sendSms ? '☑' : '☐'}
+                  </Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 12.5, fontWeight: '800', color: NGZ_THEME.ink }}>
+                      Send SMS Receipt to Investor
+                    </Text>
+                    <Text style={{ fontSize: 10.5, color: NGZ_THEME.muted }}>
+                      Uncheck for historical/past settlements to skip SMS.
+                    </Text>
+                  </View>
+                </TouchableOpacity>
 
                 <TextInput
                   placeholder={`Bank Slip / CEFTS Ref (Optional, e.g. SLIPS-${new Date().getFullYear()}...)`}

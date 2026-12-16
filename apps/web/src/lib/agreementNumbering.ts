@@ -25,6 +25,7 @@ export async function loadAgreementNumberState(sb: SupabaseClient): Promise<{
   terminatedMap: Record<string, TerminationSettlementRecord>;
   paymentsMap: Record<string, InvestmentPaymentRecord[]>;
   onHoldMap: Record<string, OnHoldDealRecord>;
+  smsPrefsMap: Record<string, boolean>;
 }> {
   const { data } = await sb
     .from('system_settings')
@@ -37,6 +38,7 @@ export async function loadAgreementNumberState(sb: SupabaseClient): Promise<{
       'terminated_agreements_map',
       'proposal_payments_map',
       'on_hold_deals_map',
+      'proposal_sms_prefs_map',
     ]);
 
   let config = { ...DEFAULT_AGREEMENT_NUMBER_CONFIG };
@@ -46,6 +48,7 @@ export async function loadAgreementNumberState(sb: SupabaseClient): Promise<{
   let terminatedMap: Record<string, TerminationSettlementRecord> = {};
   let paymentsMap: Record<string, InvestmentPaymentRecord[]> = {};
   let onHoldMap: Record<string, OnHoldDealRecord> = {};
+  let smsPrefsMap: Record<string, boolean> = {};
 
   if (data) {
     for (const row of data) {
@@ -63,11 +66,24 @@ export async function loadAgreementNumberState(sb: SupabaseClient): Promise<{
         paymentsMap = { ...(row.value as Record<string, InvestmentPaymentRecord[]>) };
       } else if (row.key === 'on_hold_deals_map' && row.value && typeof row.value === 'object') {
         onHoldMap = { ...(row.value as Record<string, OnHoldDealRecord>) };
+      } else if (row.key === 'proposal_sms_prefs_map' && row.value && typeof row.value === 'object') {
+        smsPrefsMap = { ...(row.value as Record<string, boolean>) };
       }
     }
   }
 
-  return { config, agreementMap, customFieldsMap, terminationPolicy, terminatedMap, paymentsMap, onHoldMap };
+  return { config, agreementMap, customFieldsMap, terminationPolicy, terminatedMap, paymentsMap, onHoldMap, smsPrefsMap };
+}
+
+export async function saveProposalSmsPref(
+  sb: SupabaseClient,
+  proposalId: string,
+  sendSms: boolean
+): Promise<Record<string, boolean>> {
+  const { smsPrefsMap } = await loadAgreementNumberState(sb);
+  const nextMap = { ...smsPrefsMap, [proposalId]: sendSms };
+  await sb.from('system_settings').upsert({ key: 'proposal_sms_prefs_map', value: nextMap });
+  return nextMap;
 }
 
 export async function saveAgreementCustomFields(

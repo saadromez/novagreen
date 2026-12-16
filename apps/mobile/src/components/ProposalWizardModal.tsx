@@ -90,6 +90,7 @@ export function ProposalWizardModal({
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [busy, setBusy] = useState(false);
   const [busyLabel, setBusyLabel] = useState('');
+  const [sendSms, setSendSms] = useState(true);
 
   // Step 1: Investor search / selection / inline creation
   const [investorMode, setInvestorMode] = useState<'existing' | 'new'>(investors.length > 0 ? 'existing' : 'new');
@@ -327,7 +328,7 @@ export function ProposalWizardModal({
         if (invErr || !invRow) throw new Error(invErr?.message || 'Investor creation failed');
         targetInvId = invRow.id;
 
-        if (targetInvPhone) {
+        if (sendSms && targetInvPhone) {
           void sendMobileDirectSms({
             sessionToken,
             triggerEvent: 'client_created',
@@ -436,7 +437,7 @@ export function ProposalWizardModal({
             updated_by: currentUser.id,
             updated_at: new Date().toISOString(),
           });
-          if (targetInvPhone) {
+          if (sendSms && targetInvPhone) {
             const balAfter = Math.max(0, Number(principal || 0) - paidNowNum);
             void sendMobileDirectSms({
               sessionToken,
@@ -454,6 +455,25 @@ export function ProposalWizardModal({
           }
         } catch {}
       }
+
+      // Persist per-proposal SMS preference so approval, payments, and payout settlements remember it
+      try {
+        const { data: smsPrefRow } = await supabaseMobile
+          .from('system_settings')
+          .select('value')
+          .eq('key', 'proposal_sms_prefs_map')
+          .maybeSingle();
+        const prevPrefs =
+          smsPrefRow?.value && typeof smsPrefRow.value === 'object'
+            ? (smsPrefRow.value as Record<string, boolean>)
+            : {};
+        await supabaseMobile.from('system_settings').upsert({
+          key: 'proposal_sms_prefs_map',
+          value: { ...prevPrefs, [propRow.id]: sendSms },
+          updated_by: currentUser.id,
+          updated_at: new Date().toISOString(),
+        });
+      } catch {}
 
       if (hasDeferredUploads) {
         setBusyLabel(
@@ -544,6 +564,7 @@ export function ProposalWizardModal({
           amount: Number(principal),
           documentName: attachmentSummary || undefined,
           notes: `Submitted via Android App (${pl?.name || 'Custom Plan'}) • ${kycUploads.length} KYC doc(s), ${sigEntries.length} digital signature(s)`,
+          sendSms,
         });
       }
 
@@ -1259,7 +1280,37 @@ export function ProposalWizardModal({
                   </TouchableOpacity>
                 </View>
               ) : (
-                <View style={{ flexDirection: isPhone ? 'column-reverse' : 'row', gap: 8 }}>
+                <View style={{ gap: 8 }}>
+                  <TouchableOpacity
+                    onPress={() => setSendSms((v) => !v)}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 10,
+                      backgroundColor: sendSms ? '#ECFDF5' : '#FFFBEB',
+                      borderWidth: 1,
+                      borderColor: sendSms ? '#86EFAC' : '#FDE68A',
+                      borderRadius: 12,
+                      paddingHorizontal: 12,
+                      paddingVertical: 10,
+                    }}
+                  >
+                    <Text style={{ fontSize: 16, fontWeight: '900', color: sendSms ? NGZ_THEME.forest : NGZ_THEME.amberInk }}>
+                      {sendSms ? '☑' : '☐'}
+                    </Text>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontSize: 12, fontWeight: '800', color: NGZ_THEME.ink }}>
+                        Send SMS Notifications (Creation, Payment, Approval &amp; Payouts)
+                      </Text>
+                      <Text style={{ fontSize: 10.5, color: NGZ_THEME.muted }}>
+                        {sendSms
+                          ? 'SMS alerts will send for this deal.'
+                          : 'Historical / No-SMS mode: SMS skipped on creation, approval & payments.'}
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+
+                  <View style={{ flexDirection: isPhone ? 'column-reverse' : 'row', gap: 8 }}>
                   <TouchableOpacity
                     disabled={busy}
                     onPress={() => setStep(2)}
@@ -1307,6 +1358,7 @@ export function ProposalWizardModal({
                       </Text>
                     </TouchableOpacity>
                   </View>
+                </View>
                 </View>
               )}
             </View>

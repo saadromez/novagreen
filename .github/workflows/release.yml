@@ -89,6 +89,8 @@ jobs:
             set -o pipefail
           fi
       - run: npm install
+      - name: Setup Gradle & Cache Dependencies
+        uses: gradle/actions/setup-gradle@v4
       - name: Build Android Release APK
         env:
           EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
@@ -106,9 +108,46 @@ jobs:
           EXPO_PUBLIC_API_BASE_URL=${EXPO_PUBLIC_API_BASE_URL}
           EXPO_PUBLIC_BREVO_API_KEY=${EXPO_PUBLIC_BREVO_API_KEY}
           EOF
+          mkdir -p ~/.gradle/init.d
+          cat <<'EOF' > ~/.gradle/init.d/maven-mirror.gradle
+          gradle.beforeSettings { settings ->
+              settings.pluginManagement.repositories {
+                  maven { url "https://maven-central.storage-download.googleapis.com/maven2" }
+                  gradlePluginPortal()
+              }
+          }
+          allprojects {
+              buildscript {
+                  repositories {
+                      all { repo ->
+                          if (repo instanceof MavenArtifactRepository && repo.url.toString().contains("repo.maven.apache.org")) {
+                              repo.url = uri("https://maven-central.storage-download.googleapis.com/maven2")
+                          }
+                      }
+                  }
+              }
+              repositories {
+                  all { repo ->
+                      if (repo instanceof MavenArtifactRepository && repo.url.toString().contains("repo.maven.apache.org")) {
+                          repo.url = uri("https://maven-central.storage-download.googleapis.com/maven2")
+                      }
+                  }
+              }
+          }
+          EOF
           cd apps/mobile/android
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon
+          for attempt in 1 2 3; do
+            echo "Gradle assembleRelease attempt $attempt..."
+            if ./gradlew assembleRelease --no-daemon; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            echo "Build attempt $attempt failed; waiting 20s before retry..."
+            sleep 20
+          done
       - name: Attach APK to GitHub Release
         uses: softprops/action-gh-release@v2
         with:

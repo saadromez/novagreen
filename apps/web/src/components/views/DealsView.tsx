@@ -78,6 +78,7 @@ export function DealsView({ searchQuery }: { searchQuery: string }) {
   const [terminationPolicy, setTerminationPolicy] = useState<TerminationPolicyConfig>(DEFAULT_TERMINATION_POLICY);
   const [paymentsMap, setPaymentsMap] = useState<Record<string, InvestmentPaymentRecord[]>>({});
   const [onHoldMap, setOnHoldMap] = useState<Record<string, OnHoldDealRecord>>({});
+  const [smsPrefsMap, setSmsPrefsMap] = useState<Record<string, boolean>>({});
   const [feedback, setFeedback] = useState<string | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
 
@@ -91,6 +92,7 @@ export function DealsView({ searchQuery }: { searchQuery: string }) {
   const [payRef, setPayRef] = useState('');
   const [payDate, setPayDate] = useState(new Date().toISOString().slice(0, 10));
   const [payNotes, setPayNotes] = useState('');
+  const [paySendSms, setPaySendSms] = useState(true);
   const [payBusy, setPayBusy] = useState(false);
   const [payError, setPayError] = useState<string | null>(null);
 
@@ -119,6 +121,7 @@ export function DealsView({ searchQuery }: { searchQuery: string }) {
         setTermAdminFee(st.terminationPolicy.adminFeeLkr);
         setPaymentsMap(st.paymentsMap || {});
         setOnHoldMap(st.onHoldMap || {});
+        setSmsPrefsMap(st.smsPrefsMap || {});
       })
       .catch(() => {});
   }, [proposals.length]);
@@ -285,6 +288,7 @@ export function DealsView({ searchQuery }: { searchQuery: string }) {
     setPayRef('');
     setPayDate(todayIso);
     setPayNotes('');
+    setPaySendSms(smsPrefsMap[proposal.id] !== false);
     setPayError(null);
     setPayModal({ proposal, kind });
   };
@@ -311,6 +315,7 @@ export function DealsView({ searchQuery }: { searchQuery: string }) {
           referenceNo: payRef.trim() || null,
           paidAt: `${payDate}T${new Date().toTimeString().slice(0, 8)}`,
           notes: payNotes.trim() || null,
+          sendSms: paySendSms,
         }),
       });
       const json = await res.json();
@@ -320,7 +325,7 @@ export function DealsView({ searchQuery }: { searchQuery: string }) {
         [payModal.proposal.id]: json.records || [],
       }));
       setFeedback(
-        `${payModal.kind === 'capital_handover' ? 'Capital Handover' : 'Investment Payment'} recorded (${json.record.receiptNo}) & SMS sent to investor.`
+        `${payModal.kind === 'capital_handover' ? 'Capital Handover' : 'Investment Payment'} recorded (${json.record.receiptNo})${paySendSms ? ' & SMS sent to investor.' : ' (SMS skipped).'}`
       );
       const savedProp = payModal.proposal;
       setPayModal(null);
@@ -847,6 +852,21 @@ export function DealsView({ searchQuery }: { searchQuery: string }) {
                   />
                 </label>
 
+                <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={paySendSms}
+                    onChange={(e) => setPaySendSms(e.target.checked)}
+                    className="w-4 h-4 accent-[#0D4A1F]"
+                  />
+                  <span className="text-xs font-bold text-slate-700">
+                    Send SMS Receipt to Investor
+                    <span className="block text-[10.5px] font-normal text-slate-500">
+                      Uncheck when entering past/historical payments to avoid sending old SMS alerts.
+                    </span>
+                  </span>
+                </label>
+
                 <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
                   <button
                     type="button"
@@ -860,7 +880,13 @@ export function DealsView({ searchQuery }: { searchQuery: string }) {
                     disabled={payBusy}
                     className="px-4 py-2 rounded-xl bg-[#0D4A1F] hover:bg-[#083615] text-[#C4E344] font-extrabold cursor-pointer disabled:opacity-50"
                   >
-                    {payBusy ? 'Saving & Sending SMS...' : 'Save Payment & Trigger SMS'}
+                    {payBusy
+                      ? paySendSms
+                        ? 'Saving & Sending SMS...'
+                        : 'Saving...'
+                      : paySendSms
+                      ? 'Save Payment & Trigger SMS'
+                      : 'Save Payment (No SMS)'}
                   </button>
                 </div>
               </div>
