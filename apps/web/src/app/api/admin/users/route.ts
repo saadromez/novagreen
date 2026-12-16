@@ -1,36 +1,42 @@
 import { NextResponse } from 'next/server';
 import { authenticateApiRequest } from '@/lib/supabase';
-import { canPerform, type PermissionMatrix, type RoleType } from '@novagreen/shared';
+import {
+  canPerform,
+  DEFAULT_ROLE_PERMISSIONS,
+  ROLE_HIERARCHY_LEVEL,
+  ROLE_LABELS,
+  type PermissionMatrix,
+  type RoleType,
+} from '@novagreen/shared';
 
 function sanitizeCustomPermissionsForRole(
-  role: RoleType,
+  _role: RoleType,
   customPermissions: Partial<PermissionMatrix> | null | undefined
 ): Partial<PermissionMatrix> | null {
   if (!customPermissions) return null;
-  if (role === 'super_admin') return customPermissions;
-  const cloned: Partial<PermissionMatrix> = JSON.parse(JSON.stringify(customPermissions));
-  delete cloned.admin;
-  delete cloned.accounting;
-  delete cloned.projects;
-  if (cloned.dashboard) {
-    cloned.dashboard.view_national = false;
-    if (role !== 'zonal_manager') cloned.dashboard.view_zone = false;
-    if (role !== 'zonal_manager' && role !== 'regional_manager') cloned.dashboard.view_region = false;
-    if (role === 'bdo') cloned.dashboard.view_branch = false;
+  // Super Admin / manage_permissions explicitly assigns granular overrides for HR, Finance, Management, or Field staff
+  return JSON.parse(JSON.stringify(customPermissions)) as Partial<PermissionMatrix>;
+}
+
+async function ensureRoleTemplateExists(
+  supabaseAdmin: NonNullable<Awaited<ReturnType<typeof authenticateApiRequest>>>['supabaseAdmin'],
+  role: RoleType
+) {
+  if (!DEFAULT_ROLE_PERMISSIONS[role]) return;
+  const { data: existing } = await supabaseAdmin
+    .from('role_templates')
+    .select('role')
+    .eq('role', role)
+    .maybeSingle();
+  if (!existing) {
+    await supabaseAdmin.from('role_templates').insert({
+      role,
+      label: ROLE_LABELS[role] || role,
+      hierarchy_level: ROLE_HIERARCHY_LEVEL[role] ?? 3,
+      default_commission_pct: 0,
+      permissions: DEFAULT_ROLE_PERMISSIONS[role],
+    });
   }
-  if (cloned.commissions) {
-    cloned.commissions.view_all = false;
-    cloned.commissions.configure_rates = false;
-  }
-  if (cloned.proposals) {
-    cloned.proposals.approve_admin = false;
-  }
-  if (cloned.expenses) {
-    cloned.expenses.create_general = false;
-    cloned.expenses.create_project = false;
-    cloned.expenses.approve = false;
-  }
-  return cloned;
 }
 
 export async function POST(req: Request) {
@@ -75,6 +81,8 @@ export async function POST(req: Request) {
     if (cleanPassword.length < 6) {
       return NextResponse.json({ error: 'Temporary password must be at least 6 characters.' }, { status: 400 });
     }
+
+    await ensureRoleTemplateExists(auth.supabaseAdmin, role as RoleType);
 
     const { data: createdUser, error: createErr } = await auth.supabaseAdmin.auth.admin.createUser({
       email: cleanEmail,
@@ -189,6 +197,7 @@ export async function PATCH(req: Request) {
         .single();
       targetRole = (existingProf?.role as RoleType) || 'bdo';
     }
+    await ensureRoleTemplateExists(auth.supabaseAdmin, targetRole);
 
     const allowedFields: Record<string, unknown> = {};
     const keys = [

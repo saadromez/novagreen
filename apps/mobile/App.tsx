@@ -33,6 +33,7 @@ import {
   FileText,
   Grid,
   Home,
+  Lock,
   LogOut,
   MapPin,
   Percent,
@@ -111,7 +112,7 @@ import {
 import { buildReturnRemarksWithDocs, parseReturnRemarksWithDocs } from './src/returnItems';
 
 type MobileTabId = 'home' | 'map' | 'deals' | 'investors' | 'payments' | 'admin';
-type AdminSubId = 'menu' | 'projects' | 'expenses' | 'territories' | 'users' | 'company';
+type AdminSubId = 'menu' | 'projects' | 'expenses' | 'territories' | 'users' | 'company' | 'password';
 
 export default function App() {
   const layout = useResponsiveLayout();
@@ -181,6 +182,10 @@ export default function App() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
+  const [resetPwBusy, setResetPwBusy] = useState(false);
+  const [myNewPw, setMyNewPw] = useState('');
+  const [myConfirmPw, setMyConfirmPw] = useState('');
+  const [savingMyPw, setSavingMyPw] = useState(false);
 
   // Modals & Wizards
   const [selectedProposal, setSelectedProposal] = useState<Proposal | null>(null);
@@ -443,7 +448,7 @@ export default function App() {
         }
       }
 
-      const nativeAppVer = '1.2.9';
+      const nativeAppVer = '1.2.10';
       const storedDeltaVer = (await AsyncStorage.getItem('ng_mobile_delta_ver')) || nativeAppVer;
       const cmpVer = (a: string, b: string) => {
         const pa = a.split('.').map((n) => parseInt(n, 10) || 0);
@@ -908,6 +913,7 @@ export default function App() {
   );
 
   const isMobileAdmin = hierarchyScope.isAdmin;
+  const isMobileNational = hierarchyScope.hasGlobalScope || canPerform(permissions, 'dashboard', 'view_national');
 
   const scopedProposals = useMemo(
     () => proposals.filter((p) => hierarchyScope.canSeeProposal(p)),
@@ -937,18 +943,18 @@ export default function App() {
       calculateCapitalPoolAndPnL({
         proposals: scopedProposals,
         commissions: scopedCommissions,
-        projects: isMobileAdmin ? projects : [],
-        allocations: isMobileAdmin ? allocations : [],
-        revenues: isMobileAdmin ? revenues : [],
+        projects: isMobileNational ? projects : [],
+        allocations: isMobileNational ? allocations : [],
+        revenues: isMobileNational ? revenues : [],
         expenses: scopedExpenses,
         payouts: scopedPayouts,
       }),
-    [scopedProposals, scopedCommissions, isMobileAdmin, projects, allocations, revenues, scopedExpenses, scopedPayouts]
+    [scopedProposals, scopedCommissions, isMobileNational, projects, allocations, revenues, scopedExpenses, scopedPayouts]
   );
 
   const nacSummary = useMemo(
     () =>
-      isMobileAdmin
+      isMobileNational
         ? buildNacMonthlyReport({
             selectedMonth: 'ALL',
             zones,
@@ -961,7 +967,7 @@ export default function App() {
             expenses,
           })
         : null,
-    [isMobileAdmin, zones, regions, branches, staffUsers, currentUser, plans, proposals, commissions, expenses]
+    [isMobileNational, zones, regions, branches, staffUsers, currentUser, plans, proposals, commissions, expenses]
   );
 
   const reminders = useMemo(() => {
@@ -971,7 +977,7 @@ export default function App() {
     const unpaid = scopedPayouts.filter((p) => p.status !== 'paid');
     const overdue = unpaid.filter((p) => p.due_date < today);
     const dueSoon = unpaid.filter((p) => p.due_date >= today && p.due_date <= plus7);
-    const isAdminApprover = isMobileAdmin;
+    const isAdminApprover = isMobileAdmin || canPerform(permissions, 'proposals', 'approve_admin');
     const pendingProposals = isAdminApprover ? scopedProposals.filter((p) => p.status.startsWith('pending')) : [];
     const pendingExpenses = isAdminApprover ? scopedExpenses.filter((e) => e.status === 'pending') : [];
     const returnedForMe = scopedProposals.filter(
@@ -1570,22 +1576,22 @@ export default function App() {
     return { investors: matchedInvestors, proposals: matchedProposals, payouts: matchedPayouts };
   }, [homeLookupText, scopedInvestors, scopedProposals, plans, scopedPayouts, agreementMap]);
 
-  // STAGE 1: LunaPOS Intro
+  // STAGE 1: Lunatech Creations Intro
   if (splashStage === 'luna') {
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: NGZ_THEME.cream, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
         <StatusBar style="dark" />
         <Animated.View style={{ opacity: fadeAnim, alignItems: 'center' }}>
           <View style={styles.lunaLogoCard}>
-            <Image source={require('./assets/lunapos-logo.png')} style={{ width: '100%', height: '100%', resizeMode: 'contain' }} />
+            <Image source={require('./assets/lunatech-logo.png')} style={{ width: '100%', height: '100%', resizeMode: 'contain' }} />
           </View>
-          <Text style={{ fontSize: 38, fontWeight: '900', color: '#27346A', letterSpacing: -0.5 }}>
-            Luna<Text style={{ color: '#ED4C7B' }}>POS</Text>
+          <Text style={{ fontSize: 22, fontWeight: '900', color: '#0F172A', letterSpacing: -0.3, textAlign: 'center' }}>
+            Lunatech Creations (Pvt) Ltd.
           </Text>
-          <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#64748B', letterSpacing: 2.5, textTransform: 'uppercase', marginTop: 6 }}>
-            By Lunatech Creations (Pvt) Ltd
+          <Text style={{ fontSize: 11, fontWeight: '800', color: '#64748B', letterSpacing: 2.2, textTransform: 'uppercase', marginTop: 6 }}>
+            TECHNOLOGY &amp; SOFTWARE SOLUTIONS
           </Text>
-          <ActivityIndicator size="small" color="#ED4C7B" style={{ marginTop: 24 }} />
+          <ActivityIndicator size="small" color="#16A34A" style={{ marginTop: 24 }} />
         </Animated.View>
       </SafeAreaView>
     );
@@ -1679,9 +1685,38 @@ export default function App() {
                 </Text>
               </TouchableOpacity>
 
+              <TouchableOpacity
+                disabled={resetPwBusy}
+                onPress={async () => {
+                  const targetEmail = email.trim();
+                  if (!targetEmail) {
+                    Alert.alert('Enter Work Email', 'Type your Work Email above first, then tap Forgot / Reset Password.');
+                    return;
+                  }
+                  setResetPwBusy(true);
+                  try {
+                    const { error } = await supabaseMobile.auth.resetPasswordForEmail(targetEmail);
+                    if (error) throw new Error(error.message);
+                    Alert.alert(
+                      'Reset Email Sent',
+                      `Password reset instructions have been sent to ${targetEmail}. If you don't receive an email, contact your Super Admin to reset your password.`
+                    );
+                  } catch (err) {
+                    Alert.alert('Reset Error', err instanceof Error ? err.message : 'Unable to send password reset email');
+                  } finally {
+                    setResetPwBusy(false);
+                  }
+                }}
+                style={{ alignSelf: 'center', paddingVertical: 6 }}
+              >
+                <Text style={{ fontSize: 12, fontWeight: '700', color: NGZ_THEME.forest }}>
+                  {resetPwBusy ? 'Sending password reset email...' : 'Forgot / Reset Password?'}
+                </Text>
+              </TouchableOpacity>
+
               <View style={styles.supportFooter}>
-                <Text style={styles.supportTitle}>TECHNICAL SUPPORT • LUNAPOS</Text>
-                <Text style={styles.supportLine}>+94 740 181 200 • 072 019 1200 • lunapos.site</Text>
+                <Text style={styles.supportTitle}>TECHNICAL SUPPORT • LUNATECH CREATIONS</Text>
+                <Text style={styles.supportLine}>+94 740 181 200 • 072 019 1200 • lunatech.lk</Text>
               </View>
             </View>
           </View>
@@ -1700,7 +1735,11 @@ export default function App() {
 
   const kpiWidthStyle = layout.kpiColumns === 4 ? { width: '23.8%' as const } : { width: '48.5%' as const };
 
-  const showMobileMap = isMobileAdmin || currentUser.role !== 'bdo';
+  const showMobileMap =
+    isMobileNational ||
+    currentUser.role === 'zonal_manager' ||
+    currentUser.role === 'regional_manager' ||
+    currentUser.role === 'branch_manager';
   const showMobileDeals = isMobileAdmin || canPerform(permissions, 'proposals', 'view');
   const showMobileInvestors = isMobileAdmin || canPerform(permissions, 'investors', 'view');
   const showMobilePayouts = isMobileAdmin || canPerform(permissions, 'payouts', 'view');
@@ -2186,7 +2225,7 @@ export default function App() {
 
               {/* 4 Minimalist Frosted Glass Financial KPIs */}
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: layout.gridGap }}>
-                {(isMobileAdmin
+                {(isMobileNational
                   ? [
                       { label: 'Cash Liquidity', val: formatLKR(summary.cashBalanceEstimate, true), Icon: Wallet, color: NGZ_THEME.forest, tab: 'payments' as MobileTabId },
                       { label: 'Net P&L', val: formatLKR(summary.netCompanyProfit, true), Icon: TrendingUp, color: '#15803D', tab: 'deals' as MobileTabId },
@@ -2218,8 +2257,8 @@ export default function App() {
                 })}
               </View>
 
-              {/* NAC Territory Leaders Frosted Dark Glass Card (Admin Only) */}
-              {isMobileAdmin && nacSummary && (
+              {/* NAC Territory Leaders Frosted Dark Glass Card (National Scope / Admin) */}
+              {isMobileNational && nacSummary && (
                 <View style={[styles.gridCard, { padding: layout.cardPad + 2, backgroundColor: NGZ_THEME.glassDark, borderColor: NGZ_THEME.glassDarkBorder }]}>
                   <View style={styles.rowBetween}>
                     <Text style={{ color: NGZ_THEME.lime, fontSize: 10.5, fontWeight: '800', letterSpacing: 0.6 }}>
@@ -2834,19 +2873,22 @@ export default function App() {
               {adminSub === 'menu' && (
                 <View style={styles.gridWrap}>
                   {[
-                    ...(isMobileAdmin
-                      ? [
-                          { id: 'users' as const, title: 'Staff & User Accounts', sub: `${staffUsers.length} Staff • Create, Edit & Delete Users`, Icon: Users },
-                          { id: 'company' as const, title: 'Company Profile & Contacts', sub: 'Edit Company Mobile Numbers, Address & Email', Icon: Building2 },
-                          { id: 'projects' as const, title: 'Projects & Plantations', sub: `${projects.length} Ventures • Allocate & Harvest`, Icon: Sprout },
-                        ]
+                    ...(isMobileAdmin || canPerform(permissions, 'admin', 'manage_users') || canPerform(permissions, 'admin', 'manage_permissions')
+                      ? [{ id: 'users' as const, title: 'Staff & User Accounts', sub: `${staffUsers.length} Staff • Create, Edit & Reset Passwords`, Icon: Users }]
                       : []),
-                    ...(isMobileAdmin || canPerform(permissions, 'expenses', 'view')
-                      ? [{ id: 'expenses' as const, title: 'Expenses & Vouchers', sub: `${scopedExpenses.length} Vouchers • ${isMobileAdmin ? 'Record & Approve' : 'Scoped Branch'}`, Icon: Receipt }]
+                    ...(isMobileAdmin || canPerform(permissions, 'admin', 'manage_hierarchy')
+                      ? [{ id: 'company' as const, title: 'Company Profile & Contacts', sub: 'Edit Company Mobile Numbers, Address & Email', Icon: Building2 }]
                       : []),
-                    ...(isMobileAdmin
+                    ...(isMobileNational || canPerform(permissions, 'projects', 'view')
+                      ? [{ id: 'projects' as const, title: 'Projects & Plantations', sub: `${projects.length} Ventures • Allocate & Harvest`, Icon: Sprout }]
+                      : []),
+                    ...(isMobileNational || canPerform(permissions, 'expenses', 'view')
+                      ? [{ id: 'expenses' as const, title: 'Expenses & Vouchers', sub: `${scopedExpenses.length} Vouchers • ${canPerform(permissions, 'expenses', 'approve') ? 'Record & Approve' : 'View / Submit'}`, Icon: Receipt }]
+                      : []),
+                    ...(isMobileAdmin || canPerform(permissions, 'admin', 'manage_hierarchy')
                       ? [{ id: 'territories' as const, title: 'Branches, Team & Plans', sub: `${branches.length} Branches • ${staffUsers.length} Staff • ${plans.length} Plans`, Icon: MapPin }]
                       : []),
+                    { id: 'password' as const, title: 'Change My Password', sub: 'Update your login password securely', Icon: Lock },
                   ].map((item) => {
                     const MIcon = item.Icon;
                     return (
@@ -2882,7 +2924,64 @@ export default function App() {
                 </View>
               )}
 
-              {adminSub === 'users' && isMobileAdmin && currentUser && (
+              {adminSub === 'password' && currentUser && (
+                <View style={[styles.gridCard, { padding: 16, gap: 10 }]}>
+                  <Text style={styles.sectionTitle}>Change My Password</Text>
+                  <Text style={styles.cardSub}>
+                    Signed in as {currentUser.full_name} ({currentUser.email})
+                  </Text>
+                  <TextInput
+                    placeholder="New Password (min 6 characters)"
+                    placeholderTextColor={NGZ_THEME.subtle}
+                    secureTextEntry
+                    value={myNewPw}
+                    onChangeText={setMyNewPw}
+                    style={styles.input}
+                  />
+                  <TextInput
+                    placeholder="Confirm New Password"
+                    placeholderTextColor={NGZ_THEME.subtle}
+                    secureTextEntry
+                    value={myConfirmPw}
+                    onChangeText={setMyConfirmPw}
+                    style={styles.input}
+                  />
+                  <TouchableOpacity
+                    disabled={savingMyPw}
+                    onPress={async () => {
+                      const pw = myNewPw.trim();
+                      if (pw.length < 6) {
+                        Alert.alert('Weak Password', 'New password must be at least 6 characters.');
+                        return;
+                      }
+                      if (pw !== myConfirmPw.trim()) {
+                        Alert.alert('Mismatch', 'New password and confirmation do not match.');
+                        return;
+                      }
+                      setSavingMyPw(true);
+                      try {
+                        const { error } = await supabaseMobile.auth.updateUser({ password: pw });
+                        if (error) throw new Error(error.message);
+                        setMyNewPw('');
+                        setMyConfirmPw('');
+                        Alert.alert('Password Updated', 'Your login password has been changed successfully.');
+                        setAdminSub('menu');
+                      } catch (err) {
+                        Alert.alert('Update Failed', err instanceof Error ? err.message : 'Unable to update password');
+                      } finally {
+                        setSavingMyPw(false);
+                      }
+                    }}
+                    style={[styles.primaryBtn, { paddingVertical: 13 }, savingMyPw && { opacity: 0.6 }]}
+                  >
+                    <Text style={styles.primaryBtnText}>
+                      {savingMyPw ? 'Updating Password...' : 'Update My Password'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+
+              {adminSub === 'users' && (isMobileAdmin || canPerform(permissions, 'admin', 'manage_users') || canPerform(permissions, 'admin', 'manage_permissions')) && currentUser && (
                 <MobileUsersManagerPanel
                   currentUser={currentUser}
                   staffUsers={staffUsers}
@@ -2901,11 +3000,11 @@ export default function App() {
                 />
               )}
 
-              {adminSub === 'company' && isMobileAdmin && currentUser && (
+              {adminSub === 'company' && (isMobileAdmin || canPerform(permissions, 'admin', 'manage_hierarchy')) && currentUser && (
                 <MobileCompanyProfilePanel currentUser={currentUser} />
               )}
 
-              {adminSub === 'projects' && isMobileAdmin && (
+              {adminSub === 'projects' && (isMobileNational || canPerform(permissions, 'projects', 'view')) && (
                 <View style={styles.gridWrap}>
                   {projects.map((prj) => {
                     const funded = allocations.filter((a) => a.project_id === prj.id).reduce((s, a) => s + Number(a.amount || 0), 0);
@@ -2983,6 +3082,8 @@ export default function App() {
                   <View style={styles.rowBetween}>
                     <Text style={[styles.sectionTitle, { fontSize: layout.titleFont }]}>Expenses ({scopedExpenses.length})</Text>
                     {(isMobileAdmin ||
+                      canPerform(permissions, 'expenses', 'create_general') ||
+                      canPerform(permissions, 'expenses', 'create_project') ||
                       (hierarchyScope.scopedBranches.length > 0 && canPerform(permissions, 'expenses', 'create_branch'))) && (
                       <TouchableOpacity onPress={() => setShowAddExpense(true)} style={styles.limePillBtn}>
                         <Plus size={14} color={NGZ_THEME.forest} />
@@ -3360,7 +3461,7 @@ export default function App() {
                     };
                     const canAct = canApproveProposal(selectedProposal);
                     const canReject =
-                      isMobileAdmin &&
+                      (isMobileAdmin || canPerform(permissions, 'proposals', 'approve_admin')) &&
                       canAct &&
                       selectedProposal.status !== 'approved' &&
                       selectedProposal.status !== 'rejected' &&
@@ -5442,14 +5543,14 @@ export default function App() {
         userZoneId={currentUser.zone_id}
         userRegionId={currentUser.region_id}
         userBranchId={currentUser.branch_id}
-        canApprove={isMobileAdmin && canPerform(permissions, 'expenses', 'approve')}
-        canCreateGeneral={isMobileAdmin && canPerform(permissions, 'expenses', 'create_general')}
-        canCreateProject={isMobileAdmin && canPerform(permissions, 'expenses', 'create_project')}
+        canApprove={canPerform(permissions, 'expenses', 'approve')}
+        canCreateGeneral={canPerform(permissions, 'expenses', 'create_general')}
+        canCreateProject={canPerform(permissions, 'expenses', 'create_project')}
         canCreateBranch={isMobileAdmin || canPerform(permissions, 'expenses', 'create_branch')}
-        zones={isMobileAdmin ? zones : hierarchyScope.scopedZones}
-        regions={isMobileAdmin ? regions : hierarchyScope.scopedRegions}
-        branches={isMobileAdmin ? branches : hierarchyScope.scopedBranches}
-        projects={isMobileAdmin ? projects : []}
+        zones={isMobileNational ? zones : hierarchyScope.scopedZones}
+        regions={isMobileNational ? regions : hierarchyScope.scopedRegions}
+        branches={isMobileNational ? branches : hierarchyScope.scopedBranches}
+        projects={isMobileNational || canPerform(permissions, 'projects', 'view') ? projects : []}
         sessionToken={sessionToken}
         maxWidth={layout.modalMaxWidth}
         onSaved={() => loadLiveCloud(currentUser.id)}

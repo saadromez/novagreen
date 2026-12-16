@@ -30,6 +30,9 @@ import { getSupabaseBrowser, isSupabaseConfigured, setRuntimeSupabaseConfig } fr
 
 const FALLBACK_ROLE_TEMPLATES: RoleTemplate[] = [
   { role: 'super_admin', label: 'Super Admin / Head Office', hierarchy_level: 1, default_commission_pct: 0, permissions: DEFAULT_ROLE_PERMISSIONS.super_admin },
+  { role: 'management', label: 'Management', hierarchy_level: 2, default_commission_pct: 0, permissions: DEFAULT_ROLE_PERMISSIONS.management },
+  { role: 'finance', label: 'Finance', hierarchy_level: 2, default_commission_pct: 0, permissions: DEFAULT_ROLE_PERMISSIONS.finance },
+  { role: 'hr', label: 'HR', hierarchy_level: 3, default_commission_pct: 0, permissions: DEFAULT_ROLE_PERMISSIONS.hr },
   { role: 'zonal_manager', label: 'Zonal Manager', hierarchy_level: 2, default_commission_pct: 1.0, permissions: DEFAULT_ROLE_PERMISSIONS.zonal_manager },
   { role: 'regional_manager', label: 'Regional Manager', hierarchy_level: 3, default_commission_pct: 1.5, permissions: DEFAULT_ROLE_PERMISSIONS.regional_manager },
   { role: 'branch_manager', label: 'Branch Manager', hierarchy_level: 4, default_commission_pct: 3.5, permissions: DEFAULT_ROLE_PERMISSIONS.branch_manager },
@@ -199,9 +202,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setProposals(scopedData.proposals);
     setCommissions(scopedData.commissions);
     setPayouts(scopedData.payouts);
-    setProjects(scope.isAdmin ? rawProjects : []);
-    setAllocations(scope.isAdmin ? rawAllocations : []);
-    setRevenues(scope.isAdmin ? rawRevenues : []);
+    const activePerms = resolveEffectivePermissions(
+      currentProfile,
+      (rolesRes.data as RoleTemplate[] | null) || FALLBACK_ROLE_TEMPLATES
+    );
+    const canSeeCompanyProjects =
+      scope.isAdmin ||
+      activePerms.projects.view ||
+      activePerms.accounting.view_pnl ||
+      activePerms.accounting.view_cashflow;
+    setProjects(canSeeCompanyProjects ? rawProjects : []);
+    setAllocations(canSeeCompanyProjects ? rawAllocations : []);
+    setRevenues(canSeeCompanyProjects ? rawRevenues : []);
     setExpenses(scopedData.expenses);
     setAuditLogs(scopedData.auditLogs);
   }, []);

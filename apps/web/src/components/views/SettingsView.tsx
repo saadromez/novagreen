@@ -48,6 +48,7 @@ import {
   Bell,
   Plus,
   Send,
+  KeyRound,
 } from 'lucide-react';
 import { InfoTip } from '@/components/InfoTip';
 
@@ -109,10 +110,13 @@ export function SettingsView() {
     canPerform(permissions, 'admin', 'manage_hierarchy') ||
     canPerform(permissions, 'admin', 'manage_users');
 
-  const [tab, setTab] = useState<'company' | 'backup' | 'printer' | 'updates' | 'fiscal' | 'emails'>(
+  const [tab, setTab] = useState<'company' | 'backup' | 'printer' | 'updates' | 'fiscal' | 'emails' | 'security'>(
     isAdmin ? 'company' : 'printer'
   );
   const [notice, setNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [newAccountPassword, setNewAccountPassword] = useState('');
+  const [confirmAccountPassword, setConfirmAccountPassword] = useState('');
+  const [savingPassword, setSavingPassword] = useState(false);
 
   // 0. COMPANY PROFILE & CONTACTS STATE
   const [companyForm, setCompanyForm] = useState<{
@@ -1005,6 +1009,7 @@ export function SettingsView() {
     { id: 'updates', label: 'Updates (Desktop & Mobile)', icon: RefreshCw, show: true },
     { id: 'emails', label: 'Admin Alerts (Email & SMS)', icon: Bell, show: isAdmin },
     { id: 'fiscal', label: 'Agreement No, Fiscal & CoA', icon: BookOpen, show: isAdmin },
+    { id: 'security', label: 'Account & Password', icon: KeyRound, show: true },
   ].filter((t) => t.show);
 
   return (
@@ -2297,6 +2302,90 @@ export function SettingsView() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* TAB: ACCOUNT & PASSWORD (ALL STAFF ROLES) */}
+      {tab === 'security' && (
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setNotice(null);
+            const pw = newAccountPassword.trim();
+            if (pw.length < 6) {
+              setNotice({ kind: 'err', text: 'New password must be at least 6 characters.' });
+              return;
+            }
+            if (pw !== confirmAccountPassword.trim()) {
+              setNotice({ kind: 'err', text: 'New password and confirmation do not match.' });
+              return;
+            }
+            setSavingPassword(true);
+            try {
+              const supabase = getSupabaseBrowser();
+              const { error } = await supabase.auth.updateUser({ password: pw });
+              if (error) throw new Error(error.message);
+              setNewAccountPassword('');
+              setConfirmAccountPassword('');
+              setNotice({ kind: 'ok', text: 'Your password has been updated successfully.' });
+            } catch (err) {
+              setNotice({
+                kind: 'err',
+                text: err instanceof Error ? err.message : 'Unable to update password',
+              });
+            } finally {
+              setSavingPassword(false);
+            }
+          }}
+          className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-5 max-w-xl"
+        >
+          <div>
+            <h3 className="font-bold text-slate-900 flex items-center gap-2">
+              <KeyRound className="w-4 h-4 text-[#0D4A1F]" />
+              Account Security &amp; Password Change
+            </h3>
+            <p className="text-xs text-slate-500 mt-1">
+              Signed in as <strong className="text-slate-800">{currentUser?.full_name || 'Staff User'}</strong> ({currentUser?.email})
+            </p>
+          </div>
+
+          <div className="space-y-3 text-xs">
+            <label className="block">
+              <span className="text-slate-600 font-semibold block mb-1">New Password (min 6 characters)</span>
+              <input
+                type="password"
+                value={newAccountPassword}
+                onChange={(e) => setNewAccountPassword(e.target.value)}
+                placeholder="Enter new password"
+                required
+                minLength={6}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 focus:outline-none focus:border-[#0D4A1F]"
+              />
+            </label>
+            <label className="block">
+              <span className="text-slate-600 font-semibold block mb-1">Confirm New Password</span>
+              <input
+                type="password"
+                value={confirmAccountPassword}
+                onChange={(e) => setConfirmAccountPassword(e.target.value)}
+                placeholder="Re-enter new password"
+                required
+                minLength={6}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 focus:outline-none focus:border-[#0D4A1F]"
+              />
+            </label>
+          </div>
+
+          <div className="pt-2">
+            <button
+              type="submit"
+              disabled={savingPassword}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0D4A1F] text-[#C4E344] text-xs font-bold hover:bg-[#14532D] disabled:opacity-60 cursor-pointer"
+            >
+              <Save className="w-4 h-4" />
+              {savingPassword ? 'Updating Password...' : 'Update My Password'}
+            </button>
+          </div>
+        </form>
       )}
     </div>
   );

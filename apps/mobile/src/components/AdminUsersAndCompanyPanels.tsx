@@ -12,12 +12,16 @@ import { createClient } from '@supabase/supabase-js';
 import type { Branch, RoleType, UserProfile } from '@novagreen/shared';
 import { SUPABASE_ANON_KEY, SUPABASE_URL, supabaseMobile } from '../supabase';
 import { NGZ_THEME } from '../theme';
+import { getConfiguredPortalUrl } from '../vaultStorage';
 
 const ROLE_OPTIONS: Array<{ id: RoleType; label: string }> = [
   { id: 'bdo', label: 'BDO' },
   { id: 'branch_manager', label: 'Branch Manager' },
   { id: 'regional_manager', label: 'Regional Manager' },
   { id: 'zonal_manager', label: 'Zonal Manager' },
+  { id: 'management', label: 'Management' },
+  { id: 'finance', label: 'Finance' },
+  { id: 'hr', label: 'HR' },
   { id: 'super_admin', label: 'Super Admin' },
 ];
 
@@ -50,6 +54,7 @@ export function MobileUsersManagerPanel(props: {
   const [editBranchId, setEditBranchId] = useState<string>('');
   const [editTarget, setEditTarget] = useState('500000');
   const [editActive, setEditActive] = useState(true);
+  const [editNewPassword, setEditNewPassword] = useState('');
 
   const openEdit = (u: UserProfile) => {
     setEditingUser(u);
@@ -60,6 +65,7 @@ export function MobileUsersManagerPanel(props: {
     setEditBranchId(u.branch_id || '');
     setEditTarget(String(u.monthly_target || 500000));
     setEditActive(u.is_active !== false);
+    setEditNewPassword('');
   };
 
   const handleCreateUser = async () => {
@@ -120,25 +126,73 @@ export function MobileUsersManagerPanel(props: {
       Alert.alert('Required', 'Full name cannot be empty.');
       return;
     }
+    const trimmedNewPw = editNewPassword.trim();
+    if (trimmedNewPw && trimmedNewPw.length < 6) {
+      Alert.alert('Weak Password', 'Reset password must be at least 6 characters.');
+      return;
+    }
     setBusy(true);
     try {
-      const { error } = await supabaseMobile
-        .from('user_profiles')
-        .update({
-          full_name: editName.trim(),
-          phone: editPhone.trim() || null,
-          nic: editNic.trim() || null,
-          role: editRole,
-          branch_id: editBranchId || null,
-          monthly_target: Number(editTarget) || 500000,
-          is_active: editActive,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', editingUser.id);
-      if (error) throw new Error(error.message);
+      let updatedViaPortal = false;
+      if (trimmedNewPw) {
+        const portalUrl = await getConfiguredPortalUrl();
+        const { data: sessData } = await supabaseMobile.auth.getSession();
+        const token = sessData?.session?.access_token;
+        if (portalUrl && token) {
+          const res = await fetch(`${portalUrl}/api/admin/users`, {
+            method: 'PATCH',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              id: editingUser.id,
+              full_name: editName.trim(),
+              phone: editPhone.trim() || null,
+              nic: editNic.trim() || null,
+              role: editRole,
+              branch_id: editBranchId || null,
+              monthly_target: Number(editTarget) || 500000,
+              is_active: editActive,
+              new_password: trimmedNewPw,
+            }),
+          });
+          const body = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            throw new Error((body as { error?: string })?.error || `HTTP ${res.status}`);
+          }
+          updatedViaPortal = true;
+        } else {
+          throw new Error('Server portal session unavailable for direct password reset. Please reset from the Web/Desktop portal or ask the user to tap Forgot Password.');
+        }
+      }
+
+      if (!updatedViaPortal) {
+        const { error } = await supabaseMobile
+          .from('user_profiles')
+          .update({
+            full_name: editName.trim(),
+            phone: editPhone.trim() || null,
+            nic: editNic.trim() || null,
+            role: editRole,
+            branch_id: editBranchId || null,
+            monthly_target: Number(editTarget) || 500000,
+            is_active: editActive,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', editingUser.id);
+        if (error) throw new Error(error.message);
+      }
+
       setEditingUser(null);
+      setEditNewPassword('');
       await onRefresh();
-      Alert.alert('Updated', `${editName.trim()} updated successfully.`);
+      Alert.alert(
+        'Updated',
+        trimmedNewPw
+          ? `${editName.trim()} updated and password reset successfully.`
+          : `${editName.trim()} updated successfully.`
+      );
     } catch (err) {
       Alert.alert('Update Failed', err instanceof Error ? err.message : 'Unable to update user');
     } finally {
@@ -309,6 +363,16 @@ export function MobileUsersManagerPanel(props: {
               <Text style={[styles.chipText, !editActive && { color: NGZ_THEME.roseInk }]}>Inactive</Text>
             </TouchableOpacity>
           </View>
+
+          <Text style={styles.label}>Reset Password (Optional)</Text>
+          <TextInput
+            placeholder="Leave blank to keep existing password (min 6 chars)"
+            placeholderTextColor={NGZ_THEME.subtle}
+            secureTextEntry
+            value={editNewPassword}
+            onChangeText={setEditNewPassword}
+            style={styles.input}
+          />
 
           <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
             <TouchableOpacity

@@ -241,7 +241,7 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
       const activeProps = invProps.filter((p) => p.status === 'approved');
       const totalInvested = activeProps.reduce((s, p) => s + Number(p.principal_amount || 0), 0);
       const invPropIds = new Set(invProps.map((p) => p.id));
-      const invPays = payouts.filter((pay) => pay.investor_id === inv.id && (hierarchyScope.isAdmin || invPropIds.has(pay.proposal_id)));
+      const invPays = payouts.filter((pay) => pay.investor_id === inv.id && (hierarchyScope.hasGlobalScope || invPropIds.has(pay.proposal_id)));
       const benefitsPaid = invPays
         .filter((pay) => pay.status === 'paid')
         .reduce((s, pay) => s + Number(pay.amount || 0), 0);
@@ -673,7 +673,7 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
             </button>
           </div>
 
-          {hierarchyScope.isAdmin && canPerform(permissions, 'investors', 'export') && (
+          {hierarchyScope.hasGlobalScope && canPerform(permissions, 'investors', 'export') && (
             <>
               <button
                 onClick={() => handleExport('excel')}
@@ -945,7 +945,7 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
         const invProposals = scopedProposals.filter((p) => p.investor_id === selectedInvestor.id);
         const invPropIds = new Set(invProposals.map((p) => p.id));
         const invPayouts = payouts
-          .filter((pay) => pay.investor_id === selectedInvestor.id && (hierarchyScope.isAdmin || invPropIds.has(pay.proposal_id)))
+          .filter((pay) => pay.investor_id === selectedInvestor.id && (hierarchyScope.hasGlobalScope || invPropIds.has(pay.proposal_id)))
           .sort((a, b) => a.due_date.localeCompare(b.due_date) || a.installment_no - b.installment_no);
         const activeProposals = invProposals.filter((p) => {
           if (p.status !== 'approved') return false;

@@ -103,8 +103,8 @@ export function SalarySheetsPanel() {
 
   const canManagePayroll =
     currentUser?.role === 'super_admin' ||
-    canPerform(permissions, 'expenses', 'approve') ||
-    canPerform(permissions, 'accounting', 'export_excel');
+    canPerform(permissions, 'salary_sheets', 'edit') ||
+    canPerform(permissions, 'salary_sheets', 'approve');
 
   const [month, setMonth] = useState<string>(new Date().toISOString().slice(0, 7));
   const [status, setStatus] = useState<'draft' | 'approved' | 'paid'>('draft');
@@ -442,28 +442,19 @@ export function SalarySheetsPanel() {
         postedExpenseAt: extraPostedAt || postedExpenseAt,
       };
 
-      const sb = getSupabaseBrowser();
-      const { error } = await sb.from('system_settings').upsert({
-        key: `salary_sheet_${month}`,
-        value: payload,
-        updated_at: new Date().toISOString(),
-        updated_by: currentUser?.id || null,
-      });
-      if (error) throw new Error(error.message);
-
-      await sb.from('audit_logs').insert({
-        actor_id: currentUser?.id || null,
-        actor_name: currentUser?.full_name || 'Admin',
-        actor_role: currentUser?.role || 'super_admin',
-        action: 'SAVE_SALARY_SHEET',
-        entity_type: 'system_settings',
-        details: {
+      const res = await apiFetch('/api/payroll/salary-sheet', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
           month,
-          status: finalStatus,
+          payload,
+          finalStatus,
           staffCount: activeStaff.length,
           netPayrollLkr: sheetTotals.net,
-        },
+        }),
       });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || 'Unable to save salary sheet');
 
       setStatus(finalStatus);
       if (extraPostedAt) setPostedExpenseAt(extraPostedAt);
@@ -520,12 +511,13 @@ export function SalarySheetsPanel() {
     setSaving(true);
     setNotice(null);
     try {
-      const sb = getSupabaseBrowser();
-      const { error } = await sb
-        .from('system_settings')
-        .delete()
-        .eq('key', `salary_sheet_${targetMonth}`);
-      if (error) throw new Error(error.message);
+      const res = await apiFetch('/api/payroll/salary-sheet', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ month: targetMonth }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || 'Unable to delete salary sheet');
 
       // Remove linked posted payroll expenses if present
       const tag = `[SALARY_SHEET_${targetMonth}]`;
@@ -537,15 +529,6 @@ export function SalarySheetsPanel() {
           body: JSON.stringify({ entityType: 'expense', id: ex.id }),
         }).catch(() => {});
       }
-
-      await sb.from('audit_logs').insert({
-        actor_id: currentUser?.id || null,
-        actor_name: currentUser?.full_name || 'Admin',
-        actor_role: currentUser?.role || 'super_admin',
-        action: 'DELETE_SALARY_SHEET',
-        entity_type: 'system_settings',
-        details: { month: targetMonth, removedLinkedExpenses: linkedExps.length },
-      });
 
       await loadSavedArchive();
       if (linkedExps.length > 0) await refreshAll();
@@ -971,6 +954,9 @@ export function SalarySheetsPanel() {
               className="rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs"
             >
               <option value="all">All Designations</option>
+              <option value="management">Management</option>
+              <option value="finance">Finance</option>
+              <option value="hr">HR</option>
               <option value="zonal_manager">ZM</option>
               <option value="regional_manager">RM</option>
               <option value="branch_manager">BDM / Branch Mgr</option>

@@ -116,14 +116,22 @@ export function AdminHierarchyView() {
   const [editBranchDraft, setEditBranchDraft] = useState<string>('');
   const [editReportsToDraft, setEditReportsToDraft] = useState<string>('');
   const [editTargetDraft, setEditTargetDraft] = useState<number>(500000);
+  const [editNewPasswordDraft, setEditNewPasswordDraft] = useState<string>('');
 
-  if (!isSuperAdmin) {
+  const canAccessAdminPanel =
+    isSuperAdmin ||
+    canPerform(permissions, 'admin', 'manage_users') ||
+    canPerform(permissions, 'admin', 'manage_permissions') ||
+    canPerform(permissions, 'admin', 'manage_hierarchy') ||
+    canPerform(permissions, 'admin', 'view_audit_logs');
+
+  if (!canAccessAdminPanel) {
     return (
       <div className="bg-white rounded-2xl border border-rose-200 p-8 text-center space-y-2 shadow-sm">
         <Shield className="w-8 h-8 text-rose-600 mx-auto" />
         <h2 className="text-lg font-bold text-slate-900">Administrator Access Only</h2>
         <p className="text-sm text-slate-600 max-w-md mx-auto">
-          Only Super Admin accounts can create users, edit staff permissions, or manage Sri Lanka territories.
+          Only authorized Administrator accounts can create users, edit staff permissions, or manage Sri Lanka territories.
         </p>
       </div>
     );
@@ -243,10 +251,15 @@ export function AdminHierarchyView() {
     setEditBranchDraft(u.branch_id || '');
     setEditReportsToDraft(u.reports_to_id || '');
     setEditTargetDraft(Number(u.monthly_target || 500000));
+    setEditNewPasswordDraft('');
   };
 
   const saveUserPermissions = async () => {
     if (!permUser || savingPerms) return;
+    if (editNewPasswordDraft.trim() && editNewPasswordDraft.trim().length < 6) {
+      setPermModalError('New password must be at least 6 characters.');
+      return;
+    }
     setSavingPerms(true);
     setPermModalError(null);
     try {
@@ -270,6 +283,7 @@ export function AdminHierarchyView() {
           monthly_target: editTargetDraft,
           custom_permissions: effectivePayloadPerms,
           commission_rate_override: rateVal,
+          ...(editNewPasswordDraft.trim() ? { new_password: editNewPasswordDraft.trim() } : {}),
         }),
       });
       const rawText = await res.text();
@@ -284,9 +298,15 @@ export function AdminHierarchyView() {
         return;
       }
       const targetName = permUser.full_name;
+      const didResetPw = Boolean(editNewPasswordDraft.trim());
       await refreshUsers();
       setPermUser(null);
-      setFeedback(`Updated granular permissions & assignment for ${targetName}`);
+      setEditNewPasswordDraft('');
+      setFeedback(
+        didResetPw
+          ? `Updated permissions & reset password for ${targetName}`
+          : `Updated granular permissions & assignment for ${targetName}`
+      );
       void refreshAll();
     } catch (err) {
       setPermModalError(err instanceof Error ? err.message : 'Network error updating permissions');
@@ -718,6 +738,9 @@ export function AdminHierarchyView() {
                   <option value="branch_manager">Branch Manager (BDM)</option>
                   <option value="regional_manager">Regional Manager (RM)</option>
                   <option value="zonal_manager">Zonal Manager (ZM)</option>
+                  <option value="management">Management</option>
+                  <option value="finance">Finance</option>
+                  <option value="hr">HR</option>
                   <option value="super_admin">Super Admin</option>
                 </select>
                 <input type="number" step="0.1" placeholder="Custom Commission % (optional)" value={userForm.commission_rate_override} onChange={(e) => setUserForm({ ...userForm, commission_rate_override: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2" />
@@ -767,7 +790,7 @@ export function AdminHierarchyView() {
           <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[90vh] overflow-y-auto shadow-2xl">
             <div className="px-6 py-4 bg-[#0D4A1F] text-white flex justify-between items-center sticky top-0 z-10">
               <div>
-                <h3 className="font-bold">User-Wise Permissions &amp; Commission Override</h3>
+                <h3 className="font-bold">User-Wise Permissions, Password Reset &amp; Assignment</h3>
                 <p className="text-xs text-[#C4E344]">{permUser.full_name} ({ROLE_LABELS[permUser.role]})</p>
               </div>
               <button type="button" disabled={savingPerms} onClick={() => setPermUser(null)}><X className="w-5 h-5" /></button>
@@ -787,8 +810,8 @@ export function AdminHierarchyView() {
                     onChange={(e) => {
                       const nextRole = e.target.value as RoleType;
                       setEditRoleDraft(nextRole);
-                      setPermDraft((prev) =>
-                        resolveEffectivePermissions({ ...permUser, role: nextRole, custom_permissions: prev }, roleTemplates)
+                      setPermDraft(
+                        resolveEffectivePermissions({ ...permUser, role: nextRole, custom_permissions: null }, roleTemplates)
                       );
                     }}
                     className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2"
@@ -797,6 +820,9 @@ export function AdminHierarchyView() {
                     <option value="branch_manager">Branch Manager (BDM)</option>
                     <option value="regional_manager">Regional Manager (RM)</option>
                     <option value="zonal_manager">Zonal Manager (ZM)</option>
+                    <option value="management">Management</option>
+                    <option value="finance">Finance</option>
+                    <option value="hr">HR</option>
                     <option value="super_admin">Super Admin</option>
                   </select>
                 </label>
@@ -840,10 +866,10 @@ export function AdminHierarchyView() {
                 </label>
               </div>
 
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
-                  <div className="text-xs font-bold text-slate-700">Individual Commission Rate Override (%)</div>
-                  <div className="text-[11px] text-slate-500 mb-1.5">Leave blank to inherit plan/role default</div>
+                  <div className="text-xs font-bold text-slate-700">Commission Rate Override (%)</div>
+                  <div className="text-[11px] text-slate-500 mb-1.5">Leave blank for default</div>
                   <input
                     type="number"
                     step="0.1"
@@ -855,7 +881,7 @@ export function AdminHierarchyView() {
                 </div>
                 <div>
                   <div className="text-xs font-bold text-slate-700">Monthly Investment Target (Rs.)</div>
-                  <div className="text-[11px] text-slate-500 mb-1.5">Used on Sri Lanka Heatmap &amp; KPIs</div>
+                  <div className="text-[11px] text-slate-500 mb-1.5">Used on Heatmap &amp; KPIs</div>
                   <input
                     type="number"
                     value={editTargetDraft}
@@ -863,71 +889,65 @@ export function AdminHierarchyView() {
                     className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold"
                   />
                 </div>
+                <div>
+                  <div className="text-xs font-bold text-slate-700">Reset / New Password</div>
+                  <div className="text-[11px] text-slate-500 mb-1.5">Optional (min 6 chars)</div>
+                  <input
+                    type="password"
+                    minLength={6}
+                    placeholder="Leave blank to keep current"
+                    value={editNewPasswordDraft}
+                    onChange={(e) => setEditNewPasswordDraft(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 text-[11.5px] text-emerald-900 font-medium">
+                Toggle any module or approval action below (including Final Admin Approval, Salary Sheets, Accounting, Projects, or Reports) for this user.
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {(Object.keys(permDraft) as Array<keyof PermissionMatrix>).map((mod) => {
-                  const isTargetAdmin = editRoleDraft === 'super_admin';
-                  const isModuleAdminOnly = !isTargetAdmin && (mod === 'admin' || mod === 'accounting' || mod === 'projects');
-                  return (
-                    <div
-                      key={mod}
-                      className={`p-3.5 rounded-xl border space-y-2 ${
-                        isModuleAdminOnly ? 'border-slate-200 bg-slate-50/70 opacity-75' : 'border-slate-200'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="text-xs font-bold uppercase tracking-wider text-slate-900">{mod}</div>
-                        {isModuleAdminOnly && (
-                          <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
-                            Super Admin Only
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {Object.keys(permDraft[mod]).map((act) => {
-                          const modObj = permDraft[mod] as Record<string, boolean>;
-                          const isActionAdminOnly =
-                            !isTargetAdmin &&
-                            (isModuleAdminOnly ||
-                              (mod === 'dashboard' && act === 'view_national') ||
-                              (mod === 'dashboard' && act === 'view_zone' && editRoleDraft !== 'zonal_manager') ||
-                              (mod === 'dashboard' && act === 'view_region' && editRoleDraft !== 'zonal_manager' && editRoleDraft !== 'regional_manager') ||
-                              (mod === 'dashboard' && act === 'view_branch' && editRoleDraft === 'bdo') ||
-                              (mod === 'commissions' && (act === 'view_all' || act === 'configure_rates')) ||
-                              (mod === 'proposals' && act === 'approve_admin') ||
-                              (mod === 'expenses' && (act === 'create_general' || act === 'create_project' || act === 'approve')));
-                          const enabled = !isActionAdminOnly && modObj[act];
-                          return (
-                            <button
-                              key={act}
-                              type="button"
-                              disabled={isActionAdminOnly}
-                              onClick={() =>
-                                setPermDraft((prev) => ({
-                                  ...prev,
-                                  [mod]: {
-                                    ...(prev[mod] as Record<string, boolean>),
-                                    [act]: !enabled,
-                                  },
-                                }))
-                              }
-                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
-                                isActionAdminOnly
-                                  ? 'bg-slate-100 text-slate-400 cursor-not-allowed line-through'
-                                  : enabled
-                                  ? 'bg-[#16A34A] hover:bg-[#15803D] text-white cursor-pointer'
-                                  : 'bg-slate-100 text-slate-500 cursor-pointer'
-                              }`}
-                            >
-                              {enabled && <Check className="w-3 h-3" />} {act.replace(/_/g, ' ')}
-                            </button>
-                          );
-                        })}
+                {(Object.keys(permDraft) as Array<keyof PermissionMatrix>).map((mod) => (
+                  <div
+                    key={mod}
+                    className="p-3.5 rounded-xl border border-slate-200 space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-xs font-bold uppercase tracking-wider text-slate-900">
+                        {mod.replace(/_/g, ' ')}
                       </div>
                     </div>
-                  );
-                })}
+                    <div className="flex flex-wrap gap-1.5">
+                      {Object.keys(permDraft[mod]).map((act) => {
+                        const modObj = permDraft[mod] as Record<string, boolean>;
+                        const enabled = Boolean(modObj[act]);
+                        return (
+                          <button
+                            key={act}
+                            type="button"
+                            onClick={() =>
+                              setPermDraft((prev) => ({
+                                ...prev,
+                                [mod]: {
+                                  ...(prev[mod] as Record<string, boolean>),
+                                  [act]: !enabled,
+                                },
+                              }))
+                            }
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                              enabled
+                                ? 'bg-[#16A34A] hover:bg-[#15803D] text-white'
+                                : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
+                            }`}
+                          >
+                            {enabled && <Check className="w-3 h-3" />} {act.replace(/_/g, ' ')}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
               </div>
 
               <div className="flex justify-end gap-2 pt-2">

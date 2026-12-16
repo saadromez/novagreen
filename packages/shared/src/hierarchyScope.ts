@@ -20,6 +20,7 @@ import { parseExpenseTerritory } from './expenseTerritory';
 
 export interface HierarchyScope {
   isAdmin: boolean;
+  hasGlobalScope: boolean;
   role: RoleType | null;
   userId: string | null;
   allowedZoneIds: Set<string>;
@@ -62,10 +63,17 @@ export function buildUserHierarchyScope(params: {
   const isAdmin = currentUser?.role === 'super_admin';
   const userId = currentUser?.id || null;
   const role = currentUser?.role || null;
+  const hasGlobalScope =
+    isAdmin ||
+    role === 'management' ||
+    role === 'finance' ||
+    role === 'hr' ||
+    Boolean(currentUser?.custom_permissions?.dashboard?.view_national);
 
-  if (!currentUser || isAdmin) {
+  if (!currentUser || hasGlobalScope) {
     return {
       isAdmin,
+      hasGlobalScope: Boolean(currentUser && hasGlobalScope),
       role,
       userId,
       allowedZoneIds: new Set(zones.map((z) => z.id)),
@@ -321,6 +329,7 @@ export function buildUserHierarchyScope(params: {
 
   return {
     isAdmin: false,
+    hasGlobalScope: false,
     role,
     userId,
     allowedZoneIds,
@@ -376,7 +385,7 @@ export function filterDatasetByHierarchyScope(
   scope: HierarchyScope,
   dataset: ScopedDatasetInput
 ): ScopedDatasetOutput {
-  if (scope.isAdmin) {
+  if (scope.isAdmin || scope.hasGlobalScope) {
     return {
       ...dataset,
       investorDocuments: dataset.investorDocuments ?? [],

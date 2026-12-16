@@ -38,7 +38,7 @@ export function DashboardView({
   const [nacMonth, setNacMonth] = useState<string>('ALL');
   const [sendingReminderSms, setSendingReminderSms] = useState(false);
   const [reminderSmsNotice, setReminderSmsNotice] = useState<string | null>(null);
-  const isAdmin = hierarchyScope.isAdmin;
+  const isAdmin = hierarchyScope.hasGlobalScope || canPerform(permissions, 'dashboard', 'view_national');
 
   const scopedProposals = useMemo(
     () => proposals.filter((p) => hierarchyScope.canSeeProposal(p)),
@@ -120,7 +120,7 @@ export function DashboardView({
   );
 
   const isExecutive = isAdmin;
-  const isAdminApprover = isAdmin;
+  const isAdminApprover = hierarchyScope.isAdmin || canPerform(permissions, 'proposals', 'approve_admin');
   const canSeeTerritoryMap =
     isAdmin ||
     (currentUser?.role === 'zonal_manager' && hierarchyScope.scopedZones.length > 0) ||

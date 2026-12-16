@@ -44,14 +44,36 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
   } = useApp();
 
   const isAdmin = hierarchyScope.isAdmin;
-  const availableZones = isAdmin ? zones : hierarchyScope.scopedZones;
-  const availableRegions = isAdmin ? regions : hierarchyScope.scopedRegions;
-  const availableBranches = isAdmin ? branches : hierarchyScope.scopedBranches;
-  const canPickZoneLevel = isAdmin || currentUser?.role === 'zonal_manager';
+  const canViewSalaryTab = isAdmin || canPerform(permissions, 'salary_sheets', 'view');
+  const canViewAccountingTab =
+    isAdmin ||
+    canPerform(permissions, 'accounting', 'view_pnl') ||
+    canPerform(permissions, 'accounting', 'view_cashflow');
+  const canViewExpensesTab = isAdmin || canPerform(permissions, 'expenses', 'view');
+  const isFinanceOrGlobal =
+    isAdmin ||
+    currentUser?.role === 'finance' ||
+    currentUser?.role === 'management' ||
+    canViewAccountingTab ||
+    canPerform(permissions, 'dashboard', 'view_national');
+
+  const availableZones = isFinanceOrGlobal ? zones : hierarchyScope.scopedZones;
+  const availableRegions = isFinanceOrGlobal ? regions : hierarchyScope.scopedRegions;
+  const availableBranches = isFinanceOrGlobal ? branches : hierarchyScope.scopedBranches;
+  const canPickZoneLevel = isFinanceOrGlobal || currentUser?.role === 'zonal_manager';
   const canPickRegionLevel =
-    isAdmin || currentUser?.role === 'zonal_manager' || currentUser?.role === 'regional_manager';
-  const [tab, setTab] = useState<'expenses' | 'salary' | 'accounting'>(isAdmin ? defaultTab : 'expenses');
-  const activeTab = isAdmin ? tab : 'expenses';
+    isFinanceOrGlobal || currentUser?.role === 'zonal_manager' || currentUser?.role === 'regional_manager';
+  const [tab, setTab] = useState<'expenses' | 'salary' | 'accounting'>(defaultTab);
+  const activeTab =
+    tab === 'salary' && canViewSalaryTab
+      ? 'salary'
+      : tab === 'accounting' && canViewAccountingTab
+      ? 'accounting'
+      : canViewExpensesTab
+      ? 'expenses'
+      : canViewSalaryTab
+      ? 'salary'
+      : 'accounting';
   const [scopeFilter, setScopeFilter] = useState<'all' | ExpenseScope>('all');
   const [expenseMonthFilter, setExpenseMonthFilter] = useState<string>('');
   const [showAddExp, setShowAddExp] = useState(false);
@@ -60,7 +82,7 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
   const [savingExp, setSavingExp] = useState(false);
   const { previewTarget, openPreview, closePreview } = useReceiptPreview();
   const [expForm, setExpForm] = useState({
-    scope: (isAdmin ? 'general' : 'branch') as ExpenseScope,
+    scope: (isAdmin || canPerform(permissions, 'expenses', 'create_general') ? 'general' : 'branch') as ExpenseScope,
     zone_id: availableZones[0]?.id || '',
     region_id: availableRegions[0]?.id || '',
     branch_id: availableBranches[0]?.id || '',
@@ -102,22 +124,22 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
       calculateCapitalPoolAndPnL({
         proposals: scopedProposals,
         commissions: scopedCommissions,
-        projects: isAdmin ? projects : [],
-        allocations: isAdmin ? allocations : [],
-        revenues: isAdmin ? revenues : [],
+        projects: isFinanceOrGlobal ? projects : [],
+        allocations: isFinanceOrGlobal ? allocations : [],
+        revenues: isFinanceOrGlobal ? revenues : [],
         expenses: scopedExpenses,
         payouts: scopedPayouts,
       }),
-    [scopedProposals, scopedCommissions, isAdmin, projects, allocations, revenues, scopedExpenses, scopedPayouts]
+    [scopedProposals, scopedCommissions, isFinanceOrGlobal, projects, allocations, revenues, scopedExpenses, scopedPayouts]
   );
 
   const filteredExpenses = useMemo(() => {
     return scopedExpenses.filter((e) => {
-      if (isAdmin && scopeFilter !== 'all' && e.scope !== scopeFilter) return false;
+      if (isFinanceOrGlobal && scopeFilter !== 'all' && e.scope !== scopeFilter) return false;
       if (expenseMonthFilter && !e.expense_date.startsWith(expenseMonthFilter)) return false;
       return true;
     });
-  }, [scopedExpenses, scopeFilter, expenseMonthFilter, isAdmin]);
+  }, [scopedExpenses, scopeFilter, expenseMonthFilter, isFinanceOrGlobal]);
 
   // Unified chronological Cash Flow Ledger
   const cashFlowLedger = useMemo(() => {
@@ -145,7 +167,7 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
         });
       });
 
-    if (isAdmin) {
+    if (isFinanceOrGlobal) {
       revenues.forEach((r) => {
         const prj = projects.find((p) => p.id === r.project_id);
         rows.push({
@@ -537,7 +559,7 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
           <InfoTip
             text={
               activeTab === 'expenses'
-                ? isAdmin
+                ? isFinanceOrGlobal
                   ? 'Manage general, branch & project operational expenses with receipts and approvals.'
                   : 'View and submit branch expenses within your assigned territory scope.'
                 : activeTab === 'salary'
@@ -548,35 +570,41 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {isAdmin && (
+          {Number(canViewExpensesTab) + Number(canViewSalaryTab) + Number(canViewAccountingTab) > 1 && (
             <div className="inline-flex rounded-xl bg-white border border-slate-200 p-1">
-              <button
-                onClick={() => setTab('expenses')}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition ${
-                  activeTab === 'expenses' ? 'bg-[#16A34A] text-white' : 'text-slate-600 hover:bg-slate-50'
-                }`}
-              >
-                <Receipt className="w-3.5 h-3.5" /> Expenses
-              </button>
-              <button
-                onClick={() => setTab('salary')}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition ${
-                  activeTab === 'salary' ? 'bg-[#16A34A] text-white' : 'text-slate-600 hover:bg-slate-50'
-                }`}
-              >
-                <Calculator className="w-3.5 h-3.5" /> Salary Sheets
-              </button>
-              <button
-                onClick={() => setTab('accounting')}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition ${
-                  activeTab === 'accounting' ? 'bg-[#16A34A] text-white' : 'text-slate-600 hover:bg-slate-50'
-                }`}
-              >
-                <BookOpen className="w-3.5 h-3.5" /> Accounting Suite
-              </button>
+              {canViewExpensesTab && (
+                <button
+                  onClick={() => setTab('expenses')}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition ${
+                    activeTab === 'expenses' ? 'bg-[#16A34A] text-white' : 'text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  <Receipt className="w-3.5 h-3.5" /> Expenses
+                </button>
+              )}
+              {canViewSalaryTab && (
+                <button
+                  onClick={() => setTab('salary')}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition ${
+                    activeTab === 'salary' ? 'bg-[#16A34A] text-white' : 'text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  <Calculator className="w-3.5 h-3.5" /> Salary Sheets
+                </button>
+              )}
+              {canViewAccountingTab && (
+                <button
+                  onClick={() => setTab('accounting')}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition ${
+                    activeTab === 'accounting' ? 'bg-[#16A34A] text-white' : 'text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  <BookOpen className="w-3.5 h-3.5" /> Accounting Suite
+                </button>
+              )}
             </div>
           )}
-          {isAdmin && activeTab === 'expenses' && (
+          {(isAdmin || canPerform(permissions, 'accounting', 'export_excel')) && activeTab === 'expenses' && (
             <button
               onClick={exportFullAccountingWorkbook}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0D4A1F] text-[#C4E344] text-xs font-bold cursor-pointer"
@@ -587,13 +615,13 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
         </div>
       </div>
 
-      {activeTab === 'salary' && isAdmin ? (
+      {activeTab === 'salary' && canViewSalaryTab ? (
         <SalarySheetsPanel />
       ) : activeTab === 'expenses' ? (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex gap-2">
-              {isAdmin ? (
+              {isFinanceOrGlobal ? (
                 (['all', 'general', 'branch', 'project'] as const).map((sc) => (
                   <button
                     key={sc}
@@ -630,7 +658,7 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
                   </button>
                 )}
               </div>
-              {isAdmin && (
+              {(isAdmin || canPerform(permissions, 'expenses', 'export')) && (
                 <button
                   onClick={exportExpensesPdf}
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 cursor-pointer"
@@ -639,6 +667,8 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
                 </button>
               )}
               {(isAdmin ||
+                canPerform(permissions, 'expenses', 'create_general') ||
+                canPerform(permissions, 'expenses', 'create_project') ||
                 ((availableZones.length > 0 || availableRegions.length > 0 || availableBranches.length > 0) &&
                   canPerform(permissions, 'expenses', 'create_branch'))) && (
                 <button
@@ -661,7 +691,7 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
                       availableZones[0];
                     setEditingExpId(null);
                     setExpForm({
-                      scope: isAdmin ? 'general' : 'branch',
+                      scope: isAdmin || canPerform(permissions, 'expenses', 'create_general') ? 'general' : 'branch',
                       zone_id: defZone?.id || '',
                       region_id: defReg?.id || '',
                       branch_id: defBranch?.id || '',
@@ -901,11 +931,11 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
             <form onSubmit={handleAddExpense} className="p-5 space-y-3 text-sm">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <select value={expForm.scope} onChange={(e) => setExpForm({ ...expForm, scope: e.target.value as ExpenseScope })} className="rounded-xl border border-slate-200 px-3 py-2">
-                  {isAdmin && canPerform(permissions, 'expenses', 'create_general') && <option value="general">General / Head Office</option>}
-                  {(isAdmin || canPerform(permissions, 'expenses', 'create_branch')) && <option value="branch">Territory (Zone / Region / Branch)</option>}
-                  {isAdmin && canPerform(permissions, 'expenses', 'create_project') && <option value="project">Project Expense</option>}
+                  {(isAdmin || canPerform(permissions, 'expenses', 'create_general')) && <option value="general">General / Head Office</option>}
+                  {(isFinanceOrGlobal || canPerform(permissions, 'expenses', 'create_branch')) && <option value="branch">Territory (Zone / Region / Branch)</option>}
+                  {(isAdmin || canPerform(permissions, 'expenses', 'create_project')) && <option value="project">Project Expense</option>}
                 </select>
-                {isAdmin && expForm.scope === 'project' && (
+                {(isAdmin || canPerform(permissions, 'expenses', 'create_project')) && expForm.scope === 'project' && (
                   <select value={expForm.project_id} onChange={(e) => setExpForm({ ...expForm, project_id: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2">
                     {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                   </select>
@@ -917,7 +947,7 @@ export function ExpensesAccountingView({ defaultTab = 'expenses' }: { defaultTab
                     <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Zone</label>
                     <select
                       value={expForm.zone_id}
-                      disabled={!isAdmin && availableZones.length <= 1}
+                      disabled={!isFinanceOrGlobal && availableZones.length <= 1}
                       onChange={(e) =>
                         setExpForm({
                           ...expForm,

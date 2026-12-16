@@ -190,6 +190,7 @@ export function NovaGreenShell() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
 
   useEffect(() => {
@@ -201,15 +202,42 @@ export function NovaGreenShell() {
     };
   }, []);
 
-  // ANIMATED SPLASH & ENTERPRISE LOGIN PAGE (Initial load plays LunaPOS -> Customer Brand -> Sign In; never bypassed on cold boot)
+  // ANIMATED SPLASH & ENTERPRISE LOGIN PAGE (Initial load plays Lunatech Creations -> Customer Brand -> Sign In; never bypassed on cold boot)
   if (!currentUser || (loading && splashStage !== 'login')) {
     const handleSubmit = async (e: React.FormEvent) => {
       e.preventDefault();
       setAuthError(null);
+      setAuthNotice(null);
       setAuthBusy(true);
       try {
         const res = await signIn(email, password);
         if (res.error) setAuthError(res.error);
+      } finally {
+        setAuthBusy(false);
+      }
+    };
+
+    const handleForgotPassword = async () => {
+      const clean = email.trim();
+      setAuthError(null);
+      setAuthNotice(null);
+      if (!clean) {
+        setAuthError('Enter your Work Email above first, then click Forgot Password.');
+        return;
+      }
+      setAuthBusy(true);
+      try {
+        const sb = getSupabaseBrowser();
+        const { error } = await sb.auth.resetPasswordForEmail(clean);
+        if (error) {
+          setAuthError(error.message);
+        } else {
+          setAuthNotice(
+            `Password reset email sent to ${clean}. Or ask your System Administrator to reset it in Territories & Staff.`
+          );
+        }
+      } catch (err) {
+        setAuthError(err instanceof Error ? err.message : 'Unable to send reset email.');
       } finally {
         setAuthBusy(false);
       }
@@ -258,7 +286,7 @@ export function NovaGreenShell() {
           }`}
           style={{
             background:
-              'radial-gradient(circle at top right, rgba(237,76,123,0.40), transparent 45%), radial-gradient(circle at bottom left, rgba(60,188,207,0.40), transparent 45%), radial-gradient(circle at center, rgba(39,52,106,0.12), transparent 50%)',
+              'radial-gradient(circle at top right, rgba(220,38,38,0.28), transparent 45%), radial-gradient(circle at bottom left, rgba(30,41,59,0.28), transparent 45%), radial-gradient(circle at center, rgba(185,28,28,0.10), transparent 50%)',
           }}
         />
         <div
@@ -271,33 +299,33 @@ export function NovaGreenShell() {
           }}
         />
 
-        {/* STAGE 1: LunaPOS Brand Presentation (By Lunatech Creations) */}
+        {/* STAGE 1: Lunatech Creations (Pvt) Ltd. Presentation */}
         <div
-          className={`absolute inset-0 flex flex-col items-center justify-center transition-all duration-1000 ease-in-out z-20 ${
+          className={`absolute inset-0 flex flex-col items-center justify-center transition-all duration-1000 ease-in-out z-20 px-4 ${
             splashStage === 'luna'
               ? 'opacity-100 scale-100 pointer-events-auto'
               : 'opacity-0 scale-110 pointer-events-none'
           }`}
         >
-          <div className="w-36 h-36 rounded-[2rem] bg-white/95 shadow-2xl shadow-[#27346A]/20 flex items-center justify-center mb-6 p-4 border border-slate-100 backdrop-blur-md">
+          <div className="w-56 h-36 rounded-[2rem] bg-white/95 shadow-2xl shadow-red-900/15 flex items-center justify-center mb-6 p-4 border border-slate-100 backdrop-blur-md">
             <img
-              src="/lunapos-logo.png"
-              alt="LunaPOS"
-              className="w-full h-full object-contain drop-shadow-md animate-bounce-subtle"
+              src="/lunatech-logo.png"
+              alt="Lunatech Creations (Pvt) Ltd."
+              className="w-full h-full object-contain drop-shadow-sm animate-bounce-subtle"
             />
           </div>
-          <h1 className="text-5xl sm:text-6xl font-black text-[#27346A] tracking-tighter mb-2">
-            Luna<span className="text-[#ED4C7B]">POS</span>
+          <h1 className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight text-center mb-1.5">
+            Lunatech <span className="text-[#DC2626]">Creations</span>
           </h1>
-          <p className="text-xs sm:text-sm font-black text-slate-500 tracking-[0.28em] uppercase">
-            By Lunatech Creations (Pvt) Ltd
+          <p className="text-xs sm:text-sm font-black text-slate-500 tracking-[0.26em] uppercase text-center">
+            Powered By Lunatech Creations (Pvt) Ltd.
           </p>
-          <div className="mt-5 flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#27346A]/5 border border-[#27346A]/10 text-[11px] font-black text-[#27346A]/80 uppercase tracking-widest">
-            <span className="w-2 h-2 rounded-full bg-[#ED4C7B] animate-pulse" />
+          <div className="mt-5 flex items-center gap-2 px-4 py-1.5 rounded-full bg-red-50 border border-red-200/70 text-[11px] font-black text-red-900 uppercase tracking-widest">
+            <span className="w-2 h-2 rounded-full bg-[#DC2626] animate-pulse" />
             <span>Enterprise Financial &amp; Investment Core</span>
           </div>
           <div className="mt-6 w-48 h-1 rounded-full bg-slate-200/80 overflow-hidden">
-            <div className="h-full bg-gradient-to-r from-[#27346A] via-[#ED4C7B] to-[#3CBCCF] animate-pulse w-full rounded-full" />
+            <div className="h-full bg-gradient-to-r from-slate-900 via-[#DC2626] to-slate-800 animate-pulse w-full rounded-full" />
           </div>
         </div>
 
@@ -408,6 +436,12 @@ export function NovaGreenShell() {
                   </div>
                 )}
 
+                {authNotice && (
+                  <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 p-3 rounded-xl text-xs font-semibold">
+                    {authNotice}
+                  </div>
+                )}
+
                 <button
                   type="submit"
                   disabled={authBusy}
@@ -421,12 +455,23 @@ export function NovaGreenShell() {
                     </>
                   )}
                 </button>
+
+                <div className="text-center">
+                  <button
+                    type="button"
+                    disabled={authBusy}
+                    onClick={() => void handleForgotPassword()}
+                    className="text-xs font-bold text-emerald-700 hover:text-emerald-900 hover:underline cursor-pointer"
+                  >
+                    Forgot / Reset Password?
+                  </button>
+                </div>
               </form>
 
-              {/* Technical Support Footer matching Lunatech reference */}
+              {/* Technical Support Footer — Lunatech Creations */}
               <div className="mt-6 pt-4 border-t border-slate-100 text-center">
                 <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-2">
-                  Technical Support
+                  Technical Support • Lunatech Creations
                 </p>
                 <div className="flex flex-col items-center space-y-1">
                   <div className="flex items-center text-xs font-semibold text-slate-700">
@@ -435,7 +480,7 @@ export function NovaGreenShell() {
                   </div>
                   <div className="flex items-center text-xs font-semibold text-slate-600">
                     <Globe size={12} className="mr-2 text-teal-600" />
-                    lunapos.site
+                    lunatech.lk
                   </div>
                 </div>
               </div>
@@ -448,6 +493,17 @@ export function NovaGreenShell() {
 
   // ORGANIZED NAVIGATION GROUPS (Filtered cleanly by user permissions)
   const isAdmin = hierarchyScope.isAdmin;
+  const canViewProjects = isAdmin || canPerform(permissions, 'projects', 'view');
+  const canViewSalary = isAdmin || canPerform(permissions, 'salary_sheets', 'view');
+  const canViewAccounting =
+    isAdmin || canPerform(permissions, 'accounting', 'view_pnl') || canPerform(permissions, 'accounting', 'view_cashflow');
+  const canViewAdminMenu =
+    isAdmin ||
+    canPerform(permissions, 'admin', 'manage_users') ||
+    canPerform(permissions, 'admin', 'manage_permissions') ||
+    canPerform(permissions, 'admin', 'manage_hierarchy') ||
+    canPerform(permissions, 'admin', 'view_audit_logs');
+
   const navGroups = [
     {
       section: 'Core',
@@ -463,16 +519,16 @@ export function NovaGreenShell() {
       section: 'Finance & Harvest',
       items: [
         { id: 'payouts', label: 'Payouts & Comm.', icon: Percent, show: canPerform(permissions, 'payouts', 'view') || canPerform(permissions, 'commissions', 'view_own') },
-        { id: 'projects', label: 'Projects & Farms', icon: Sprout, show: isAdmin },
+        { id: 'projects', label: 'Projects & Farms', icon: Sprout, show: canViewProjects },
         { id: 'expenses', label: 'Expenses', icon: Receipt, show: isAdmin || canPerform(permissions, 'expenses', 'view') },
-        { id: 'salary', label: 'Salary Sheets', icon: Calculator, show: isAdmin },
-        { id: 'accounting', label: 'Accounting & Tax', icon: BookOpen, show: isAdmin },
+        { id: 'salary', label: 'Salary Sheets', icon: Calculator, show: canViewSalary },
+        { id: 'accounting', label: 'Accounting & Tax', icon: BookOpen, show: canViewAccounting },
       ],
     },
     {
       section: 'Administration',
       items: [
-        { id: 'admin', label: 'Territories & Staff', icon: Settings2, show: isAdmin },
+        { id: 'admin', label: 'Territories & Staff', icon: Settings2, show: canViewAdminMenu },
         { id: 'settings', label: 'Settings', icon: SlidersHorizontal, show: true },
       ],
     },
@@ -974,11 +1030,11 @@ export function NovaGreenShell() {
             {activeTab === 'investors' && <InvestorsKycView searchQuery={searchQuery} />}
             {activeTab === 'sms' && isAdmin && <SmsCenterView searchQuery={searchQuery} />}
             {activeTab === 'payouts' && <PayoutsCommissionsView searchQuery={searchQuery} />}
-            {activeTab === 'projects' && isAdmin && <ProjectsCapitalView />}
+            {activeTab === 'projects' && canViewProjects && <ProjectsCapitalView />}
             {activeTab === 'expenses' && <ExpensesAccountingView key="expenses" defaultTab="expenses" />}
-            {activeTab === 'salary' && isAdmin && <ExpensesAccountingView key="salary" defaultTab="salary" />}
-            {activeTab === 'accounting' && isAdmin && <ExpensesAccountingView key="accounting" defaultTab="accounting" />}
-            {activeTab === 'admin' && isAdmin && <AdminHierarchyView />}
+            {activeTab === 'salary' && canViewSalary && <ExpensesAccountingView key="salary" defaultTab="salary" />}
+            {activeTab === 'accounting' && canViewAccounting && <ExpensesAccountingView key="accounting" defaultTab="accounting" />}
+            {activeTab === 'admin' && canViewAdminMenu && <AdminHierarchyView />}
             {activeTab === 'settings' && <SettingsView />}
           </div>
         </main>

@@ -637,7 +637,9 @@ export function PayoutsCommissionsView({ searchQuery }: { searchQuery: string })
           <h1 className="text-2xl font-bold text-slate-900">Payouts &amp; Commissions</h1>
           <InfoTip text="Investor benefit schedules, staff commission payroll, and plan commission rates." />
         </div>
-        {hierarchyScope.isAdmin && (
+        {(hierarchyScope.isAdmin ||
+          canPerform(permissions, 'payouts', 'export') ||
+          canPerform(permissions, 'commissions', 'export')) && (
           <div className="flex items-center gap-2">
             <button
               onClick={() => handleExport('excel')}

@@ -1,5 +1,8 @@
 export type RoleType =
   | 'super_admin'
+  | 'management'
+  | 'finance'
+  | 'hr'
   | 'zonal_manager'
   | 'regional_manager'
   | 'branch_manager'
@@ -97,6 +100,12 @@ export interface PermissionMatrix {
     view_cashflow: boolean;
     export_pdf: boolean;
     export_excel: boolean;
+  };
+  salary_sheets: {
+    view: boolean;
+    edit: boolean;
+    approve: boolean;
+    export: boolean;
   };
   admin: {
     manage_users: boolean;
