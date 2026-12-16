@@ -150,9 +150,31 @@ export function buildOfficialSinhalaAgreementContent(params: {
   const invName = params.investorName || '—';
   const customTown = params.executionTown?.trim();
   const isDefaultSinhalaTown = !customTown || customTown === 'Moratuwa / Balangoda' || /^moratuwa$/i.test(customTown);
-  const rawDistrict = (params.arbitrationDistrict || '').trim().replace(/\s+district$/i, '');
-  const isDefaultDistrict = !rawDistrict || /^colombo$/i.test(rawDistrict) || /ratnapura\s*\/\s*colombo/i.test(rawDistrict);
-  const isRatnapuraOnly = /^ratnapura$/i.test(rawDistrict);
+  const rawDistrictStr = (params.arbitrationDistrict || '').trim();
+  const buildClause20DistrictRuns = (): SinhalaAgreementRun[] => {
+    const toDistrictToken = (val: string): SinhalaAgreementRun => {
+      const clean = val.trim().replace(/\s+district$/i, '');
+      if (/^ratnapura$/i.test(clean)) return { text: 'r;akmqr', kind: 'si' };
+      if (/^colombo$/i.test(clean)) return { text: 'fld<U', kind: 'si' };
+      return { text: clean, kind: 'enB' };
+    };
+    if (!rawDistrictStr) {
+      return [{ text: 'r;akmqr Èia;%slalfha fyda fld<U Èia;%slalfha', kind: 'si' }];
+    }
+    const parts = rawDistrictStr
+      .split(/\s*(?:\/|,|\bor\b)\s*/i)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (parts.length >= 2) {
+      return [
+        toDistrictToken(parts[0]),
+        { text: ' Èia;%slalfha fyda ', kind: 'si' },
+        toDistrictToken(parts[1]),
+        { text: ' Èia;%slalfha', kind: 'si' },
+      ];
+    }
+    return [toDistrictToken(parts[0]), { text: ' Èia;%slalfha', kind: 'si' }];
+  };
 
   return {
     headerLabelSi: '.súiqï wxl ',
@@ -409,15 +431,7 @@ export function buildOfficialSinhalaAgreementContent(params: {
             text: 'fomd¾Yjh úiska we;s lr .kq ,nk fuu .súiqu fyda tys wka;¾.;h fyda Bg wkqYdx.sl l=uk fyda lreKla iïnkaOfhka .súiqfï ld, iSudj ;=, fyda .súiqu wjika jQ miq hï wdrjq,la mek ke.=Kfyd;a w.;shg m; jQ md¾Yjh úiska th Y%S ,xldfõ kS;shg wkqj fíreïlrKh ioyd fhduq l, hq;= w;r th ',
             kind: 'si',
           },
-          ...(isDefaultDistrict
-            ? [{ text: 'r;akmqr Èia;%slalfha fyda fld<U Èia;%slalfha', kind: 'si' as const }]
-            : isRatnapuraOnly
-            ? [{ text: 'r;akmqr Èia;%slalfha', kind: 'si' as const }]
-            : [
-                { text: 'r;akmqr Èia;%slalfha fyda ', kind: 'si' as const },
-                { text: rawDistrict, kind: 'enB' as const },
-                { text: ' Èia;%slalfha', kind: 'si' as const },
-              ]),
+          ...buildClause20DistrictRuns(),
           {
             text: ' meje;aúh hq;= njg jeäÿrg;a tl. fõ.',
             kind: 'si',

@@ -271,10 +271,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
       securityText:
         saved.securityText ||
         'Land as security will be provided based on total payment amount (as per Agreement Clauses 07–11).',
-      arbitrationDistrict:
-        saved.arbitrationDistrict ||
-        DISTRICT_BY_CODE[branches.find((b) => b.id === p.branch_id)?.district_code || '']?.name ||
-        'Colombo',
+      arbitrationDistrict: saved.arbitrationDistrict || 'Ratnapura / Colombo',
       executionTown: saved.executionTown || 'Moratuwa',
     });
     setShowAgrEditor((v) => !v);
@@ -593,10 +590,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
         setSmsPrefsMap(nextPrefs);
       } catch {}
 
-      const effectiveDistrict =
-        agreementDistrict.trim() ||
-        DISTRICT_BY_CODE[submitterBranch?.district_code || '']?.name ||
-        '';
+      const effectiveDistrict = agreementDistrict.trim();
       const effectiveTown = agreementTown.trim();
       if (effectiveDistrict || effectiveTown) {
         try {
@@ -1837,14 +1831,10 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                       <label className="space-y-1">
-                        <span className="font-semibold text-slate-700">Agreement District (Clause 20)</span>
+                        <span className="font-semibold text-slate-700">Agreement District(s) (Clause 20)</span>
                         <input
                           list="ngz-sri-lanka-districts"
-                          placeholder={
-                            DISTRICT_BY_CODE[branches.find((b) => b.id === currentUser?.branch_id)?.district_code || '']?.name
-                              ? `Default: ${DISTRICT_BY_CODE[branches.find((b) => b.id === currentUser?.branch_id)?.district_code || '']?.name} (or select district)`
-                              : 'e.g. Colombo, Kandy, Galle, Ratnapura...'
-                          }
+                          placeholder="Default: Ratnapura / Colombo (enter 1 or 2, e.g. Kandy / Galle)"
                           value={agreementDistrict}
                           onChange={(e) => setAgreementDistrict(e.target.value)}
                           className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm"
@@ -1853,7 +1843,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                       <label className="space-y-1">
                         <span className="font-semibold text-slate-700">Signed Town / Place (Execution Clause)</span>
                         <input
-                          placeholder="e.g. Moratuwa, Balangoda, Kandy, Nugegoda..."
+                          placeholder="Default: Moratuwa (e.g. Balangoda, Kandy, Nugegoda...)"
                           value={agreementTown}
                           onChange={(e) => setAgreementTown(e.target.value)}
                           className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm"
@@ -1861,12 +1851,13 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                       </label>
                     </div>
                     <datalist id="ngz-sri-lanka-districts">
+                      <option value="Ratnapura / Colombo" />
                       {SRI_LANKA_DISTRICTS.map((d) => (
                         <option key={d.code} value={d.name} />
                       ))}
                     </datalist>
                     <div className="text-[11px] text-slate-500">
-                      Clause 20 prints &quot;Ratnapura District or [District]&quot;, and the signing line prints &quot;Signed at [Town]&quot; (editable anytime in Customize Highlighted Fields).
+                      Clause 20 prints &quot;[District 1] District or [District 2] District&quot; (or a single district), and the signing line prints &quot;Signed at [Town]&quot;.
                     </div>
                   </div>
 
@@ -2666,8 +2657,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                             dueDayLabel: custom.dueDayLabel,
                             allocatedExtent: custom.allocatedExtent,
                             securityText: custom.securityText,
-                            arbitrationDistrict:
-                              custom.arbitrationDistrict || DISTRICT_BY_CODE[br?.district_code || '']?.name || undefined,
+                            arbitrationDistrict: custom.arbitrationDistrict || undefined,
                             executionTown: custom.executionTown || undefined,
                           });
                         }}

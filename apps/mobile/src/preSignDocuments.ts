@@ -422,7 +422,7 @@ export async function buildMobilePreSignAgreementHtml(params: {
     investorName: invName,
     startDate,
     tenureMonths,
-    arbitrationDistrict: arbitrationDistrict || DISTRICT_BY_CODE[branch?.district_code || '']?.name || undefined,
+    arbitrationDistrict: arbitrationDistrict || undefined,
     executionTown: executionTown || undefined,
   });
 

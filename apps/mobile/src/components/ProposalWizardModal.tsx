@@ -971,7 +971,7 @@ export function ProposalWizardModal({
                       AGREEMENT DISTRICT (CLAUSE 20) &amp; SIGNED TOWN (OPTIONAL)
                     </Text>
                     <TextInput
-                      placeholder="Agreement District (e.g. Colombo, Kandy, Galle, Ratnapura)"
+                      placeholder="District(s) e.g. Ratnapura / Colombo, Kandy / Galle, or Kandy"
                       placeholderTextColor={NGZ_THEME.subtle}
                       value={agreementDistrict}
                       onChangeText={setAgreementDistrict}
