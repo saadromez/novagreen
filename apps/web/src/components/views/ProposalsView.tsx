@@ -340,6 +340,40 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
   const [payoutFrequency, setPayoutFrequency] = useState<PayoutFrequency>('monthly');
   const [mutualNote, setMutualNote] = useState('');
   const [startDate, setStartDate] = useState(new Date().toISOString().slice(0, 10));
+  const [createOriginatorId, setCreateOriginatorId] = useState<string>('');
+  const [reassignBusy, setReassignBusy] = useState(false);
+
+  const ROLE_SHORT_LABELS: Record<string, string> = {
+    bdo: 'BDO',
+    branch_manager: 'BM',
+    regional_manager: 'RM',
+    zonal_manager: 'ZM',
+    sales_director: 'Sales Director',
+    finance_officer: 'Finance',
+    super_admin: 'Super Admin',
+  };
+
+  const selectableOriginators = useMemo(() => {
+    const order: Record<string, number> = {
+      bdo: 1,
+      branch_manager: 2,
+      regional_manager: 3,
+      zonal_manager: 4,
+      sales_director: 5,
+      finance_officer: 6,
+      super_admin: 7,
+    };
+    return [...users]
+      .filter((u) => u.is_active !== false)
+      .sort((a, b) => (order[a.role] ?? 9) - (order[b.role] ?? 9) || a.full_name.localeCompare(b.full_name));
+  }, [users]);
+
+  const formatStaffOptionLabel = (u: { full_name: string; role: string; employee_code?: string | null; branch_id?: string | null }) => {
+    const roleTag = ROLE_SHORT_LABELS[u.role] || u.role.toUpperCase();
+    const brName = branches.find((b) => b.id === u.branch_id)?.name;
+    const extras = [u.employee_code, brName].filter(Boolean).join(' • ');
+    return `${u.full_name} — ${roleTag}${extras ? ` (${extras})` : ''}`;
+  };
 
   const selectedPlan = useMemo(() => plans.find((p) => p.id === planId), [plans, planId]);
 
@@ -494,6 +528,9 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
 
       const sb = getSupabaseBrowser();
 
+      const originator =
+        (createOriginatorId ? users.find((u) => u.id === createOriginatorId) : null) || currentUser;
+
       let targetInvestorName = newInv.full_name;
       let targetInvestorPhone = newInv.phone;
 
@@ -528,8 +565,8 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
             bank_branch: newInv.bank_branch.trim() || null,
             bank_account_no: newInv.bank_account_no.trim() || null,
             bank_account_holder: newInv.bank_account_holder.trim() || null,
-            assigned_bdo_id: currentUser.id,
-            branch_id: currentUser.branch_id || null,
+            assigned_bdo_id: originator.id,
+            branch_id: originator.branch_id || currentUser.branch_id || null,
             created_by: currentUser.id,
           })
           .select()
@@ -558,10 +595,11 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
         targetInvestorPhone = existingInv?.phone || '';
       }
 
-      const submitterBranch = branches.find((b) => b.id === currentUser.branch_id);
-      const resolvedRegionId = currentUser.region_id || submitterBranch?.region_id || null;
+      const originBranchId = originator.branch_id || null;
+      const submitterBranch = branches.find((b) => b.id === originBranchId);
+      const resolvedRegionId = originator.region_id || submitterBranch?.region_id || null;
       const submitterRegion = regions.find((r) => r.id === resolvedRegionId);
-      const resolvedZoneId = currentUser.zone_id || submitterRegion?.zone_id || null;
+      const resolvedZoneId = originator.zone_id || submitterRegion?.zone_id || null;
 
       const { data: propData, error: propErr } = await sb
         .from('proposals')
@@ -570,8 +608,8 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
           investor_id: targetInvestorId,
           plan_id: planId || null,
           submitted_by: currentUser.id,
-          bdo_id: currentUser.id,
-          branch_id: currentUser.branch_id || null,
+          bdo_id: originator.id,
+          branch_id: originBranchId,
           region_id: resolvedRegionId,
           zone_id: resolvedZoneId,
           principal_amount: Number(principalAmount),
@@ -1836,6 +1874,39 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                     </div>
                   </div>
 
+                  {/* Proposal Brought / Introduced By (BDO / BM / RM / ZM) — especially useful for old / head-office entered proposals */}
+                  <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-xs font-extrabold uppercase text-amber-900">
+                        Proposal Introduced / Brought By (BDO / BM / RM / ZM)
+                      </div>
+                      <span className="text-[10.5px] font-semibold text-amber-700">
+                        Sets Advisor, Territory &amp; Commission Hierarchy
+                      </span>
+                    </div>
+                    <select
+                      value={createOriginatorId}
+                      onChange={(e) => setCreateOriginatorId(e.target.value)}
+                      className="w-full rounded-xl border border-amber-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-800"
+                    >
+                      <option value="">
+                        {currentUser
+                          ? `Logged-in User (Default): ${formatStaffOptionLabel(currentUser)}`
+                          : 'Logged-in User (Default)'}
+                      </option>
+                      {selectableOriginators
+                        .filter((u) => u.id !== currentUser?.id)
+                        .map((u) => (
+                          <option key={u.id} value={u.id}>
+                            {formatStaffOptionLabel(u)}
+                          </option>
+                        ))}
+                    </select>
+                    <div className="text-[11px] text-amber-900/80">
+                      When entering an old or field proposal from Head Office, choose the exact BDO, Branch Manager (BM), Regional Manager (RM), or Zonal Manager (ZM) who brought the investor.
+                    </div>
+                  </div>
+
                   {/* Legal Agreement Location Details: Ratnapura is always included; optional 2nd district + Signed Town */}
                   <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
                     <div className="text-xs font-extrabold uppercase text-[#0D4A1F]">
@@ -2297,6 +2368,74 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                       <div className="text-xs text-slate-600">
                         Period: {selectedProposal.start_date} to {selectedProposal.maturity_date}
                       </div>
+                      {(() => {
+                        const introducer = users.find((u) => u.id === selectedProposal.bdo_id);
+                        return (
+                          <div className="pt-1.5 mt-1.5 border-t border-slate-200/80 space-y-1">
+                            <div className="text-xs text-slate-700">
+                              <span className="font-semibold text-slate-500">Introduced By: </span>
+                              <span className="font-bold text-[#0D4A1F]">
+                                {introducer ? formatStaffOptionLabel(introducer) : 'Unassigned'}
+                              </span>
+                            </div>
+                            {isAdminUser && (
+                              <div className="flex items-center gap-1.5">
+                                <select
+                                  disabled={reassignBusy}
+                                  value={selectedProposal.bdo_id || ''}
+                                  onChange={async (e) => {
+                                    const nextStaffId = e.target.value;
+                                    if (!nextStaffId || nextStaffId === selectedProposal.bdo_id) return;
+                                    const nextStaff = users.find((u) => u.id === nextStaffId);
+                                    if (!nextStaff) return;
+                                    setReassignBusy(true);
+                                    setModalError(null);
+                                    try {
+                                      const nextBrId = nextStaff.branch_id || null;
+                                      const nextBr = branches.find((b) => b.id === nextBrId);
+                                      const nextRegId = nextStaff.region_id || nextBr?.region_id || null;
+                                      const nextReg = regions.find((r) => r.id === nextRegId);
+                                      const nextZoneId = nextStaff.zone_id || nextReg?.zone_id || null;
+                                      const sb = getSupabaseBrowser();
+                                      const { error: upErr } = await sb
+                                        .from('proposals')
+                                        .update({
+                                          bdo_id: nextStaff.id,
+                                          branch_id: nextBrId,
+                                          region_id: nextRegId,
+                                          zone_id: nextZoneId,
+                                        })
+                                        .eq('id', selectedProposal.id);
+                                      if (upErr) throw new Error(upErr.message);
+                                      setSelectedProposal({
+                                        ...selectedProposal,
+                                        bdo_id: nextStaff.id,
+                                        branch_id: nextBrId,
+                                        region_id: nextRegId,
+                                        zone_id: nextZoneId,
+                                      });
+                                      setFeedback(`Updated introducer for ${selectedProposal.proposal_no} to ${nextStaff.full_name}.`);
+                                      await refreshAll();
+                                    } catch (err) {
+                                      setModalError(err instanceof Error ? err.message : 'Failed to update introducer');
+                                    } finally {
+                                      setReassignBusy(false);
+                                    }
+                                  }}
+                                  className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-700"
+                                >
+                                  <option value="">Change BDO / BM / RM / ZM...</option>
+                                  {selectableOriginators.map((u) => (
+                                    <option key={u.id} value={u.id}>
+                                      {formatStaffOptionLabel(u)}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
                       {selectedProposal.mutual_terms_note && (
                         <div className="text-xs text-amber-700 font-medium">
                           Mutual Terms: {selectedProposal.mutual_terms_note}

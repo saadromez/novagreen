@@ -8,9 +8,11 @@ import { PDFDocument } from 'pdf-lib';
 import { appendOfficialSinhalaAgreementPages } from './agreementPdfTemplate';
 import { generateExactProposalPdfBytes, type ProposalTemplateFillParams } from './proposalPdfTemplate';
 import {
+  containsSinhalaUnicode,
   formatLKR,
   normalizeAgreementProductName,
   numberToWordsLKR,
+  splitMixedSinhalaSegments,
   type InvestmentPlan,
   type Investor,
   type InvestorDocument,
@@ -516,25 +518,103 @@ export async function exportNGZAgreementSchedulePdf(params: {
       : params.payoutFrequency.replace('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase()));
   const initialsName =
     params.nameWithInitials ||
-    params.investorName
-      .trim()
-      .split(/\s+/)
-      .map((p, idx, arr) => (idx === arr.length - 1 ? p : `${p[0].toUpperCase()}.`))
-      .join(' ');
+    (containsSinhalaUnicode(params.investorName)
+      ? params.investorName.trim()
+      : params.investorName
+          .trim()
+          .split(/\s+/)
+          .map((p, idx, arr) => (idx === arr.length - 1 ? p : `${p[0].toUpperCase()}.`))
+          .join(' '));
   const beneficiaryLine =
     params.beneficiaryText || `${params.nomineeName || '—'} (NIC – ${params.nomineeNic || '—'})`;
 
+  // Load 4u_Ganganee_x.ttf into jsPDF if any Page 1 field contains Sinhala Unicode
+  let hasSiPage1Font = false;
+  const page1Combined = [
+    params.investorName,
+    initialsName,
+    params.address,
+    params.nicOrPassport,
+    beneficiaryLine,
+    params.allocatedExtent,
+    params.securityText,
+    termLabel,
+    modeLabel,
+    dueDay,
+  ].join(' ');
+  if (containsSinhalaUnicode(page1Combined)) {
+    try {
+      const fRes = await fetch('/fonts/4u_Ganganee_x.ttf');
+      if (fRes.ok) {
+        const buf = new Uint8Array(await fRes.arrayBuffer());
+        let bin = '';
+        for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]);
+        const b64 = btoa(bin);
+        doc.addFileToVFS('4u_Ganganee_x.ttf', b64);
+        doc.addFont('4u_Ganganee_x.ttf', '4u_Ganganee_x', 'normal');
+        hasSiPage1Font = true;
+      }
+    } catch {
+      hasSiPage1Font = false;
+    }
+  }
+
   let y = 304;
   const lh = 16;
+
+  const drawMixedJsPdfWrapped = (text: string, startX: number, maxW: number): number => {
+    if (!hasSiPage1Font || !containsSinhalaUnicode(text)) {
+      doc.setFont('helvetica', 'normal');
+      const wrapped = doc.splitTextToSize(text, maxW) as string[];
+      doc.text(wrapped, startX, y);
+      return Math.max(1, wrapped.length);
+    }
+    const tokens = text.split(/(\s+)/).filter(Boolean);
+    const lines: Array<Array<{ text: string; isSi: boolean; w: number }>> = [];
+    let curLine: Array<{ text: string; isSi: boolean; w: number }> = [];
+    let curW = 0;
+    for (const tok of tokens) {
+      const segs = splitMixedSinhalaSegments(tok).map((s) => {
+        doc.setFont(s.isSinhala ? '4u_Ganganee_x' : 'helvetica', 'normal');
+        doc.setFontSize(s.isSinhala ? 10.5 : 10);
+        return { text: s.text, isSi: s.isSinhala, w: doc.getTextWidth(s.text) };
+      });
+      const tokW = segs.reduce((sum, s) => sum + s.w, 0);
+      const isSpace = /^\s+$/.test(tok);
+      if (!isSpace && curW + tokW > maxW && curLine.length > 0) {
+        lines.push(curLine);
+        curLine = segs;
+        curW = tokW;
+      } else {
+        if (curLine.length === 0 && isSpace) continue;
+        curLine.push(...segs);
+        curW += tokW;
+      }
+    }
+    if (curLine.length > 0) lines.push(curLine);
+    lines.forEach((ln, idx) => {
+      let cx = startX;
+      const ly = y + idx * lh;
+      for (const s of ln) {
+        doc.setFont(s.isSi ? '4u_Ganganee_x' : 'helvetica', 'normal');
+        doc.setFontSize(s.isSi ? 10.5 : 10);
+        doc.text(s.text, cx, ly);
+        cx += s.w;
+      }
+    });
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(10);
+    return Math.max(1, lines.length);
+  };
+
   const drawClauseLine = (label: string, value: string, indent = 70, valX = 225) => {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(10);
     doc.setTextColor(15, 23, 42);
     doc.text(label, indent, y);
     if (value) {
-      const wrapped = doc.splitTextToSize(`: ${value}`, pw - 74 - valX) as string[];
-      doc.text(wrapped, valX, y);
-      y += Math.max(1, wrapped.length) * lh;
+      const lineCount = drawMixedJsPdfWrapped(`: ${value}`, valX, pw - 74 - valX);
+      y += lineCount * lh;
     } else {
       y += lh;
     }
@@ -561,9 +641,8 @@ export async function exportNGZAgreementSchedulePdf(params: {
 
   const drawSingleRow = (textPrefix: string, valueText: string) => {
     const full = `${textPrefix} ${valueText}`;
-    const wrapped = doc.splitTextToSize(full, pw - 144) as string[];
-    doc.text(wrapped, 70, y);
-    y += wrapped.length * lh + 1;
+    const lineCount = drawMixedJsPdfWrapped(full, 70, pw - 144);
+    y += lineCount * lh + 1;
   };
 
   drawSingleRow(

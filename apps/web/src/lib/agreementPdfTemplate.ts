@@ -2,7 +2,9 @@ import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf
 import fontkit from '@pdf-lib/fontkit';
 import {
   buildOfficialSinhalaAgreementContent,
+  containsSinhalaUnicode,
   expandSinhalaRuns,
+  splitMixedSinhalaSegments,
   type SinhalaAgreementFontKind as FontKind,
   type SinhalaAgreementRun as InlineRun,
 } from '@novagreen/shared';
@@ -18,6 +20,16 @@ export interface SinhalaAgreementFillParams {
   executionTown?: string;
   logoDataUrl?: string | null;
   qrDataUrl?: string | null;
+}
+
+function sanitizeForWinAnsi(text: string): string {
+  return String(text || '')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/[\u2013\u2014]/g, '-')
+    .replace(/\u2026/g, '...')
+    .replace(/\u00A0/g, ' ')
+    .replace(/[^\x00-\xFF]/g, '');
 }
 
 function dataUrlToUint8Array(dataUrl: string): Uint8Array | null {
@@ -47,21 +59,34 @@ function drawWrappedRuns(opts: {
   maxWidth: number;
   size: number;
   lineHeight: number;
-  fonts: { si: PDFFont; en: PDFFont; enB: PDFFont; siUni: PDFFont; siUniB: PDFFont };
+  fonts: { si: PDFFont; en: PDFFont; enB: PDFFont };
   color?: ReturnType<typeof rgb>;
   justify?: boolean;
 }): number {
   const { page, x, maxWidth, size, lineHeight, fonts } = opts;
   const shouldJustify = opts.justify !== false;
   const color = opts.color ?? rgb(0.08, 0.1, 0.14);
-  const runs = expandSinhalaRuns(opts.runs);
+  const expanded = expandSinhalaRuns(opts.runs);
 
-  const pickFont = (kind: FontKind, text: string): PDFFont => {
-    if (/[^\x00-\xFF]/.test(text)) {
-      return kind === 'enB' || kind === 'siUniB' ? fonts.siUniB : fonts.siUni;
+  // Convert any Sinhala Unicode run into 4u_Ganganee_x (si) + Helvetica (en/enB) sub-runs
+  // so @pdf-lib/fontkit never invokes its buggy IndicShaper.
+  const runs: Array<{ text: string; font: PDFFont }> = [];
+  for (const run of expanded) {
+    const kind = (run.kind || 'si') as FontKind;
+    if (containsSinhalaUnicode(run.text)) {
+      const enFallback = kind === 'enB' || kind === 'siUniB' ? fonts.enB : fonts.en;
+      for (const seg of splitMixedSinhalaSegments(run.text)) {
+        const clean = seg.isSinhala ? seg.text : sanitizeForWinAnsi(seg.text);
+        if (clean) runs.push({ text: clean, font: seg.isSinhala ? fonts.si : enFallback });
+      }
+    } else if (kind === 'si') {
+      runs.push({ text: run.text, font: fonts.si });
+    } else {
+      const f = kind === 'enB' || kind === 'siUniB' ? fonts.enB : fonts.en;
+      const clean = sanitizeForWinAnsi(run.text);
+      if (clean) runs.push({ text: clean, font: f });
     }
-    return fonts[kind] || fonts.si;
-  };
+  }
 
   // Build indivisible word clusters separated by whitespace so punctuation like `.`
   // or suffixes like `ys` stay attached to their preceding token when line-wrapping.
@@ -69,11 +94,10 @@ function drawWrappedRuns(opts: {
   let activeWord: WordCluster | null = null;
 
   for (const run of runs) {
-    const kind = (run.kind || 'si') as FontKind;
     const parts = run.text.split(/(\s+)/);
     for (const part of parts) {
       if (!part) continue;
-      const font = pickFont(kind, part);
+      const font = run.font;
       const width = font.widthOfTextAtSize(part, size);
       if (/^\s+$/.test(part)) {
         if (activeWord) {
@@ -159,7 +183,7 @@ function drawWrappedRuns(opts: {
 /**
  * Generates Pages 2, 3, and 4 of the official NGZ Sinhala Legal Agreement
  * (`බෝග වගා ආයෝජන ගිවිසුම`) using the embedded `4u_Ganganee_x.ttf` font
- * plus `NotoSansSinhala` Unicode fallback for any Sinhala Unicode user inputs,
+ * (converting any Sinhala Unicode user input to FM Abhaya glyphs cleanly),
  * with full-justified text, luxury double emerald/gold border frames, and corner QR codes.
  */
 export async function appendOfficialSinhalaAgreementPages(
@@ -168,22 +192,14 @@ export async function appendOfficialSinhalaAgreementPages(
 ): Promise<void> {
   outPdf.registerFontkit(fontkit);
 
-  const [fontRes, uniRegRes, uniBoldRes] = await Promise.all([
-    fetch('/fonts/4u_Ganganee_x.ttf'),
-    fetch('/fonts/NotoSansSinhala-Regular.ttf').catch(() => null),
-    fetch('/fonts/NotoSansSinhala-Bold.ttf').catch(() => null),
-  ]);
+  const fontRes = await fetch('/fonts/4u_Ganganee_x.ttf');
   if (!fontRes.ok) throw new Error('Unable to load 4u_Ganganee_x.ttf');
   const fontBytes = await fontRes.arrayBuffer();
 
   const siFont = await outPdf.embedFont(fontBytes);
   const enFont = await outPdf.embedFont(StandardFonts.Helvetica);
   const enBoldFont = await outPdf.embedFont(StandardFonts.HelveticaBold);
-  const siUniFont =
-    uniRegRes && uniRegRes.ok ? await outPdf.embedFont(await uniRegRes.arrayBuffer()) : siFont;
-  const siUniBoldFont =
-    uniBoldRes && uniBoldRes.ok ? await outPdf.embedFont(await uniBoldRes.arrayBuffer()) : siUniFont;
-  const fonts = { si: siFont, en: enFont, enB: enBoldFont, siUni: siUniFont, siUniB: siUniBoldFont };
+  const fonts = { si: siFont, en: enFont, enB: enBoldFont };
 
   const content = buildOfficialSinhalaAgreementContent({
     address: params.address,

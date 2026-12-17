@@ -11,3 +11,5 @@ export * from './commissionTiers';
 export * from './hierarchyScope';
 export * from './expenseTerritory';
 export * from './agreementClauses';
+export * from './sinhalaUnicodeToFm';
+

@@ -61,6 +61,7 @@ interface ProposalWizardModalProps {
   agreementMap?: Record<string, string>;
   branches?: Branch[];
   regions?: Region[];
+  users?: UserProfile[];
   initialInvestorId?: string | null;
   sessionToken: string | null;
   maxWidth: number;
@@ -78,6 +79,7 @@ export function ProposalWizardModal({
   agreementMap = {},
   branches = [],
   regions = [],
+  users = [],
   initialInvestorId = null,
   sessionToken,
   maxWidth,
@@ -96,6 +98,7 @@ export function ProposalWizardModal({
     onApproval: true,
     onPayouts: true,
   });
+  const [originatorId, setOriginatorId] = useState('');
   const [agreementDistrict, setAgreementDistrict] = useState('');
   const [agreementTown, setAgreementTown] = useState('');
 
@@ -290,6 +293,9 @@ export function ProposalWizardModal({
       let targetInvName = newInvName.trim();
       let targetInvPhone = newInvPhone.trim();
 
+      const originator =
+        (originatorId ? users.find((u) => u.id === originatorId) : null) || currentUser;
+
       if (!targetInvId) {
         if (!newInvName.trim() || !newInvNic.trim() || !newInvPhone.trim()) {
           throw new Error('Investor Name, NIC/Passport, and Phone are required.');
@@ -326,8 +332,8 @@ export function ProposalWizardModal({
             bank_name: newInvBankName.trim() || null,
             bank_branch: newInvBankBranch.trim() || null,
             bank_account_no: newInvBankAccNo.trim() || null,
-            assigned_bdo_id: currentUser.id,
-            branch_id: currentUser.branch_id || null,
+            assigned_bdo_id: originator.id,
+            branch_id: originator.branch_id || currentUser.branch_id || null,
             created_by: currentUser.id,
           })
           .select()
@@ -356,10 +362,11 @@ export function ProposalWizardModal({
       }
 
       const pl = plans.find((p) => p.id === selectedPlanId);
-      const submitterBranch = branches.find((b) => b.id === currentUser.branch_id);
-      const resolvedRegionId = currentUser.region_id || submitterBranch?.region_id || null;
+      const originBranchId = originator.branch_id || null;
+      const submitterBranch = branches.find((b) => b.id === originBranchId);
+      const resolvedRegionId = originator.region_id || submitterBranch?.region_id || null;
       const submitterRegion = regions.find((r) => r.id === resolvedRegionId);
-      const resolvedZoneId = currentUser.zone_id || submitterRegion?.zone_id || null;
+      const resolvedZoneId = originator.zone_id || submitterRegion?.zone_id || null;
 
       const sigCandidates: Array<{ role: MobileSignatureRole; label: string; svg?: string }> = [
         { role: 'investorSvg', label: 'Investor Signature', svg: wizardSigs.investorSvg },
@@ -380,8 +387,8 @@ export function ProposalWizardModal({
           investor_id: targetInvId,
           plan_id: pl?.id || null,
           submitted_by: currentUser.id,
-          bdo_id: currentUser.id,
-          branch_id: currentUser.branch_id || null,
+          bdo_id: originator.id,
+          branch_id: originBranchId,
           region_id: resolvedRegionId,
           zone_id: resolvedZoneId,
           principal_amount: Number(principal),
@@ -968,6 +975,64 @@ export function ProposalWizardModal({
                         onChangeText={setInitPayRef}
                         style={[inpStyle, { backgroundColor: '#FFFFFF' }]}
                       />
+                    </View>
+                  )}
+
+                  {users.length > 1 && (
+                    <View style={{ marginTop: 4, gap: 6 }}>
+                      <Text style={{ fontSize: 11, fontWeight: '800', color: '#92400E' }}>
+                        PROPOSAL INTRODUCED BY (BDO / BM / RM / ZM)
+                      </Text>
+                      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+                        <TouchableOpacity
+                          onPress={() => setOriginatorId('')}
+                          style={{
+                            paddingHorizontal: 10,
+                            paddingVertical: 7,
+                            borderRadius: 10,
+                            backgroundColor: !originatorId ? NGZ_THEME.forest : '#FFFFFF',
+                            borderWidth: 1,
+                            borderColor: !originatorId ? NGZ_THEME.forest : NGZ_THEME.border,
+                          }}
+                        >
+                          <Text style={{ fontSize: 11.5, fontWeight: '800', color: !originatorId ? '#FFFFFF' : NGZ_THEME.ink }}>
+                            Me ({currentUser.full_name})
+                          </Text>
+                        </TouchableOpacity>
+                        {users
+                          .filter((u) => u.is_active !== false && u.id !== currentUser.id)
+                          .map((u) => {
+                            const active = originatorId === u.id;
+                            const rTag =
+                              u.role === 'branch_manager'
+                                ? 'BM'
+                                : u.role === 'regional_manager'
+                                ? 'RM'
+                                : u.role === 'zonal_manager'
+                                ? 'ZM'
+                                : u.role === 'bdo'
+                                ? 'BDO'
+                                : u.role.replace('_', ' ').toUpperCase();
+                            return (
+                              <TouchableOpacity
+                                key={u.id}
+                                onPress={() => setOriginatorId(u.id)}
+                                style={{
+                                  paddingHorizontal: 10,
+                                  paddingVertical: 7,
+                                  borderRadius: 10,
+                                  backgroundColor: active ? NGZ_THEME.forest : '#FFFFFF',
+                                  borderWidth: 1,
+                                  borderColor: active ? NGZ_THEME.forest : NGZ_THEME.border,
+                                }}
+                              >
+                                <Text style={{ fontSize: 11.5, fontWeight: '700', color: active ? '#FFFFFF' : NGZ_THEME.ink }}>
+                                  {u.full_name} ({rTag})
+                                </Text>
+                              </TouchableOpacity>
+                            );
+                          })}
+                      </ScrollView>
                     </View>
                   )}
 

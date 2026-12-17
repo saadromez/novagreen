@@ -1,5 +1,6 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
+import { containsSinhalaUnicode, splitMixedSinhalaSegments } from '@novagreen/shared';
 
 export interface ProposalTemplateFillParams {
   proposalNo: string;
@@ -40,8 +41,56 @@ export interface ProposalTemplateFillParams {
 const INK = rgb(0.06, 0.1, 0.16);
 const FOREST = rgb(0.05, 0.29, 0.12);
 
-function hasNonWinAnsi(text?: string | null): boolean {
-  return /[^\x00-\xFF]/.test(String(text || ''));
+function sanitizeWinAnsi(text: string): string {
+  return String(text || '')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/[\u2013\u2014]/g, '-')
+    .replace(/\u2026/g, '...')
+    .replace(/\u00A0/g, ' ')
+    .replace(/[^\x00-\xFF]/g, '');
+}
+
+function measureMixedWidth(text: string, size: number, enFont: PDFFont, siFont: PDFFont): number {
+  let total = 0;
+  for (const seg of splitMixedSinhalaSegments(text)) {
+    const clean = seg.isSinhala ? seg.text : sanitizeWinAnsi(seg.text);
+    if (!clean) continue;
+    total += (seg.isSinhala ? siFont : enFont).widthOfTextAtSize(clean, size);
+  }
+  return total;
+}
+
+function drawMixedPdfText(opts: {
+  page: PDFPage;
+  text: string;
+  x: number;
+  y: number;
+  size: number;
+  maxWidth?: number;
+  enFont: PDFFont;
+  siFont: PDFFont;
+  color?: ReturnType<typeof rgb>;
+  alignCenter?: boolean;
+}) {
+  const raw = (opts.text || '').trim();
+  if (!raw) return;
+  let size = opts.size;
+  if (opts.maxWidth && opts.maxWidth > 0) {
+    while (size > 6.0 && measureMixedWidth(raw, size, opts.enFont, opts.siFont) > opts.maxWidth) {
+      size -= 0.4;
+    }
+  }
+  const totalW = measureMixedWidth(raw, size, opts.enFont, opts.siFont);
+  let cx = opts.alignCenter ? opts.x - totalW / 2 : opts.x;
+  const color = opts.color ?? INK;
+  for (const seg of splitMixedSinhalaSegments(raw)) {
+    const clean = seg.isSinhala ? seg.text : sanitizeWinAnsi(seg.text);
+    if (!clean) continue;
+    const f = seg.isSinhala ? opts.siFont : opts.enFont;
+    opts.page.drawText(clean, { x: cx, y: opts.y, size, font: f, color });
+    cx += f.widthOfTextAtSize(clean, size);
+  }
 }
 
 function drawCharGrid(opts: {
@@ -52,18 +101,13 @@ function drawCharGrid(opts: {
   cols: number;
   y: number;
   font: PDFFont;
-  uniFont?: PDFFont;
+  siFont?: PDFFont;
   size?: number;
 }) {
-  const { page, text, startX, boxW, cols, y, font, uniFont, size = 9.5 } = opts;
+  const { page, text, startX, boxW, cols, y, font, siFont, size = 9.5 } = opts;
   const clean = (text || '').trim();
   if (!clean) return;
-  if (hasNonWinAnsi(clean) && uniFont) {
-    const maxW = boxW * cols - 8;
-    let fSize = size;
-    while (fSize > 6.5 && uniFont.widthOfTextAtSize(clean, fSize) > maxW) {
-      fSize -= 0.5;
-    }
+  if (containsSinhalaUnicode(clean) && siFont) {
     page.drawRectangle({
       x: startX + 1.5,
       y: y - 3,
@@ -71,10 +115,21 @@ function drawCharGrid(opts: {
       height: 13.5,
       color: rgb(1, 1, 1),
     });
-    page.drawText(clean, { x: startX + 4, y, size: fSize, font: uniFont, color: INK });
+    drawMixedPdfText({
+      page,
+      text: clean,
+      x: startX + 4,
+      y,
+      size: size + 0.5,
+      maxWidth: boxW * cols - 8,
+      enFont: font,
+      siFont,
+      color: INK,
+    });
     return;
   }
-  const chars = clean.slice(0, cols).split('');
+  const ascii = sanitizeWinAnsi(clean);
+  const chars = ascii.slice(0, cols).split('');
   chars.forEach((ch, idx) => {
     if (!ch || ch === ' ') return;
     const w = font.widthOfTextAtSize(ch, size);
@@ -127,13 +182,12 @@ function drawSmartBoxValue(opts: {
   cols: number;
   y: number;
   font: PDFFont;
-  uniFont?: PDFFont;
+  siFont?: PDFFont;
 }) {
   const clean = (opts.text || '').trim();
   if (!clean) return;
-  const useUni = hasNonWinAnsi(clean) && Boolean(opts.uniFont);
-  const activeFont = useUni && opts.uniFont ? opts.uniFont : opts.font;
-  if (!useUni && clean.length <= opts.cols) {
+  const hasSi = containsSinhalaUnicode(clean) && Boolean(opts.siFont);
+  if (!hasSi && clean.length <= opts.cols) {
     drawCharGrid({
       page: opts.page,
       text: clean,
@@ -142,14 +196,9 @@ function drawSmartBoxValue(opts: {
       cols: opts.cols,
       y: opts.y,
       font: opts.font,
-      uniFont: opts.uniFont,
+      siFont: opts.siFont,
     });
   } else {
-    const maxW = opts.boxW * opts.cols - 8;
-    let size = 9;
-    while (size > 6.5 && activeFont.widthOfTextAtSize(clean, size) > maxW) {
-      size -= 0.5;
-    }
     opts.page.drawRectangle({
       x: opts.startX + 1.5,
       y: opts.y - 3,
@@ -157,7 +206,17 @@ function drawSmartBoxValue(opts: {
       height: 13.5,
       color: rgb(1, 1, 1),
     });
-    opts.page.drawText(clean, { x: opts.startX + 4, y: opts.y, size, font: activeFont, color: INK });
+    drawMixedPdfText({
+      page: opts.page,
+      text: clean,
+      x: opts.startX + 4,
+      y: opts.y,
+      size: hasSi ? 9.5 : 9,
+      maxWidth: opts.boxW * opts.cols - 8,
+      enFont: opts.font,
+      siFont: opts.siFont || opts.font,
+      color: INK,
+    });
   }
 }
 
@@ -175,23 +234,13 @@ export async function generateExactProposalPdfBytes(
   const boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
 
   const allValues = Object.values(params).map((v) => String(v ?? '')).join(' ');
-  let uniFont: PDFFont = font;
-  let uniBoldFont: PDFFont = boldFont;
-  if (hasNonWinAnsi(allValues)) {
-    const [uReg, uBold] = await Promise.all([
-      fetch('/fonts/NotoSansSinhala-Regular.ttf').catch(() => null),
-      fetch('/fonts/NotoSansSinhala-Bold.ttf').catch(() => null),
-    ]);
-    if (uReg && uReg.ok) {
-      uniFont = await pdfDoc.embedFont(await uReg.arrayBuffer());
-      uniBoldFont = uniFont;
-    }
-    if (uBold && uBold.ok) {
-      uniBoldFont = await pdfDoc.embedFont(await uBold.arrayBuffer());
+  let siFont: PDFFont = font;
+  if (containsSinhalaUnicode(allValues)) {
+    const siRes = await fetch('/fonts/4u_Ganganee_x.ttf').catch(() => null);
+    if (siRes && siRes.ok) {
+      siFont = await pdfDoc.embedFont(await siRes.arrayBuffer());
     }
   }
-  const safeFont = (txt: string, bold = false): PDFFont =>
-    hasNonWinAnsi(txt) ? (bold ? uniBoldFont : uniFont) : bold ? boldFont : font;
 
   const pages = pdfDoc.getPages();
   const p1 = pages[0];
@@ -199,24 +248,24 @@ export async function generateExactProposalPdfBytes(
 
   // ========== PAGE 1 ==========
   const agrNo = params.agreementNo || params.proposalNo.replace('PROP', 'NGZ');
-  p1.drawText(params.proposalNo || '', { x: 477, y: 763, size: 8.8, font: boldFont, color: INK });
-  p1.drawText(agrNo, { x: 477, y: 727, size: 8.8, font: boldFont, color: INK });
+  p1.drawText(sanitizeWinAnsi(params.proposalNo || ''), { x: 477, y: 763, size: 8.8, font: boldFont, color: INK });
+  p1.drawText(sanitizeWinAnsi(agrNo), { x: 477, y: 727, size: 8.8, font: boldFont, color: INK });
 
-  const fullUpper = (params.investorName || '').trim().toUpperCase();
+  const rawInvName = (params.investorName || '').trim();
+  const fullUpper = containsSinhalaUnicode(rawInvName) ? rawInvName : rawInvName.toUpperCase();
   const colW = (583.5 - 132.5) / 27; // 16.7037
-  // 1.1 Full Name (2 rows x 27 chars, or Unicode Sinhala single line)
-  if (hasNonWinAnsi(fullUpper)) {
-    drawCharGrid({ page: p1, text: (params.investorName || '').trim(), startX: 132.5, boxW: colW, cols: 27, y: 667, font: boldFont, uniFont: uniBoldFont });
+  // 1.1 Full Name (2 rows x 27 chars, or Sinhala single line)
+  if (containsSinhalaUnicode(rawInvName)) {
+    drawCharGrid({ page: p1, text: rawInvName, startX: 132.5, boxW: colW, cols: 27, y: 667, font: boldFont, siFont });
   } else {
-    drawCharGrid({ page: p1, text: fullUpper.slice(0, 27), startX: 132.5, boxW: colW, cols: 27, y: 667, font: boldFont, uniFont: uniBoldFont });
+    drawCharGrid({ page: p1, text: fullUpper.slice(0, 27), startX: 132.5, boxW: colW, cols: 27, y: 667, font: boldFont, siFont });
     if (fullUpper.length > 27) {
-      drawCharGrid({ page: p1, text: fullUpper.slice(27, 54), startX: 132.5, boxW: colW, cols: 27, y: 650, font: boldFont, uniFont: uniBoldFont });
+      drawCharGrid({ page: p1, text: fullUpper.slice(27, 54), startX: 132.5, boxW: colW, cols: 27, y: 650, font: boldFont, siFont });
     }
   }
 
   // 1.2 Name with Initials
-  const rawInvName = (params.investorName || '').trim();
-  const initialsName = hasNonWinAnsi(rawInvName)
+  const initialsName = containsSinhalaUnicode(rawInvName)
     ? rawInvName
     : rawInvName
         .split(/\s+/)
@@ -224,31 +273,32 @@ export async function generateExactProposalPdfBytes(
         .map((p, idx, arr) => (idx === arr.length - 1 ? p : `${p[0].toUpperCase()}.`))
         .join(' ')
         .toUpperCase();
-  drawCharGrid({ page: p1, text: initialsName, startX: 132.5, boxW: colW, cols: 27, y: 594, font: boldFont, uniFont: uniBoldFont });
+  drawCharGrid({ page: p1, text: initialsName, startX: 132.5, boxW: colW, cols: 27, y: 594, font: boldFont, siFont });
 
   // 1.3 Address (2 rows x 27 chars, or compact wrap if > 54 or Sinhala Unicode)
   const rawAddr = (params.address || '').trim();
-  const addrUpper = hasNonWinAnsi(rawAddr) ? rawAddr : rawAddr.toUpperCase();
-  if (!hasNonWinAnsi(addrUpper) && addrUpper.length <= 54) {
-    drawCharGrid({ page: p1, text: addrUpper.slice(0, 27), startX: 132.5, boxW: colW, cols: 27, y: 555, font, uniFont });
+  const addrUpper = containsSinhalaUnicode(rawAddr) ? rawAddr : rawAddr.toUpperCase();
+  if (!containsSinhalaUnicode(rawAddr) && addrUpper.length <= 54) {
+    drawCharGrid({ page: p1, text: addrUpper.slice(0, 27), startX: 132.5, boxW: colW, cols: 27, y: 555, font, siFont });
     if (addrUpper.length > 27) {
-      drawCharGrid({ page: p1, text: addrUpper.slice(27, 54), startX: 132.5, boxW: colW, cols: 27, y: 538, font, uniFont });
+      drawCharGrid({ page: p1, text: addrUpper.slice(27, 54), startX: 132.5, boxW: colW, cols: 27, y: 538, font, siFont });
     }
   } else {
-    const addrFont = safeFont(addrUpper, false);
-    if (hasNonWinAnsi(addrUpper)) {
+    if (containsSinhalaUnicode(rawAddr)) {
       p1.drawRectangle({ x: 134, y: 552, width: 448, height: 13.5, color: rgb(1, 1, 1) });
       p1.drawRectangle({ x: 134, y: 535, width: 448, height: 13.5, color: rgb(1, 1, 1) });
     }
-    p1.drawText(addrUpper.slice(0, 62), { x: 137, y: 555, size: 8.5, font: addrFont, color: INK });
-    if (addrUpper.length > 62) {
-      p1.drawText(addrUpper.slice(62, 124), { x: 137, y: 538, size: 8.5, font: addrFont, color: INK });
+    const line1 = addrUpper.slice(0, 62);
+    const line2 = addrUpper.slice(62, 124);
+    drawMixedPdfText({ page: p1, text: line1, x: 137, y: 555, size: 9.2, maxWidth: 442, enFont: font, siFont, color: INK });
+    if (line2) {
+      drawMixedPdfText({ page: p1, text: line2, x: 137, y: 538, size: 9.2, maxWidth: 442, enFont: font, siFont, color: INK });
     }
   }
 
   // 1.4 Phone No (10 boxes)
   const cleanPhone = (params.phone || '').replace(/\s+/g, '').replace(/^\+?94/, '0');
-  drawCharGrid({ page: p1, text: cleanPhone, startX: 132.5, boxW: colW, cols: 10, y: 503, font: boldFont, uniFont: uniBoldFont });
+  drawCharGrid({ page: p1, text: cleanPhone, startX: 132.5, boxW: colW, cols: 10, y: 503, font: boldFont, siFont });
 
   // 1.5 Date of Birth
   drawDateBoxes({
@@ -271,25 +321,25 @@ export async function generateExactProposalPdfBytes(
     cols: 12,
     y: 452,
     font: boldFont,
-    uniFont: uniBoldFont,
+    siFont,
   });
 
   // 1.7 Occupation
   if (params.occupation) {
-    const occTxt = hasNonWinAnsi(params.occupation) ? params.occupation : params.occupation.toUpperCase();
-    p1.drawText(occTxt, { x: 150, y: 404, size: 9.2, font: safeFont(occTxt, false), color: INK });
+    const occTxt = containsSinhalaUnicode(params.occupation) ? params.occupation : params.occupation.toUpperCase();
+    drawMixedPdfText({ page: p1, text: occTxt, x: 150, y: 404, size: 9.2, maxWidth: 420, enFont: font, siFont, color: INK });
   }
 
   // 02. Details of Nominee (Row 1)
   if (params.nomineeName) {
-    const nName = hasNonWinAnsi(params.nomineeName) ? params.nomineeName : params.nomineeName.toUpperCase();
-    const nNic = (params.nomineeNic || '—').toUpperCase();
-    const nRel = hasNonWinAnsi(params.nomineeRelationship)
-      ? params.nomineeRelationship || '—'
-      : (params.nomineeRelationship || '—').toUpperCase();
-    p1.drawText(nName.slice(0, 44), { x: 38, y: 298, size: 8.8, font: safeFont(nName, true), color: INK });
-    p1.drawText(nNic, { x: 324, y: 298, size: 8.8, font: safeFont(nNic, false), color: INK });
-    p1.drawText(nRel, { x: 452, y: 298, size: 8.8, font: safeFont(nRel, false), color: INK });
+    const nName = containsSinhalaUnicode(params.nomineeName) ? params.nomineeName : params.nomineeName.toUpperCase();
+    const nNic = (params.nomineeNic || '-').toUpperCase();
+    const nRel = containsSinhalaUnicode(params.nomineeRelationship)
+      ? params.nomineeRelationship || '-'
+      : (params.nomineeRelationship || '-').toUpperCase();
+    drawMixedPdfText({ page: p1, text: nName.slice(0, 44), x: 38, y: 298, size: 8.8, maxWidth: 278, enFont: boldFont, siFont, color: INK });
+    drawMixedPdfText({ page: p1, text: nNic, x: 324, y: 298, size: 8.8, maxWidth: 120, enFont: font, siFont, color: INK });
+    drawMixedPdfText({ page: p1, text: nRel, x: 452, y: 298, size: 8.8, maxWidth: 88, enFont: font, siFont, color: INK });
     p1.drawText('100%', { x: 547, y: 298, size: 8.8, font: boldFont, color: INK });
   }
 
@@ -308,7 +358,7 @@ export async function generateExactProposalPdfBytes(
   if (isOther) {
     drawCheckMark(p1, 511, 171, boldFont);
     const otherTxt = (params.planName || '').slice(0, 22);
-    p1.drawText(otherTxt, { x: 416, y: 170, size: 7.4, font: safeFont(otherTxt, true), color: INK });
+    drawMixedPdfText({ page: p1, text: otherTxt, x: 416, y: 170, size: 7.4, maxWidth: 90, enFont: boldFont, siFont, color: INK });
   }
 
   // 3.2 Investment Period (Years)
@@ -375,7 +425,7 @@ export async function generateExactProposalPdfBytes(
   // 04. Bank Details
   drawSmartBoxValue({
     page: p2,
-    text: hasNonWinAnsi(params.bankHolder || params.investorName)
+    text: containsSinhalaUnicode(params.bankHolder || params.investorName)
       ? (params.bankHolder || params.investorName || '').trim()
       : (params.bankHolder || params.investorName || '').toUpperCase(),
     startX: 194,
@@ -383,17 +433,17 @@ export async function generateExactProposalPdfBytes(
     cols: 12,
     y: 477,
     font: boldFont,
-    uniFont: uniBoldFont,
+    siFont,
   });
   drawSmartBoxValue({
     page: p2,
-    text: hasNonWinAnsi(params.bankName) ? (params.bankName || '').trim() : (params.bankName || '').toUpperCase(),
+    text: containsSinhalaUnicode(params.bankName) ? (params.bankName || '').trim() : (params.bankName || '').toUpperCase(),
     startX: 194,
     boxW: bankBoxW,
     cols: 12,
     y: 446,
     font: boldFont,
-    uniFont: uniBoldFont,
+    siFont,
   });
   drawSmartBoxValue({
     page: p2,
@@ -403,52 +453,57 @@ export async function generateExactProposalPdfBytes(
     cols: 12,
     y: 415,
     font: boldFont,
-    uniFont: uniBoldFont,
+    siFont,
   });
   drawSmartBoxValue({
     page: p2,
-    text: hasNonWinAnsi(params.bankBranch) ? (params.bankBranch || '').trim() : (params.bankBranch || '').toUpperCase(),
+    text: containsSinhalaUnicode(params.bankBranch) ? (params.bankBranch || '').trim() : (params.bankBranch || '').toUpperCase(),
     startX: 194,
     boxW: bankBoxW,
     cols: 12,
     y: 385,
     font: boldFont,
-    uniFont: uniBoldFont,
+    siFont,
   });
 
   // Applicant Declaration Date
   p2.drawText((params.startDate || '').slice(0, 10), { x: 268, y: 320, size: 8.8, font: boldFont, color: INK });
 
   // Advisor Details
-  const advName = hasNonWinAnsi(params.advisorName) ? params.advisorName || '—' : (params.advisorName || '—').toUpperCase();
-  const advCode = (params.advisorCode || '—').toUpperCase();
-  const advBranch = hasNonWinAnsi(params.advisorBranch) ? params.advisorBranch || '—' : (params.advisorBranch || '—').toUpperCase();
-  const advRegion = hasNonWinAnsi(params.advisorRegion) ? params.advisorRegion || '—' : (params.advisorRegion || '—').toUpperCase();
-  const advZone = hasNonWinAnsi(params.advisorZone) ? params.advisorZone || '—' : (params.advisorZone || '—').toUpperCase();
-  p2.drawText(advName, { x: 132, y: 233, size: 8.5, font: safeFont(advName, true), color: INK });
-  p2.drawText(advCode, { x: 132, y: 211, size: 8.5, font: safeFont(advCode, false), color: INK });
-  p2.drawText(advBranch, { x: 132, y: 189, size: 8.5, font: safeFont(advBranch, false), color: INK });
-  p2.drawText(advRegion, { x: 132, y: 167, size: 8.5, font: safeFont(advRegion, false), color: INK });
-  p2.drawText(advZone, { x: 132, y: 145, size: 8.5, font: safeFont(advZone, false), color: INK });
+  const advName = containsSinhalaUnicode(params.advisorName) ? params.advisorName || '-' : (params.advisorName || '-').toUpperCase();
+  const advCode = (params.advisorCode || '-').toUpperCase();
+  const advBranch = containsSinhalaUnicode(params.advisorBranch) ? params.advisorBranch || '-' : (params.advisorBranch || '-').toUpperCase();
+  const advRegion = containsSinhalaUnicode(params.advisorRegion) ? params.advisorRegion || '-' : (params.advisorRegion || '-').toUpperCase();
+  const advZone = containsSinhalaUnicode(params.advisorZone) ? params.advisorZone || '-' : (params.advisorZone || '-').toUpperCase();
+  drawMixedPdfText({ page: p2, text: advName, x: 132, y: 233, size: 8.5, maxWidth: 220, enFont: boldFont, siFont, color: INK });
+  drawMixedPdfText({ page: p2, text: advCode, x: 132, y: 211, size: 8.5, maxWidth: 220, enFont: font, siFont, color: INK });
+  drawMixedPdfText({ page: p2, text: advBranch, x: 132, y: 189, size: 8.5, maxWidth: 220, enFont: font, siFont, color: INK });
+  drawMixedPdfText({ page: p2, text: advRegion, x: 132, y: 167, size: 8.5, maxWidth: 220, enFont: font, siFont, color: INK });
+  drawMixedPdfText({ page: p2, text: advZone, x: 132, y: 145, size: 8.5, maxWidth: 220, enFont: font, siFont, color: INK });
   p2.drawText((params.startDate || '').slice(0, 10), { x: 42, y: 112, size: 8.2, font, color: INK });
   if (params.zmRmSignatureNote) {
     const zmNote = params.zmRmSignatureNote.slice(0, 34);
-    p2.drawText(zmNote, { x: 184, y: 80, size: 8.0, font: safeFont(zmNote, true), color: FOREST });
+    drawMixedPdfText({ page: p2, text: zmNote, x: 184, y: 80, size: 8.0, maxWidth: 160, enFont: boldFont, siFont, color: FOREST });
   }
 
   // FOR HEAD OFFICE USE ONLY (display real staff names, auto-fitted cleanly inside each white box)
   const hoCenterX = 490;
   const hoMaxW = 122;
   const drawHoLabel = (rawTxt: string, y: number, color = FOREST) => {
-    const txt = hasNonWinAnsi(rawTxt) ? rawTxt.trim() : rawTxt.trim().toUpperCase();
+    const txt = containsSinhalaUnicode(rawTxt) ? rawTxt.trim() : rawTxt.trim().toUpperCase();
     if (!txt) return;
-    const f = safeFont(txt, true);
-    let size = 8.4;
-    while (size > 6.0 && f.widthOfTextAtSize(txt, size) > hoMaxW) {
-      size -= 0.4;
-    }
-    const w = f.widthOfTextAtSize(txt, size);
-    p2.drawText(txt, { x: hoCenterX - w / 2, y, size, font: f, color });
+    drawMixedPdfText({
+      page: p2,
+      text: txt,
+      x: hoCenterX,
+      y,
+      size: 8.4,
+      maxWidth: hoMaxW,
+      enFont: boldFont,
+      siFont,
+      color,
+      alignCenter: true,
+    });
   };
 
   const enteredName = params.dataEnteredBy || params.advisorName || (params.status === 'approved' ? 'ENTERED' : '');

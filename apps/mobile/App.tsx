@@ -459,7 +459,7 @@ export default function App() {
         }
       }
 
-      const nativeAppVer = '1.2.18';
+      const nativeAppVer = '1.2.19';
       const storedDeltaVer = (await AsyncStorage.getItem('ng_mobile_delta_ver')) || nativeAppVer;
       const cmpVer = (a: string, b: string) => {
         const pa = a.split('.').map((n) => parseInt(n, 10) || 0);
@@ -5715,6 +5715,7 @@ export default function App() {
         agreementMap={agreementMap}
         branches={hierarchyScope.scopedBranches.length > 0 ? hierarchyScope.scopedBranches : branches.filter((b) => b.id === currentUser.branch_id)}
         regions={hierarchyScope.scopedRegions.length > 0 ? hierarchyScope.scopedRegions : regions.filter((r) => r.id === currentUser.region_id)}
+        users={staffUsers}
         initialInvestorId={proposalInitialInvestorId}
         sessionToken={sessionToken}
         maxWidth={layout.modalMaxWidth}
