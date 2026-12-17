@@ -90,7 +90,12 @@ export function ProposalWizardModal({
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [busy, setBusy] = useState(false);
   const [busyLabel, setBusyLabel] = useState('');
-  const [sendSms, setSendSms] = useState(true);
+  const [smsPrefs, setSmsPrefs] = useState({
+    onCreate: true,
+    onInitialPayment: true,
+    onApproval: true,
+    onPayouts: true,
+  });
   const [agreementDistrict, setAgreementDistrict] = useState('');
   const [agreementTown, setAgreementTown] = useState('');
 
@@ -330,7 +335,7 @@ export function ProposalWizardModal({
         if (invErr || !invRow) throw new Error(invErr?.message || 'Investor creation failed');
         targetInvId = invRow.id;
 
-        if (sendSms && targetInvPhone) {
+        if (smsPrefs.onCreate && targetInvPhone) {
           void sendMobileDirectSms({
             sessionToken,
             triggerEvent: 'client_created',
@@ -439,7 +444,7 @@ export function ProposalWizardModal({
             updated_by: currentUser.id,
             updated_at: new Date().toISOString(),
           });
-          if (sendSms && targetInvPhone) {
+          if (smsPrefs.onInitialPayment && targetInvPhone) {
             const balAfter = Math.max(0, Number(principal || 0) - paidNowNum);
             void sendMobileDirectSms({
               sessionToken,
@@ -458,7 +463,7 @@ export function ProposalWizardModal({
         } catch {}
       }
 
-      // Persist per-proposal SMS preference so approval, payments, and payout settlements remember it
+      // Persist per-proposal granular SMS preferences so approval, payments, and payout settlements remember them
       try {
         const { data: smsPrefRow } = await supabaseMobile
           .from('system_settings')
@@ -467,11 +472,11 @@ export function ProposalWizardModal({
           .maybeSingle();
         const prevPrefs =
           smsPrefRow?.value && typeof smsPrefRow.value === 'object'
-            ? (smsPrefRow.value as Record<string, boolean>)
+            ? (smsPrefRow.value as Record<string, unknown>)
             : {};
         await supabaseMobile.from('system_settings').upsert({
           key: 'proposal_sms_prefs_map',
-          value: { ...prevPrefs, [propRow.id]: sendSms },
+          value: { ...prevPrefs, [propRow.id]: smsPrefs },
           updated_by: currentUser.id,
           updated_at: new Date().toISOString(),
         });
@@ -596,7 +601,7 @@ export function ProposalWizardModal({
           amount: Number(principal),
           documentName: attachmentSummary || undefined,
           notes: `Submitted via Android App (${pl?.name || 'Custom Plan'}) • ${kycUploads.length} KYC doc(s), ${sigEntries.length} digital signature(s)`,
-          sendSms,
+          sendSms: smsPrefs.onCreate,
         });
       }
 
@@ -968,17 +973,17 @@ export function ProposalWizardModal({
 
                   <View style={{ marginTop: 4, gap: 6 }}>
                     <Text style={{ fontSize: 11, fontWeight: '800', color: NGZ_THEME.forest }}>
-                      AGREEMENT DISTRICT (CLAUSE 20) &amp; SIGNED TOWN (OPTIONAL)
+                      2ND DISTRICT (CLAUSE 20 — RATNAPURA ALWAYS INCLUDED) &amp; SIGNED TOWN
                     </Text>
                     <TextInput
-                      placeholder="District(s) e.g. Ratnapura / Colombo, Kandy / Galle, or Kandy"
+                      placeholder="2nd District if not Ratnapura (e.g. කොළඹ, මහනුවර, Colombo, Kandy)"
                       placeholderTextColor={NGZ_THEME.subtle}
                       value={agreementDistrict}
                       onChangeText={setAgreementDistrict}
                       style={[inpStyle, { backgroundColor: '#FFFFFF' }]}
                     />
                     <TextInput
-                      placeholder="Signed Town / Place (e.g. Moratuwa, Balangoda, Kandy)"
+                      placeholder="Signed Town / Place (Sinhala or English, e.g. මොරටුව, බලංගොඩ)"
                       placeholderTextColor={NGZ_THEME.subtle}
                       value={agreementTown}
                       onChangeText={setAgreementTown}
@@ -1333,34 +1338,70 @@ export function ProposalWizardModal({
                 </View>
               ) : (
                 <View style={{ gap: 8 }}>
-                  <TouchableOpacity
-                    onPress={() => setSendSms((v) => !v)}
+                  <View
                     style={{
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      gap: 10,
-                      backgroundColor: sendSms ? '#ECFDF5' : '#FFFBEB',
+                      backgroundColor: '#F8FAFC',
                       borderWidth: 1,
-                      borderColor: sendSms ? '#86EFAC' : '#FDE68A',
+                      borderColor: NGZ_THEME.border,
                       borderRadius: 12,
-                      paddingHorizontal: 12,
-                      paddingVertical: 10,
+                      padding: 10,
+                      gap: 7,
                     }}
                   >
-                    <Text style={{ fontSize: 16, fontWeight: '900', color: sendSms ? NGZ_THEME.forest : NGZ_THEME.amberInk }}>
-                      {sendSms ? '☑' : '☐'}
-                    </Text>
-                    <View style={{ flex: 1 }}>
-                      <Text style={{ fontSize: 12, fontWeight: '800', color: NGZ_THEME.ink }}>
-                        Send SMS Notifications (Creation, Payment, Approval &amp; Payouts)
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <Text style={{ fontSize: 11.5, fontWeight: '800', color: NGZ_THEME.forest }}>
+                        SMS NOTIFICATIONS (CHOOSE EACH)
                       </Text>
-                      <Text style={{ fontSize: 10.5, color: NGZ_THEME.muted }}>
-                        {sendSms
-                          ? 'SMS alerts will send for this deal.'
-                          : 'Historical / No-SMS mode: SMS skipped on creation, approval & payments.'}
-                      </Text>
+                      <View style={{ flexDirection: 'row', gap: 6 }}>
+                        <TouchableOpacity
+                          onPress={() => setSmsPrefs({ onCreate: true, onInitialPayment: true, onApproval: true, onPayouts: true })}
+                          style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, backgroundColor: '#ECFDF5', borderWidth: 1, borderColor: '#86EFAC' }}
+                        >
+                          <Text style={{ fontSize: 10, fontWeight: '800', color: NGZ_THEME.forest }}>All On</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          onPress={() => setSmsPrefs({ onCreate: false, onInitialPayment: false, onApproval: false, onPayouts: false })}
+                          style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A' }}
+                        >
+                          <Text style={{ fontSize: 10, fontWeight: '800', color: NGZ_THEME.amberInk }}>All Off</Text>
+                        </TouchableOpacity>
+                      </View>
                     </View>
-                  </TouchableOpacity>
+                    {(
+                      [
+                        { key: 'onCreate' as const, label: 'Creation & Welcome SMS (Client / Admin)' },
+                        { key: 'onInitialPayment' as const, label: 'Initial Payment Receipt SMS' },
+                        { key: 'onApproval' as const, label: 'Approval / Return / Reject SMS' },
+                        { key: 'onPayouts' as const, label: 'Future Payments & Payouts SMS' },
+                      ]
+                    ).map((opt) => {
+                      const active = smsPrefs[opt.key];
+                      return (
+                        <TouchableOpacity
+                          key={opt.key}
+                          onPress={() => setSmsPrefs((prev) => ({ ...prev, [opt.key]: !prev[opt.key] }))}
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 8,
+                            backgroundColor: active ? '#ECFDF5' : '#FFFFFF',
+                            borderWidth: 1,
+                            borderColor: active ? '#86EFAC' : NGZ_THEME.border,
+                            borderRadius: 9,
+                            paddingHorizontal: 10,
+                            paddingVertical: 7,
+                          }}
+                        >
+                          <Text style={{ fontSize: 15, fontWeight: '900', color: active ? NGZ_THEME.forest : NGZ_THEME.muted }}>
+                            {active ? '☑' : '☐'}
+                          </Text>
+                          <Text style={{ flex: 1, fontSize: 11.5, fontWeight: '700', color: NGZ_THEME.ink }}>
+                            {opt.label}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
 
                   <View style={{ flexDirection: isPhone ? 'column-reverse' : 'row', gap: 8 }}>
                   <TouchableOpacity

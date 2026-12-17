@@ -45,6 +45,11 @@ import {
   summarizeProposalPayments,
   DISTRICT_BY_CODE,
   SRI_LANKA_DISTRICTS,
+  SRI_LANKA_DISTRICT_SINHALA,
+  DEFAULT_PROPOSAL_SMS_PREFS,
+  resolveProposalSmsPref,
+  type ProposalSmsPrefs,
+  type ProposalSmsPrefValue,
 } from '@novagreen/shared';
 import { useApp } from '@/components/AppProvider';
 import { getSupabaseBrowser } from '@/lib/supabase';
@@ -128,8 +133,8 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
   const [terminationPolicy, setTerminationPolicy] = useState<TerminationPolicyConfig>(DEFAULT_TERMINATION_POLICY);
   const [terminatedMap, setTerminatedMap] = useState<Record<string, TerminationSettlementRecord>>({});
   const [paymentsMap, setPaymentsMap] = useState<Record<string, InvestmentPaymentRecord[]>>({});
-  const [smsPrefsMap, setSmsPrefsMap] = useState<Record<string, boolean>>({});
-  const [createSendSms, setCreateSendSms] = useState(true);
+  const [smsPrefsMap, setSmsPrefsMap] = useState<Record<string, ProposalSmsPrefValue>>({});
+  const [createSmsPrefs, setCreateSmsPrefs] = useState<ProposalSmsPrefs>({ ...DEFAULT_PROPOSAL_SMS_PREFS });
   const [agreementDistrict, setAgreementDistrict] = useState('');
   const [agreementTown, setAgreementTown] = useState('');
   const [actionSendSms, setActionSendSms] = useState(true);
@@ -222,10 +227,15 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
 
   useEffect(() => {
     if (!selectedProposal) return;
-    const enabled = smsPrefsMap[selectedProposal.id] !== false;
-    setActionSendSms(enabled);
-    setPaySendSms(enabled);
-  }, [selectedProposal?.id, smsPrefsMap]);
+    const pref = smsPrefsMap[selectedProposal.id];
+    setActionSendSms(
+      resolveProposalSmsPref(
+        pref,
+        selectedProposal.status === 'draft' || selectedProposal.status === 'returned' ? 'onCreate' : 'onApproval'
+      )
+    );
+    setPaySendSms(resolveProposalSmsPref(pref, 'onPayouts'));
+  }, [selectedProposal?.id, selectedProposal?.status, smsPrefsMap]);
 
   const ensureAgreementNoForProposal = async (p: Proposal): Promise<string> => {
     if (agreementMap[p.id]) return agreementMap[p.id];
@@ -271,7 +281,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
       securityText:
         saved.securityText ||
         'Land as security will be provided based on total payment amount (as per Agreement Clauses 07–11).',
-      arbitrationDistrict: saved.arbitrationDistrict || 'Ratnapura / Colombo',
+      arbitrationDistrict: saved.arbitrationDistrict || '',
       executionTown: saved.executionTown || 'Moratuwa',
     });
     setShowAgrEditor((v) => !v);
@@ -528,7 +538,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
         if (invErr || !invData) throw new Error(invErr?.message || 'Failed to register investor');
         targetInvestorId = invData.id;
 
-        if (createSendSms && newInv.phone) {
+        if (createSmsPrefs.onCreate && newInv.phone) {
           apiFetch('/api/sms/send', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -586,7 +596,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
       const allocatedAgrNo = await ensureAgreementNoForProposal(propData as Proposal).catch(() => '');
 
       try {
-        const nextPrefs = await saveProposalSmsPref(sb, propData.id, createSendSms);
+        const nextPrefs = await saveProposalSmsPref(sb, propData.id, createSmsPrefs);
         setSmsPrefsMap(nextPrefs);
       } catch {}
 
@@ -622,7 +632,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
               paymentMethod: initPayMethod,
               referenceNo: initPayRef.trim() || undefined,
               notes: initPayStatus === 'full' ? 'Full investment payment at proposal' : 'Part investment payment at proposal',
-              sendSms: createSendSms,
+              sendSms: createSmsPrefs.onInitialPayment,
             }),
           });
         } catch {}
@@ -686,18 +696,20 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
           amount: Number(principalAmount),
           documentName: kycFiles.map((k) => `${k.label || k.docType}: ${k.file.name}`).join(', ') || undefined,
           notes: `Plan: ${selectedPlan?.name || 'Custom'}`,
-          sendSms: createSendSms,
+          sendSms: createSmsPrefs.onCreate,
         }),
       }).catch(() => {});
 
       await refreshAll();
       setShowCreate(false);
       setCreateStep(1);
-      setCreateSendSms(true);
+      setCreateSmsPrefs({ ...DEFAULT_PROPOSAL_SMS_PREFS });
+      setAgreementDistrict('');
+      setAgreementTown('');
       setKycFiles([]);
       setModalError(null);
       setFeedback(
-        `Proposal ${propNo}${allocatedAgrNo ? ` (Agreement ${allocatedAgrNo})` : ''} submitted${createSendSms ? ' & SMS notifications queued!' : ' (SMS disabled for this deal).'}`
+        `Proposal ${propNo}${allocatedAgrNo ? ` (Agreement ${allocatedAgrNo})` : ''} submitted${createSmsPrefs.onCreate ? ' & SMS notifications queued!' : ' (creation SMS skipped).'}`
       );
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to create proposal';
@@ -1824,17 +1836,17 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                     </div>
                   </div>
 
-                  {/* Agreement District (Clause 20) & Signed Town / Place */}
+                  {/* Legal Agreement Location Details: Ratnapura is always included; optional 2nd district + Signed Town */}
                   <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
                     <div className="text-xs font-extrabold uppercase text-[#0D4A1F]">
-                      Legal Agreement Location Details (Optional)
+                      Legal Agreement Location Details (Sinhala / English Supported)
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                       <label className="space-y-1">
-                        <span className="font-semibold text-slate-700">Agreement District(s) (Clause 20)</span>
+                        <span className="font-semibold text-slate-700">2nd District (Clause 20 — Optional)</span>
                         <input
                           list="ngz-sri-lanka-districts"
-                          placeholder="Default: Ratnapura / Colombo (enter 1 or 2, e.g. Kandy / Galle)"
+                          placeholder="Leave blank if Ratnapura only (e.g. කොළඹ, මහනුවර, Colombo)"
                           value={agreementDistrict}
                           onChange={(e) => setAgreementDistrict(e.target.value)}
                           className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm"
@@ -1843,7 +1855,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                       <label className="space-y-1">
                         <span className="font-semibold text-slate-700">Signed Town / Place (Execution Clause)</span>
                         <input
-                          placeholder="Default: Moratuwa (e.g. Balangoda, Kandy, Nugegoda...)"
+                          placeholder="Default: මොරටුව (Sinhala or English, e.g. බලංගොඩ, මහනුවර)"
                           value={agreementTown}
                           onChange={(e) => setAgreementTown(e.target.value)}
                           className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm"
@@ -1851,13 +1863,13 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                       </label>
                     </div>
                     <datalist id="ngz-sri-lanka-districts">
-                      <option value="Ratnapura / Colombo" />
-                      {SRI_LANKA_DISTRICTS.map((d) => (
-                        <option key={d.code} value={d.name} />
-                      ))}
+                      {SRI_LANKA_DISTRICTS.filter((d) => d.name.toLowerCase() !== 'ratnapura').map((d) => {
+                        const si = SRI_LANKA_DISTRICT_SINHALA[d.name.toLowerCase()];
+                        return <option key={d.code} value={si || d.name} label={`${si || d.name} (${d.name})`} />;
+                      })}
                     </datalist>
                     <div className="text-[11px] text-slate-500">
-                      Clause 20 prints &quot;[District 1] District or [District 2] District&quot; (or a single district), and the signing line prints &quot;Signed at [Town]&quot;.
+                      <strong>රත්නපුර දිස්ත්‍රික්කයේ</strong> is always included. Leave 2nd District blank for Ratnapura investors, or select/type a 2nd district in Sinhala or English to print <strong>රත්නපුර දිස්ත්‍රික්කයේ හෝ [2nd District] දිස්ත්‍රික්කයේ</strong>.
                     </div>
                   </div>
 
@@ -1983,24 +1995,85 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                     </div>
                   </div>
 
-                  <label className={`flex items-start gap-2.5 p-3.5 rounded-xl border cursor-pointer select-none ${createSendSms ? 'bg-emerald-50/70 border-emerald-200' : 'bg-amber-50/80 border-amber-200'}`}>
-                    <input
-                      type="checkbox"
-                      checked={createSendSms}
-                      onChange={(e) => setCreateSendSms(e.target.checked)}
-                      className="mt-0.5 w-4 h-4 accent-[#0D4A1F]"
-                    />
-                    <span className="text-xs">
-                      <span className="font-extrabold text-slate-900 block">
-                        Send SMS Notifications for this Deal (Creation, Initial Payment, Approval &amp; Payouts)
-                      </span>
-                      <span className="text-[11px] text-slate-600">
-                        {createSendSms
-                          ? 'SMS alerts will send normally for this deal. Uncheck if entering an old/historical deal from previous years.'
-                          : 'Historical / No-SMS mode enabled: SMS will be skipped on creation, approval, payments, and payout settlements by default (you can still tick SMS on anytime later).'}
-                      </span>
-                    </span>
-                  </label>
+                  <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/80 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-extrabold text-slate-900">
+                          SMS Notifications for this Deal (Choose Each Individually)
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          Tick only the alerts you want sent — ideal for entering historical/past deals without sending old SMS.
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setCreateSmsPrefs({ onCreate: true, onInitialPayment: true, onApproval: true, onPayouts: true })}
+                          className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-[11px] font-bold text-[#0D4A1F] cursor-pointer"
+                        >
+                          All On
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCreateSmsPrefs({ onCreate: false, onInitialPayment: false, onApproval: false, onPayouts: false })}
+                          className="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-[11px] font-bold text-amber-900 cursor-pointer"
+                        >
+                          All Off
+                        </button>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                      {(
+                        [
+                          {
+                            key: 'onCreate' as const,
+                            title: 'Creation & Welcome SMS',
+                            desc: 'New investor welcome & Admin submission alert',
+                          },
+                          {
+                            key: 'onInitialPayment' as const,
+                            title: 'Initial Payment Receipt SMS',
+                            desc: 'SMS for part/full payment entered in Step 2',
+                          },
+                          {
+                            key: 'onApproval' as const,
+                            title: 'Approval / Return / Reject SMS',
+                            desc: 'Investor & staff alert when proposal is actioned',
+                          },
+                          {
+                            key: 'onPayouts' as const,
+                            title: 'Future Payments & Payouts SMS',
+                            desc: 'Capital receipts & monthly/maturity payout alerts',
+                          },
+                        ]
+                      ).map((opt) => (
+                        <label
+                          key={opt.key}
+                          className={`flex items-start gap-2 p-2.5 rounded-xl border cursor-pointer select-none ${
+                            createSmsPrefs[opt.key]
+                              ? 'bg-emerald-50/80 border-emerald-200'
+                              : 'bg-white border-slate-200'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={createSmsPrefs[opt.key]}
+                            onChange={(e) =>
+                              setCreateSmsPrefs((prev) => ({
+                                ...prev,
+                                [opt.key]: e.target.checked,
+                              }))
+                            }
+                            className="mt-0.5 w-4 h-4 accent-[#0D4A1F]"
+                          />
+                          <span>
+                            <span className="font-bold text-slate-900 block">{opt.title}</span>
+                            <span className="text-[10.5px] text-slate-500">{opt.desc}</span>
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               )}
 
@@ -3076,24 +3149,25 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                           />
                         </label>
                         <label>
-                          <span className="text-[10px] font-bold text-slate-500">Agreement District (Clause 20)</span>
+                          <span className="text-[10px] font-bold text-slate-500">2nd District (Clause 20 — Blank = Ratnapura only)</span>
                           <input
                             list="ngz-sri-lanka-districts-edit"
-                            placeholder="e.g. Colombo, Kandy, Galle, Ratnapura"
+                            placeholder="e.g. කොළඹ, මහනුවර, Colombo, Kandy"
                             value={agrDraft.arbitrationDistrict || ''}
                             onChange={(e) => setAgrDraft({ ...agrDraft, arbitrationDistrict: e.target.value })}
                             className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
                           />
                           <datalist id="ngz-sri-lanka-districts-edit">
-                            {SRI_LANKA_DISTRICTS.map((d) => (
-                              <option key={d.code} value={d.name} />
-                            ))}
+                            {SRI_LANKA_DISTRICTS.filter((d) => d.name.toLowerCase() !== 'ratnapura').map((d) => {
+                              const si = SRI_LANKA_DISTRICT_SINHALA[d.name.toLowerCase()];
+                              return <option key={d.code} value={si || d.name} label={`${si || d.name} (${d.name})`} />;
+                            })}
                           </datalist>
                         </label>
                         <label>
-                          <span className="text-[10px] font-bold text-slate-500">Signed Town / Place (Execution)</span>
+                          <span className="text-[10px] font-bold text-slate-500">Signed Town / Place (Sinhala / English)</span>
                           <input
-                            placeholder="e.g. Moratuwa, Balangoda, Kandy"
+                            placeholder="Default: මොරටුව (e.g. බලංගොඩ, මහනුවර)"
                             value={agrDraft.executionTown || ''}
                             onChange={(e) => setAgrDraft({ ...agrDraft, executionTown: e.target.value })}
                             className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"

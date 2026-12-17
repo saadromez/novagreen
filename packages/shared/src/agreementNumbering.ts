@@ -130,6 +130,31 @@ export interface AgreementCustomFields {
   executionTown: string;
 }
 
+export interface ProposalSmsPrefs {
+  onCreate: boolean;
+  onInitialPayment: boolean;
+  onApproval: boolean;
+  onPayouts: boolean;
+}
+
+export type ProposalSmsPrefValue = boolean | Partial<ProposalSmsPrefs>;
+
+export const DEFAULT_PROPOSAL_SMS_PREFS: ProposalSmsPrefs = {
+  onCreate: true,
+  onInitialPayment: true,
+  onApproval: true,
+  onPayouts: true,
+};
+
+export function resolveProposalSmsPref(
+  pref: ProposalSmsPrefValue | undefined,
+  event: keyof ProposalSmsPrefs
+): boolean {
+  if (pref === undefined) return true;
+  if (typeof pref === 'boolean') return pref;
+  return pref[event] !== false;
+}
+
 export function formatNameWithInitials(fullName?: string | null): string {
   const parts = String(fullName || '')
     .trim()

@@ -328,20 +328,49 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'investors' }, scheduleRefresh)
       .subscribe();
 
-    const onWindowFocus = () => {
-      if (Date.now() - lastFocusSync > 10_000) {
-        lastFocusSync = Date.now();
+    const keepSessionFresh = async (alsoRefreshData: boolean) => {
+      try {
+        const { data } = await sb.auth.getSession();
+        const cur = data.session;
+        const nowSec = Math.floor(Date.now() / 1000);
+        if (!cur?.access_token || (cur.expires_at && cur.expires_at - nowSec < 600)) {
+          const { data: refreshed } = await sb.auth.refreshSession();
+          if (refreshed.session) {
+            setSession(refreshed.session);
+          }
+        }
+      } catch {
+        // Non-fatal; next attempt will retry
+      }
+      if (alsoRefreshData) {
         void refreshAll();
       }
     };
+
+    const onWindowWake = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (Date.now() - lastFocusSync > 10_000) {
+        lastFocusSync = Date.now();
+        void keepSessionFresh(true);
+      }
+    };
+    const heartbeat = setInterval(() => {
+      void keepSessionFresh(false);
+    }, 15 * 60 * 1000);
+
     if (typeof window !== 'undefined') {
-      window.addEventListener('focus', onWindowFocus);
+      window.addEventListener('focus', onWindowWake);
+      window.addEventListener('online', onWindowWake);
+      document.addEventListener('visibilitychange', onWindowWake);
     }
 
     return () => {
       if (syncTimer) clearTimeout(syncTimer);
+      clearInterval(heartbeat);
       if (typeof window !== 'undefined') {
-        window.removeEventListener('focus', onWindowFocus);
+        window.removeEventListener('focus', onWindowWake);
+        window.removeEventListener('online', onWindowWake);
+        document.removeEventListener('visibilitychange', onWindowWake);
       }
       void sb.removeChannel(channel);
     };
@@ -439,6 +468,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [liveProfile, zones, regions, branches, users]
   );
 
+  const ensureFreshAccessToken = useCallback(async (): Promise<string | undefined> => {
+    if (!isSupabaseConfigured()) return session?.access_token;
+    const sb = getSupabaseBrowser();
+    try {
+      const { data } = await sb.auth.getSession();
+      const cur = data.session;
+      const nowSec = Math.floor(Date.now() / 1000);
+      if (cur?.access_token && (!cur.expires_at || cur.expires_at - nowSec > 300)) {
+        return cur.access_token;
+      }
+      const { data: refreshed } = await sb.auth.refreshSession();
+      if (refreshed.session?.access_token) {
+        setSession(refreshed.session);
+        return refreshed.session.access_token;
+      }
+      return cur?.access_token || session?.access_token;
+    } catch {
+      return session?.access_token;
+    }
+  }, [session]);
+
   const apiFetch = useCallback(
     async (path: string, init?: RequestInit) => {
       const buildHeaders = (tok?: string) => {
@@ -447,29 +497,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return h;
       };
 
-      let token = session?.access_token;
-      if (isSupabaseConfigured()) {
-        try {
-          const { data } = await getSupabaseBrowser().auth.getSession();
-          if (data.session?.access_token) {
-            token = data.session.access_token;
-          }
-        } catch {}
-      }
-
+      const token = await ensureFreshAccessToken();
       const res = await fetch(path, { ...init, headers: buildHeaders(token) });
       if (res.status === 401 && isSupabaseConfigured()) {
         try {
           const { data: refreshed } = await getSupabaseBrowser().auth.refreshSession();
           const freshToken = refreshed.session?.access_token;
-          if (freshToken && freshToken !== token) {
+          if (freshToken) {
+            setSession(refreshed.session);
             return fetch(path, { ...init, headers: buildHeaders(freshToken) });
           }
         } catch {}
       }
       return res;
     },
-    [session]
+    [ensureFreshAccessToken]
   );
 
   const value: AppContextValue = {

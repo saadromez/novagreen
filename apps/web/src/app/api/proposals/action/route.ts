@@ -5,9 +5,11 @@ import { sendAdminApprovalEmail } from '@/lib/emailServer';
 import {
   canPerform,
   resolveProposalCommissionTiers,
+  resolveProposalSmsPref,
   type Branch,
   type CommissionTierKey,
   type Proposal,
+  type ProposalSmsPrefValue,
   type ProposalStatus,
   type Region,
   type UserProfile,
@@ -61,7 +63,8 @@ export async function POST(req: Request) {
         .eq('key', 'proposal_sms_prefs_map')
         .maybeSingle();
       if (prefRow?.value && typeof prefRow.value === 'object') {
-        smsAllowed = (prefRow.value as Record<string, boolean>)[proposalId] !== false;
+        const pref = (prefRow.value as Record<string, ProposalSmsPrefValue>)[proposalId];
+        smsAllowed = resolveProposalSmsPref(pref, action === 'submit' ? 'onCreate' : 'onApproval');
       }
     }
 

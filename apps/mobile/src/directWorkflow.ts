@@ -1,9 +1,11 @@
 import {
   resolveProposalCommissionTiers,
+  resolveProposalSmsPref,
   type Branch,
   type CommissionTierAllocation,
   type CommissionTierKey,
   type Proposal,
+  type ProposalSmsPrefValue,
   type ProposalStatus,
   type Region,
   type UserProfile,
@@ -131,7 +133,8 @@ export async function executeMobileProposalWorkflow(params: {
         .eq('key', 'proposal_sms_prefs_map')
         .maybeSingle();
       if (prefRow?.value && typeof prefRow.value === 'object') {
-        smsAllowed = (prefRow.value as Record<string, boolean>)[proposal.id] !== false;
+        const pref = (prefRow.value as Record<string, ProposalSmsPrefValue>)[proposal.id];
+        smsAllowed = resolveProposalSmsPref(pref, action === 'submit' ? 'onCreate' : 'onApproval');
       }
     } catch {}
   }

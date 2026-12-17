@@ -23,9 +23,11 @@ import {
   formatLKR,
   matchesProposalQuery,
   numberToWordsLKR,
+  resolveProposalSmsPref,
   summarizeProposalPayments,
   type InvestmentPaymentKind,
   type InvestmentPaymentRecord,
+  type ProposalSmsPrefValue,
   type PaymentSettlementMethod,
   type Proposal,
   type TerminationPolicyConfig,
@@ -78,7 +80,7 @@ export function DealsView({ searchQuery }: { searchQuery: string }) {
   const [terminationPolicy, setTerminationPolicy] = useState<TerminationPolicyConfig>(DEFAULT_TERMINATION_POLICY);
   const [paymentsMap, setPaymentsMap] = useState<Record<string, InvestmentPaymentRecord[]>>({});
   const [onHoldMap, setOnHoldMap] = useState<Record<string, OnHoldDealRecord>>({});
-  const [smsPrefsMap, setSmsPrefsMap] = useState<Record<string, boolean>>({});
+  const [smsPrefsMap, setSmsPrefsMap] = useState<Record<string, ProposalSmsPrefValue>>({});
   const [feedback, setFeedback] = useState<string | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
 
@@ -288,7 +290,7 @@ export function DealsView({ searchQuery }: { searchQuery: string }) {
     setPayRef('');
     setPayDate(todayIso);
     setPayNotes('');
-    setPaySendSms(smsPrefsMap[proposal.id] !== false);
+    setPaySendSms(resolveProposalSmsPref(smsPrefsMap[proposal.id], 'onPayouts'));
     setPayError(null);
     setPayModal({ proposal, kind });
   };

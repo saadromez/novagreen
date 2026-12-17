@@ -65,6 +65,8 @@ function renderRunsHtml(rawRuns: SinhalaAgreementRun[]): string {
       const safe = esc(r.text);
       if (r.kind === 'enB') return `<strong class="en">${safe}</strong>`;
       if (r.kind === 'en') return `<span class="en">${safe}</span>`;
+      if (r.kind === 'siUniB') return `<strong class="si-uni">${safe}</strong>`;
+      if (r.kind === 'siUni') return `<span class="si-uni">${safe}</span>`;
       return `<span class="si">${safe}</span>`;
     })
     .join('');
@@ -643,6 +645,7 @@ export async function buildMobilePreSignAgreementHtml(params: {
 
   /* Pages 2-4: Sinhala Legal Agreement */
   .si { font-family: 'GanganeeSi', serif; }
+  .si-uni { font-family: 'Noto Sans Sinhala', 'Iskoola Pota', 'Abhaya Libre', sans-serif; }
   .en { font-family: Arial, Helvetica, sans-serif; }
   .si-hdr-right {
     text-align: right;
@@ -658,6 +661,7 @@ export async function buildMobilePreSignAgreementHtml(params: {
     font-size: 10.2pt;
     line-height: 1.44;
     margin-bottom: 8pt;
+    text-align: justify;
   }
   .si-saha {
     text-align: center;
@@ -678,6 +682,7 @@ export async function buildMobilePreSignAgreementHtml(params: {
   }
   .clause-body {
     flex: 1;
+    text-align: justify;
   }
   .p4-party-sigs {
     margin-top: 76pt;

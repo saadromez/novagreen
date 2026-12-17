@@ -5,12 +5,46 @@
  * consume this single source of truth.
  */
 
-export type SinhalaAgreementFontKind = 'si' | 'en' | 'enB';
+export type SinhalaAgreementFontKind = 'si' | 'en' | 'enB' | 'siUni' | 'siUniB';
 
 export interface SinhalaAgreementRun {
   text: string;
   kind?: SinhalaAgreementFontKind;
 }
+
+export function hasSinhalaUnicode(text?: string | null): boolean {
+  return /[\u0D80-\u0DFF]/.test(String(text || ''));
+}
+
+export const SRI_LANKA_DISTRICT_SINHALA: Record<string, string> = {
+  colombo: 'කොළඹ',
+  gampaha: 'ගම්පහ',
+  kalutara: 'කළුතර',
+  kandy: 'මහනුවර',
+  matale: 'මාතලේ',
+  'nuwara eliya': 'නුවරඑළිය',
+  galle: 'ගාල්ල',
+  matara: 'මාතර',
+  hambantota: 'හම්බන්තොට',
+  jaffna: 'යාපනය',
+  kilinochchi: 'කිලිනොච්චි',
+  mannar: 'මන්නාරම',
+  vavuniya: 'වවුනියාව',
+  mullaitivu: 'මුලතිව්',
+  batticaloa: 'මඩකලපුව',
+  ampara: 'අම්පාර',
+  trincomalee: 'ත්‍රිකුණාමලය',
+  kurunegala: 'කුරුණෑගල',
+  puttalam: 'පුත්තලම',
+  anuradhapura: 'අනුරාධපුර',
+  polonnaruwa: 'පොළොන්නරුව',
+  badulla: 'බදුල්ල',
+  moneragala: 'මොණරාගල',
+  monaragala: 'මොණරාගල',
+  ratnapura: 'රත්නපුර',
+  rathnapura: 'රත්නපුර',
+  kegalle: 'කෑගල්ල',
+};
 
 export interface SinhalaAgreementClause {
   num: string;
@@ -148,32 +182,39 @@ export function buildOfficialSinhalaAgreementContent(params: {
   const addr = params.address || '—';
   const nic = params.nicOrPassport || '—';
   const invName = params.investorName || '—';
+  const dynamicKind = (val: string): SinhalaAgreementFontKind =>
+    hasSinhalaUnicode(val) ? 'siUniB' : 'enB';
   const customTown = params.executionTown?.trim();
-  const isDefaultSinhalaTown = !customTown || customTown === 'Moratuwa / Balangoda' || /^moratuwa$/i.test(customTown);
+  const isDefaultSinhalaTown =
+    !customTown || customTown === 'Moratuwa / Balangoda' || /^moratuwa$/i.test(customTown);
+
+  // Clause 20 rule: Ratnapura District is mandatory.
+  // - If investor is from Ratnapura (or 2nd district is left blank / "Ratnapura" / "රත්නපුර"): only "රත්නපුර දිස්ත්‍රික්කයේ".
+  // - Otherwise: "රත්නපුර දිස්ත්‍රික්කයේ හෝ <2nd District> දිස්ත්‍රික්කයේ" (supports Sinhala Unicode & English districts).
   const rawDistrictStr = (params.arbitrationDistrict || '').trim();
   const buildClause20DistrictRuns = (): SinhalaAgreementRun[] => {
-    const toDistrictToken = (val: string): SinhalaAgreementRun => {
-      const clean = val.trim().replace(/\s+district$/i, '');
-      if (/^ratnapura$/i.test(clean)) return { text: 'r;akmqr', kind: 'si' };
-      if (/^colombo$/i.test(clean)) return { text: 'fld<U', kind: 'si' };
-      return { text: clean, kind: 'enB' };
-    };
     if (!rawDistrictStr) {
-      return [{ text: 'r;akmqr Èia;%slalfha fyda fld<U Èia;%slalfha', kind: 'si' }];
+      return [{ text: 'r;akmqr Èia;%slalfha', kind: 'si' }];
     }
+    // If legacy "Ratnapura / X" pair was saved, take the non-Ratnapura 2nd district cleanly
     const parts = rawDistrictStr
       .split(/\s*(?:\/|,|\bor\b)\s*/i)
-      .map((s) => s.trim())
+      .map((s) => s.trim().replace(/\s+district$/i, '').replace(/දිස්ත්‍රික්කය(ේ)?$/u, '').trim())
       .filter(Boolean);
-    if (parts.length >= 2) {
-      return [
-        toDistrictToken(parts[0]),
-        { text: ' Èia;%slalfha fyda ', kind: 'si' },
-        toDistrictToken(parts[1]),
-        { text: ' Èia;%slalfha', kind: 'si' },
-      ];
+    const second = parts.find((p) => !/^(ratnapura|rathnapura|රත්නපුර)$/iu.test(p));
+    if (!second) {
+      return [{ text: 'r;akmqr Èia;%slalfha', kind: 'si' }];
     }
-    return [toDistrictToken(parts[0]), { text: ' Èia;%slalfha', kind: 'si' }];
+    if (/^(colombo|කොළඹ)$/iu.test(second)) {
+      return [{ text: 'r;akmqr Èia;%slalfha fyda fld<U Èia;%slalfha', kind: 'si' }];
+    }
+    const mappedSi = SRI_LANKA_DISTRICT_SINHALA[second.toLowerCase()];
+    const displaySecond = mappedSi || second;
+    return [
+      { text: 'r;akmqr Èia;%slalfha fyda ', kind: 'si' },
+      { text: displaySecond, kind: hasSinhalaUnicode(displaySecond) ? 'siUni' : 'enB' },
+      { text: ' Èia;%slalfha', kind: 'si' },
+    ];
   };
 
   return {
@@ -195,9 +236,9 @@ export function buildOfficialSinhalaAgreementContent(params: {
     sahaText: 'iy',
     party2Runs: [
       { text: 'fuys ñkau;= wdfhdacklre$nÿ .eKqïlre hkqfjk a y÷kajkq ,nk ', kind: 'si' },
-      { text: addr, kind: 'enB' },
+      { text: addr, kind: dynamicKind(addr) },
       { text: ' orK ia:dkfhys mÈxÑ cd;sl ye÷kqïm;a wxl ', kind: 'si' },
-      { text: `${nic} - ${invName}`, kind: 'enB' },
+      { text: `${nic} - ${invName}`, kind: dynamicKind(`${nic} - ${invName}`) },
       { text: ' ^wjia:dfkdaÑ;j Tyqf.a$wehf.a Wreuldr" fmd,auldr" woaAdminia;%disldrd§kao'.replace('woaAdminia;%disldrd§kao', 'woañksia;%disldrd§kao') + ' we;=,;aj& hk wh wfkla md¾Yjhgo" ne£ j¾I ', kind: 'si' },
       ...buildSinhalaDateRuns(params.startDate),
       { text: ' Èk § we;slr .kakd ,o .súiqfï j.kï', kind: 'si' },
@@ -418,9 +459,9 @@ export function buildOfficialSinhalaAgreementContent(params: {
           { text: 'nÿ .eKqïlre úiska nÿ §ukdlre fj; hjkq ,nk ish¨ oekaùï tys ,shdmÈxÑ ld¾hd,h msysá Y%S ,xldj n,xf.dv" ndkaia r;aj;a; udj;" ', kind: 'si' },
           { text: '86/C/1/1', kind: 'en' },
           { text: ' orK ,smskhg ,shdmÈxÑ ;emEf,ka fyda w;ska Ndr§ug nÿ .eKqïlre úiska tl. fõ. nÿ §ukdlre úiska" nÿ .eKqïlre fj; lrkq ,nk ish¨ oekaùï ', kind: 'si' },
-          { text: addr, kind: 'enB' },
+          { text: addr, kind: dynamicKind(addr) },
           { text: ' ,smskhg ,shdmÈxÑ ;emEf,ka o l, hq;=j we;. ;j o nÿ §ukdlref.a ,smskh fjkia ù we;akï nÿ §ukdlre úiska Èkm;d m,jk mqj;am;a oekaùula u.ska NdId ;%s;ajfhka u m%isoaêhg m;a lrkq ,nk w;r th nÿ .eKqïlre fj; kj ,smskh oekqï §u ioyd Ndú;d lrkq ,nk j,x.= f,aLKhla f,i ie,lsh hq;= w;r nÿ .eKqïlref.a ', kind: 'si' },
-          { text: addr, kind: 'enB' },
+          { text: addr, kind: dynamicKind(addr) },
           { text: ' ,smskhg nÿ §ukdlre úiska ,smshlska o oekqï §ula isÿ lrkq ,nhs. nÿ .eKqïlref.a ,smskh fjkia ù we;akï ta nj nÿ §ukdlre fj; ,sÅ;j oekqï Èh hq;=h. ta wkqj oekajQ kj ,smskhg ish¨ ,sms heúh hq;= njg fomd¾Yjhu fuhska m%ldYs;j tl. fõ. ;j o nÿ §ukdlre úiska .súiqug wod<j ,nd § we;s ,smskhg nÿ .eKqïlre fj; lrkq ,nk oekaùï nÿ §ukdlre úiska ksis mßÈ lrkq ,nk oekaùï njg idlaIshla fõ.', kind: 'si' },
         ],
       },
@@ -446,7 +487,7 @@ export function buildOfficialSinhalaAgreementContent(params: {
       },
       ...(isDefaultSinhalaTown
         ? [{ text: 'fudrgqj', kind: 'si' as const }]
-        : [{ text: customTown, kind: 'enB' as const }]),
+        : [{ text: customTown, kind: dynamicKind(customTown) }]),
       {
         text: ' § fuu .súiqug;a fï yd iudk ;j;a ,shú,a,lg;a w;aika lrk ,È.',
         kind: 'si',

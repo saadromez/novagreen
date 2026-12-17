@@ -23,6 +23,8 @@ import {
   formatLKR,
   matchesInvestorQuery,
   matchesProposalQuery,
+  resolveProposalSmsPref,
+  type ProposalSmsPrefValue,
   numberToWordsLKR,
   ROLE_LABELS,
   type InvestorPayout,
@@ -69,7 +71,7 @@ export function PayoutsCommissionsView({ searchQuery }: { searchQuery: string })
   const [payingId, setPayingId] = useState<string | null>(null);
   const { previewTarget, openPreview, closePreview } = useReceiptPreview();
   const [agreementMap, setAgreementMap] = useState<Record<string, string>>({});
-  const [smsPrefsMap, setSmsPrefsMap] = useState<Record<string, boolean>>({});
+  const [smsPrefsMap, setSmsPrefsMap] = useState<Record<string, ProposalSmsPrefValue>>({});
   const [payoutSendSmsOverride, setPayoutSendSmsOverride] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
@@ -326,7 +328,7 @@ export function PayoutsCommissionsView({ searchQuery }: { searchQuery: string })
       if (error) throw new Error(error.message);
 
       const shouldSendSms = payout
-        ? payoutSendSmsOverride[payoutId] ?? smsPrefsMap[payout.proposal_id] !== false
+        ? payoutSendSmsOverride[payoutId] ?? resolveProposalSmsPref(smsPrefsMap[payout.proposal_id], 'onPayouts')
         : false;
       if (shouldSendSms && payout && inv?.phone) {
         apiFetch('/api/sms/send', {
@@ -594,7 +596,7 @@ export function PayoutsCommissionsView({ searchQuery }: { searchQuery: string })
                           >
                             <input
                               type="checkbox"
-                              checked={payoutSendSmsOverride[pay.id] ?? smsPrefsMap[pay.proposal_id] !== false}
+                              checked={payoutSendSmsOverride[pay.id] ?? resolveProposalSmsPref(smsPrefsMap[pay.proposal_id], 'onPayouts')}
                               onChange={(e) =>
                                 setPayoutSendSmsOverride((prev) => ({
                                   ...prev,

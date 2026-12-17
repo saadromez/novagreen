@@ -47,12 +47,21 @@ function drawWrappedRuns(opts: {
   maxWidth: number;
   size: number;
   lineHeight: number;
-  fonts: { si: PDFFont; en: PDFFont; enB: PDFFont };
+  fonts: { si: PDFFont; en: PDFFont; enB: PDFFont; siUni: PDFFont; siUniB: PDFFont };
   color?: ReturnType<typeof rgb>;
+  justify?: boolean;
 }): number {
   const { page, x, maxWidth, size, lineHeight, fonts } = opts;
+  const shouldJustify = opts.justify !== false;
   const color = opts.color ?? rgb(0.08, 0.1, 0.14);
   const runs = expandSinhalaRuns(opts.runs);
+
+  const pickFont = (kind: FontKind, text: string): PDFFont => {
+    if (/[^\x00-\xFF]/.test(text)) {
+      return kind === 'enB' || kind === 'siUniB' ? fonts.siUniB : fonts.siUni;
+    }
+    return fonts[kind] || fonts.si;
+  };
 
   // Build indivisible word clusters separated by whitespace so punctuation like `.`
   // or suffixes like `ys` stay attached to their preceding token when line-wrapping.
@@ -60,10 +69,11 @@ function drawWrappedRuns(opts: {
   let activeWord: WordCluster | null = null;
 
   for (const run of runs) {
-    const font = fonts[(run.kind || 'si') as FontKind];
+    const kind = (run.kind || 'si') as FontKind;
     const parts = run.text.split(/(\s+)/);
     for (const part of parts) {
       if (!part) continue;
+      const font = pickFont(kind, part);
       const width = font.widthOfTextAtSize(part, size);
       if (/^\s+$/.test(part)) {
         if (activeWord) {
@@ -106,9 +116,29 @@ function drawWrappedRuns(opts: {
   }
 
   let cursorY = opts.y;
-  for (const line of lines) {
+  for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
+    const line = lines[lineIdx];
+    const isLastLine = lineIdx === lines.length - 1;
+    let extraPerSpace = 0;
+    if (shouldJustify && !isLastLine) {
+      let naturalW = 0;
+      let spaceCount = 0;
+      for (const c of line) {
+        naturalW += c.width;
+        if (c.isSpace) spaceCount++;
+      }
+      const gap = maxWidth - naturalW;
+      if (spaceCount > 0 && gap > 0 && gap < maxWidth * 0.45) {
+        extraPerSpace = gap / spaceCount;
+      }
+    }
+
     let cursorX = x;
     for (const cluster of line) {
+      if (cluster.isSpace) {
+        cursorX += cluster.width + extraPerSpace;
+        continue;
+      }
       for (const seg of cluster.parts) {
         page.drawText(seg.text, {
           x: cursorX,
@@ -129,7 +159,8 @@ function drawWrappedRuns(opts: {
 /**
  * Generates Pages 2, 3, and 4 of the official NGZ Sinhala Legal Agreement
  * (`බෝග වගා ආයෝජන ගිවිසුම`) using the embedded `4u_Ganganee_x.ttf` font
- * with luxury double emerald/gold border frames and corner verification QR codes.
+ * plus `NotoSansSinhala` Unicode fallback for any Sinhala Unicode user inputs,
+ * with full-justified text, luxury double emerald/gold border frames, and corner QR codes.
  */
 export async function appendOfficialSinhalaAgreementPages(
   outPdf: PDFDocument,
@@ -137,14 +168,22 @@ export async function appendOfficialSinhalaAgreementPages(
 ): Promise<void> {
   outPdf.registerFontkit(fontkit);
 
-  const fontRes = await fetch('/fonts/4u_Ganganee_x.ttf');
+  const [fontRes, uniRegRes, uniBoldRes] = await Promise.all([
+    fetch('/fonts/4u_Ganganee_x.ttf'),
+    fetch('/fonts/NotoSansSinhala-Regular.ttf').catch(() => null),
+    fetch('/fonts/NotoSansSinhala-Bold.ttf').catch(() => null),
+  ]);
   if (!fontRes.ok) throw new Error('Unable to load 4u_Ganganee_x.ttf');
   const fontBytes = await fontRes.arrayBuffer();
 
   const siFont = await outPdf.embedFont(fontBytes);
   const enFont = await outPdf.embedFont(StandardFonts.Helvetica);
   const enBoldFont = await outPdf.embedFont(StandardFonts.HelveticaBold);
-  const fonts = { si: siFont, en: enFont, enB: enBoldFont };
+  const siUniFont =
+    uniRegRes && uniRegRes.ok ? await outPdf.embedFont(await uniRegRes.arrayBuffer()) : siFont;
+  const siUniBoldFont =
+    uniBoldRes && uniBoldRes.ok ? await outPdf.embedFont(await uniBoldRes.arrayBuffer()) : siUniFont;
+  const fonts = { si: siFont, en: enFont, enB: enBoldFont, siUni: siUniFont, siUniB: siUniBoldFont };
 
   const content = buildOfficialSinhalaAgreementContent({
     address: params.address,
@@ -379,10 +418,10 @@ export async function appendOfficialSinhalaAgreementPages(
 
   let wy = 320;
   for (const labelRuns of content.witnessLabels) {
-    drawWrappedRuns({ page: p4, x: ML, y: wy, maxWidth: 46, size: 10, lineHeight: 12, fonts, runs: labelRuns });
+    drawWrappedRuns({ page: p4, x: ML, y: wy, maxWidth: 46, size: 10, lineHeight: 12, fonts, runs: labelRuns, justify: false });
     p4.drawText(' :- ………………………………', { x: ML + 46, y: wy, size: 10, font: enFont, color: rgb(0.08, 0.1, 0.14) });
 
-    drawWrappedRuns({ page: p4, x: 360, y: wy, maxWidth: 46, size: 10, lineHeight: 12, fonts, runs: labelRuns });
+    drawWrappedRuns({ page: p4, x: 360, y: wy, maxWidth: 46, size: 10, lineHeight: 12, fonts, runs: labelRuns, justify: false });
     p4.drawText(' :- ………………………………', { x: 360 + 46, y: wy, size: 10, font: enFont, color: rgb(0.08, 0.1, 0.14) });
     wy -= 26;
   }

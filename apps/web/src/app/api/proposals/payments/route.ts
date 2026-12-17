@@ -5,6 +5,7 @@ import { sendAndLogSms } from '@/lib/smsServer';
 import {
   canPerform,
   formatLKR,
+  resolveProposalSmsPref,
   summarizeProposalPayments,
   type InvestmentPaymentKind,
   type InvestmentPaymentRecord,
@@ -103,7 +104,9 @@ export async function POST(req: Request) {
 
     // Trigger investor SMS confirmation cleanly (unless disabled for historical / no-SMS deals)
     const shouldSendSms =
-      typeof body.sendSms === 'boolean' ? body.sendSms : state.smsPrefsMap[proposal.id] !== false;
+      typeof body.sendSms === 'boolean'
+        ? body.sendSms
+        : resolveProposalSmsPref(state.smsPrefsMap[proposal.id], 'onPayouts');
     let smsSent = false;
     if (shouldSendSms && investor?.phone) {
       const smsText =

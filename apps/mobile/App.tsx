@@ -63,6 +63,7 @@ import {
   resolveEffectivePermissions,
   resolveProposalAgreementNo,
   resolveProposalCommissionTiers,
+  resolveProposalSmsPref,
   ROLE_LABELS,
   type Branch,
   type Commission,
@@ -77,6 +78,7 @@ import {
   type ProjectAllocation,
   type ProjectRevenue,
   type Proposal,
+  type ProposalSmsPrefValue,
   type Region,
   type RoleTemplate,
   type UserProfile,
@@ -167,7 +169,7 @@ export default function App() {
   const [proposalFilter, setProposalFilter] = useState<'all' | 'draft' | 'ongoing' | 'pending' | 'returned' | 'terminated' | 'matured' | 'rejected'>('all');
   const [terminatedMap, setTerminatedMap] = useState<Record<string, { netRefundable?: number; reason?: string }>>({});
   const [paymentsMap, setPaymentsMap] = useState<Record<string, Array<{ id: string; receiptNo: string; amount: number; paymentKind: string; paidAt: string; paymentMethod: string; referenceNo?: string | null; notes?: string | null; receivedBy?: string }>>>({});
-  const [smsPrefsMap, setSmsPrefsMap] = useState<Record<string, boolean>>({});
+  const [smsPrefsMap, setSmsPrefsMap] = useState<Record<string, ProposalSmsPrefValue>>({});
   const [customFieldsMap, setCustomFieldsMap] = useState<Record<string, { arbitrationDistrict?: string; executionTown?: string }>>({});
   const [mobilePayOpen, setMobilePayOpen] = useState(false);
   const [mobilePayKind, setMobilePayKind] = useState<'investment_capital' | 'capital_handover'>('investment_capital');
@@ -457,7 +459,7 @@ export default function App() {
         }
       }
 
-      const nativeAppVer = '1.2.17';
+      const nativeAppVer = '1.2.18';
       const storedDeltaVer = (await AsyncStorage.getItem('ng_mobile_delta_ver')) || nativeAppVer;
       const cmpVer = (a: string, b: string) => {
         const pa = a.split('.').map((n) => parseInt(n, 10) || 0);
@@ -753,7 +755,7 @@ export default function App() {
         } else if (row.key === 'proposal_payments_map' && row.value && typeof row.value === 'object') {
           setPaymentsMap(row.value as Record<string, Array<{ id: string; receiptNo: string; amount: number; paymentKind: string; paidAt: string; paymentMethod: string }>>);
         } else if (row.key === 'proposal_sms_prefs_map' && row.value && typeof row.value === 'object') {
-          setSmsPrefsMap(row.value as Record<string, boolean>);
+          setSmsPrefsMap(row.value as Record<string, ProposalSmsPrefValue>);
         } else if (row.key === 'agreement_custom_fields_map' && row.value && typeof row.value === 'object') {
           setCustomFieldsMap(row.value as Record<string, { arbitrationDistrict?: string; executionTown?: string }>);
         }
@@ -763,10 +765,15 @@ export default function App() {
 
   useEffect(() => {
     if (!selectedProposal) return;
-    const enabled = smsPrefsMap[selectedProposal.id] !== false;
-    setMobileActionSendSms(enabled);
-    setMobilePaySendSms(enabled);
-  }, [selectedProposal?.id, smsPrefsMap]);
+    const pref = smsPrefsMap[selectedProposal.id];
+    setMobileActionSendSms(
+      resolveProposalSmsPref(
+        pref,
+        selectedProposal.status === 'draft' || selectedProposal.status === 'returned' ? 'onCreate' : 'onApproval'
+      )
+    );
+    setMobilePaySendSms(resolveProposalSmsPref(pref, 'onPayouts'));
+  }, [selectedProposal?.id, selectedProposal?.status, smsPrefsMap]);
 
   useEffect(() => {
     Animated.timing(fadeAnim, { toValue: 1, duration: 650, useNativeDriver: true }).start();
@@ -5736,7 +5743,7 @@ export default function App() {
         userRole={currentUser.role}
         sessionToken={sessionToken}
         maxWidth={layout.modalMaxWidth}
-        defaultSendSms={activePayTarget ? smsPrefsMap[activePayTarget.proposal_id] !== false : true}
+        defaultSendSms={activePayTarget ? resolveProposalSmsPref(smsPrefsMap[activePayTarget.proposal_id], 'onPayouts') : true}
         onClose={() => setActivePayTarget(null)}
         onSettled={() => loadLiveCloud(currentUser.id)}
       />
