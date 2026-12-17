@@ -221,7 +221,7 @@ export function buildOfficialSinhalaAgreementContent(params: {
     headerLabelSi: '.súiqï wxl ',
     titleSi: 'fnda. j.d wdfhdack .súiqu',
     party1Runs: [
-      { text: 'fuys ñkau;= nÿ §ukdlre hkqfjk a y÷kajkq ,nk wxl ', kind: 'si' },
+      { text: 'fuys ñkau;= nÿ §ukdlre hkqfjka y÷kajkq ,nk wxl ', kind: 'si' },
       { text: '86/C/1/1', kind: 'en' },
       { text: '" ndkaia r;aj;a; udj;" n,xf.dv" orK ia:dkfha ish ,shdmÈxÑ ld¾hd,h mj;ajdf.k hkq ,nk j¾I ', kind: 'si' },
       { text: '2007', kind: 'en' },
@@ -235,7 +235,7 @@ export function buildOfficialSinhalaAgreementContent(params: {
     ],
     sahaText: 'iy',
     party2Runs: [
-      { text: 'fuys ñkau;= wdfhdacklre$nÿ .eKqïlre hkqfjk a y÷kajkq ,nk ', kind: 'si' },
+      { text: 'fuys ñkau;= wdfhdacklre$nÿ .eKqïlre hkqfjka y÷kajkq ,nk ', kind: 'si' },
       { text: addr, kind: dynamicKind(addr) },
       { text: ' orK ia:dkfhys mÈxÑ cd;sl ye÷kqïm;a wxl ', kind: 'si' },
       { text: `${nic} - ${invName}`, kind: dynamicKind(`${nic} - ${invName}`) },
@@ -245,7 +245,7 @@ export function buildOfficialSinhalaAgreementContent(params: {
     ],
     introRuns: [
       {
-        text: 'fulS .súiqu we;s lr .ekSfï uQ,sl mrud¾:h fuys by; Wmf,aLkfha úia;r lrkq ,nk" nÿ §ukdlre iy wdfhdacklre $ nÿ .eKqïlre úiska fnda. j.d wdfhdackh iïnkaOj we;s lr .kq ,nk fuu .súiqfï m%ldrj nÿ §ukdlre úiska fnda. ksIamdokh ioyd nÿ §ukdlreg wh;a bvï j, by; i|yka wdfhdacklre $ nÿ .eKqïlre fjkqfjk a j.d lrkq ,nhs.',
+        text: 'fulS .súiqu we;s lr .ekSfï uQ,sl mrud¾:h fuys by; Wmf,aLkfha úia;r lrkq ,nk" nÿ §ukdlre iy wdfhdacklre $ nÿ .eKqïlre úiska fnda. j.d wdfhdackh iïnkaOj we;s lr .kq ,nk fuu .súiqfï m%ldrj nÿ §ukdlre úiska fnda. ksIamdokh ioyd nÿ §ukdlreg wh;a bvï j, by; i|yka wdfhdacklre $ nÿ .eKqïlre fjkqfjka j.d lrkq ,nhs.',
         kind: 'si',
       },
     ],
@@ -260,7 +260,7 @@ export function buildOfficialSinhalaAgreementContent(params: {
         num: '1.',
         runs: [
           {
-            text: 'nÿ §ukdlre úiska fnda. ksIamdokh ioyd nÿ §ukdlreg wh;a bvï j, by; lS wdfhdacklre$nÿ .eKqïlre fjkqfjk a j.d lrkq ,nk w;r" tfia j.d lrkq ,nk fnda. kv;a;= lsÍu;a M, fk,d tu M, foaYSh yd úfoaYSh fjf<| fmd< fj; wf,ú lrñka nÿ .eKqïlreg ysñ m%;s,dN ,nd§u lrkq ,nhs.',
+            text: 'nÿ §ukdlre úiska fnda. ksIamdokh ioyd nÿ §ukdlreg wh;a bvï j, by; lS wdfhdacklre$nÿ .eKqïlre fjkqfjka j.d lrkq ,nk w;r" tfia j.d lrkq ,nk fnda. kv;a;= lsÍu;a M, fk,d tu M, foaYSh yd úfoaYSh fjf<| fmd< fj; wf,ú lrñka nÿ .eKqïlreg ysñ m%;s,dN ,nd§u lrkq ,nhs.',
             kind: 'si',
           },
         ],
@@ -276,7 +276,7 @@ export function buildOfficialSinhalaAgreementContent(params: {
       {
         num: '3.',
         runs: [
-          { text: 'nÿ §ukdlre úiska wf,úfhka $ wmkhkfhk a ,nd.;a wdodhu ;=,ska Wmf,aLK whs;u wxl ', kind: 'si' },
+          { text: 'nÿ §ukdlre úiska wf,úfhka $ wmkhkfhka ,nd.;a wdodhu ;=,ska Wmf,aLK whs;u wxl ', kind: 'si' },
           { text: '6', kind: 'en' },
           { text: ' ys ioyka uqo, fuu .súiqu wdrïN Èk isg udi ', kind: 'si' },
           { text: String(params.tenureMonths || 12), kind: 'en' },
@@ -302,16 +302,16 @@ export function buildOfficialSinhalaAgreementContent(params: {
           { text: '^', kind: 'si' },
           { text: 'ii', kind: 'en' },
           { text: '&', kind: 'si' },
-          { text: ' ioyka fõ. kuq;a tlS .súiqï ld, iSudj ;=, hï wdldrhl nÿ §ukdlref.a md,kfhka f;drj iajNdúlj fyda rch úiska iuia: Y%S ,xldjgu fyda hï fldgilg mkjk kS;s Í;s ksid jkakkd jQ w,dN ydk s fjkqfjk a ta yd iudk w;sf¾l ld,hla fuu .súiqug tl;= fõ. flfia fj;;a fuu w;sf¾l ld,h n,mdkafkak udi ', kind: 'si' },
+          { text: ' ioyka fõ. kuq;a tlS .súiqï ld, iSudj ;=, hï wdldrhl nÿ §ukdlref.a md,kfhka f;drj iajNdúlj fyda rch úiska iuia: Y%S ,xldjgu fyda hï fldgilg mkjk kS;s Í;s ksid jkakkd jQ w,dN ydks fjkqfjka ta yd iudk w;sf¾l ld,hla fuu .súiqug tl;= fõ. flfia fj;;a fuu w;sf¾l ld,h n,mdkafkak udi ', kind: 'si' },
           { text: '6', kind: 'en' },
-          { text: ' lg jvd ld,hla by; iso aëka mej;=kfyd;a mu‚.', kind: 'si' },
+          { text: ' lg jvd ld,hla by; isoaëka mej;=kfyd;a mu‚.', kind: 'si' },
         ],
       },
       {
         num: '5.',
         runs: [
           {
-            text: 'nÿ .eKqïlre úiska f.jkq ,nk uq¿ uqo, nÿ §ukdlre fj;u ,enqKq njg nÿ §ukdlre úiska nÿ .eKqïlreg ,ÿm;la ksl=;a lsÍu u.ska oekúh hq;= w;r tlS ,ÿm; úoHq;a ;eme,a ud¾.fhka fyda fjk;a wka;¾cd, myiqlï ud¾.fhka isÿ l, yels w;r nÿ .eKqïlreg nÿ §ukdlref.a .sKqug uqo,a ;eïm;a lrk ,o ,ÿm; ,. ;nd .; yelsh. nÿ §ukdlre úiska by; ioyka lreKq iïnkaOfhk a ksl=;a lrkq ,nk ,ÿm; muKla uqo,a Ndr.;a njg isÿ lrkq ,nk oekqï §ula fõ.',
+            text: 'nÿ .eKqïlre úiska f.jkq ,nk uq¿ uqo, nÿ §ukdlre fj;u ,enqKq njg nÿ §ukdlre úiska nÿ .eKqïlreg ,ÿm;la ksl=;a lsÍu u.ska oekúh hq;= w;r tlS ,ÿm; úoHq;a ;eme,a ud¾.fhka fyda fjk;a wka;¾cd, myiqlï ud¾.fhka isÿ l, yels w;r nÿ .eKqïlreg nÿ §ukdlref.a .sKqug uqo,a ;eïm;a lrk ,o ,ÿm; ,. ;nd .; yelsh. nÿ §ukdlre úiska by; ioyka lreKq iïnkaOfhka ksl=;a lrkq ,nk ,ÿm; muKla uqo,a Ndr.;a njg isÿ lrkq ,nk oekqï §ula fõ.',
             kind: 'si',
           },
         ],
@@ -320,7 +320,7 @@ export function buildOfficialSinhalaAgreementContent(params: {
         num: '6.',
         runs: [
           {
-            text: 'fuu .súiqu m%ldrj nÿ .eKqïlre úiska f.jk ,o uqo,a .súiqu j,x.= ld, iSudj ;=, .súiqu wj,x.= lsÍul§ nÿ .eKqïlre úiska nÿ §ukdlre fj;ska kej; b,a,d isàug nÿ .eKqïlreg lsisÿ ysñlula fkdue;s nj nÿ .eKqïlre wjfndaOfhk a hq;=j ms<s.kS.',
+            text: 'fuu .súiqu m%ldrj nÿ .eKqïlre úiska f.jk ,o uqo,a .súiqu j,x.= ld, iSudj ;=, .súiqu wj,x.= lsÍul§ nÿ .eKqïlre úiska nÿ §ukdlre fj;ska kej; b,a,d isàug nÿ .eKqïlreg lsisÿ ysñlula fkdue;s nj nÿ .eKqïlre wjfndaOfhka hq;=j ms<s.kS.',
             kind: 'si',
           },
         ],
@@ -368,7 +368,7 @@ export function buildOfficialSinhalaAgreementContent(params: {
         num: '10.',
         runs: [
           {
-            text: ';jo iajNdúl úm;a we;=¨ nÿ §ukdlref.a md,kfhka f;dr fya;= ksid j.djg isÿ jk ydks ioyd nÿ §ukdlre j.lshkq fkd,efnk nj fomd¾Yjhu wjfndaOfhk a hq;=j ms<s.kS. tu wjia:d j,§ nÿ §ukdlre úiska kej; j.d fldg w,dNh mQ¾K;ajhg m;a lsÍug tl. fõ.',
+            text: ';jo iajNdúl úm;a we;=¨ nÿ §ukdlref.a md,kfhka f;dr fya;= ksid j.djg isÿ jk ydks ioyd nÿ §ukdlre j.lshkq fkd,efnk nj fomd¾Yjhu wjfndaOfhka hq;=j ms<s.kS. tu wjia:d j,§ nÿ §ukdlre úiska kej; j.d fldg w,dNh mQ¾K;ajhg m;a lsÍug tl. fõ.',
             kind: 'si',
           },
         ],
@@ -386,7 +386,7 @@ export function buildOfficialSinhalaAgreementContent(params: {
         num: '12.',
         runs: [
           {
-            text: 'fuu .súiqu hgf;a mjrd fok bvu nÿ .eKqïlref.a wdrlaIKhl a f,i wdfhdack ld,h ;=, muKla mjrd § we;s neúka .súiqï ld, iSudj ;=, lsisÿ wdldrfha iaÒr fyda ;djld,sl f.dvke.s,a,la bÈ fkdlsÍu;a" fkajdisl fyda fjk;a ndysr wruqKla ioyd fhdod fkd.ekSug;a nÿ .eKqïlre tl.jk w;r nÿ §ukdlre úiska w;=re fnda. iy j.d lghq;= ioyd muKla bvu ;=, hï fjkialï isÿ lrkq ,nk nj nÿ .eKqïlre úiska ms<s.kS.',
+            text: 'fuu .súiqu hgf;a mjrd fok bvu nÿ .eKqïlref.a wdrlaIKhla f,i wdfhdack ld,h ;=, muKla mjrd § we;s neúka .súiqï ld, iSudj ;=, lsisÿ wdldrfha iaÒr fyda ;djld,sl f.dvke.s,a,la bÈ fkdlsÍu;a" fkajdisl fyda fjk;a ndysr wruqKla ioyd fhdod fkd.ekSug;a nÿ .eKqïlre tl.jk w;r nÿ §ukdlre úiska w;=re fnda. iy j.d lghq;= ioyd muKla bvu ;=, hï fjkialï isÿ lrkq ,nk nj nÿ .eKqïlre úiska ms<s.kS.',
             kind: 'si',
           },
         ],
@@ -408,7 +408,7 @@ export function buildOfficialSinhalaAgreementContent(params: {
           { text: ' iy ', kind: 'si' },
           { text: '13', kind: 'en' },
           {
-            text: ' fldkafoaiskag mgyeksj nÿ .eKqïlre úiska bvu ;=, hï wlghq;a;la isÿ l< fyd;a fyda fuys wfkl=;a fldkafoais lvl< fyd;a wêlrK l%shdud¾.hk a hgf;a nÿ .eKqïlre fj; lsisÿ uQ,Huh f.ùï lsÍulska f;drj bvu kej; mjrd .ekSug nÿ §ukdlreg whs;sjdislula mj;S. tfiau f;jk md¾Yjh fj; mejrE wjia:djl§ bvu kej; mjrd .ekSug yd ta ioyd jehjkakdjQ ish¨ úhoï ,nd .ekSug nÿ §ukdlreg whs;shla mj;sk njg nÿ .eKqïlre ms<s.kS. fï ioyd wêlrK l%shdj,shlg hdug nÿ §ukdlreg iïmQ¾K whs;sh r|jd .kq ,nk nj nÿ .eKqïlre ms<s.kS.',
+            text: ' fldkafoaiskag mgyeksj nÿ .eKqïlre úiska bvu ;=, hï wlghq;a;la isÿ l< fyd;a fyda fuys wfkl=;a fldkafoais lvl< fyd;a wêlrK l%shdud¾.hka hgf;a nÿ .eKqïlre fj; lsisÿ uQ,Huh f.ùï lsÍulska f;drj bvu kej; mjrd .ekSug nÿ §ukdlreg whs;sjdislula mj;S. tfiau f;jk md¾Yjh fj; mejrE wjia:djl§ bvu kej; mjrd .ekSug yd ta ioyd jehjkakdjQ ish¨ úhoï ,nd .ekSug nÿ §ukdlreg whs;shla mj;sk njg nÿ .eKqïlre ms<s.kS. fï ioyd wêlrK l%shdj,shlg hdug nÿ §ukdlreg iïmQ¾K whs;sh r|jd .kq ,nk nj nÿ .eKqïlre ms<s.kS.',
             kind: 'si',
           },
         ],
@@ -426,7 +426,7 @@ export function buildOfficialSinhalaAgreementContent(params: {
         num: '16.',
         runs: [
           {
-            text: 'hï fyhslska iajNdúlj fyda nÿ §ukdlref.a md,kfhka f;drj fuu bvfï fjka l, fnda. fyda j.djka ioyd hï ydks hla isÿjqjfyd;a kej; th h:d;;ajhg m;a lsÍu ioyd ld,hla wjYH neúka tu ld,h w;sf¾l kv;a;= ld,h f,i yeÈkafjk w;r fuu w;sf¾l kv;a;= ld,h fomd¾Yjfha wfkdakH wjfndaOh mßÈ fuu .súiqu m%ldrj tl. fõ. tlS —w;sf¾l ld,h˜ ioyd oeßh hq;= w;sf¾l kv;a;= msßjeh nÿ §ukdlre úiska orkq ,nk w;r wiajekak nÿ §ukdlre úiska fk,Su yd wf,ú lsÍfuka miq .súiqï wxl ',
+            text: 'hï fyhslska iajNdúlj fyda nÿ §ukdlref.a md,kfhka f;drj fuu bvfï fjka l, fnda. fyda j.djka ioyd hï ydkshla isÿjqjfyd;a kej; th h:d;;ajhg m;a lsÍu ioyd ld,hla wjYH neúka tu ld,h w;sf¾l kv;a;= ld,h f,i yeÈkafjk w;r fuu w;sf¾l kv;a;= ld,h fomd¾Yjfha wfkdakH wjfndaOh mßÈ fuu .súiqu m%ldrj tl. fõ. tlS —w;sf¾l ld,h˜ ioyd oeßh hq;= w;sf¾l kv;a;= msßjeh nÿ §ukdlre úiska orkq ,nk w;r wiajekak nÿ §ukdlre úiska fk,Su yd wf,ú lsÍfuka miq .súiqï wxl ',
             kind: 'si',
           },
           { text: '06', kind: 'en' },
