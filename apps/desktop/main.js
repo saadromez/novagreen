@@ -397,6 +397,31 @@ async function createWindow() {
 
   Menu.setApplicationMenu(null);
 
+  mainWindow.webContents.on('did-finish-load', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.focus();
+      mainWindow.webContents.focus();
+    }
+  });
+  mainWindow.on('restore', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.focus();
+      mainWindow.webContents.focus();
+    }
+  });
+  mainWindow.on('show', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.focus();
+      mainWindow.webContents.focus();
+    }
+  });
+  mainWindow.on('leave-full-screen', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.focus();
+      mainWindow.webContents.focus();
+    }
+  });
+
   try {
     const targetUrl = await resolveAppUrl();
     if (!targetUrl) {
@@ -411,6 +436,16 @@ async function createWindow() {
     dialog.showErrorBox('Startup Error', err.message || 'Failed to start Nova Green Zest Desktop');
   }
 }
+
+ipcMain.handle('desktop:refocus-window', () => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    // Workaround for Electron/Chromium frameless fullscreen Win32 focus lockup after native dialogs
+    mainWindow.blur();
+    mainWindow.focus();
+    mainWindow.webContents.focus();
+  }
+  return { ok: true };
+});
 
 ipcMain.handle('desktop:window-minimize', () => {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.minimize();

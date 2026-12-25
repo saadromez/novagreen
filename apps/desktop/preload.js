@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('novagreenDesktop', {
   windowMinimize: () => ipcRenderer.invoke('desktop:window-minimize'),
   windowToggleMaximize: () => ipcRenderer.invoke('desktop:window-toggle-maximize'),
   windowClose: () => ipcRenderer.invoke('desktop:window-close'),
+  refocusWindow: () => ipcRenderer.invoke('desktop:refocus-window'),
   getConfig: () => ipcRenderer.invoke('desktop:get-config'),
   saveCloudUrl: (url) => ipcRenderer.invoke('desktop:save-cloud-url', url),
   saveSupabaseProjectUrl: (url) => ipcRenderer.invoke('desktop:save-supabase-url', url),

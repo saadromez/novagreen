@@ -57,6 +57,7 @@ import {
   allocateAgreementNumberForProposal,
   loadAgreementNumberState,
   saveAgreementCustomFields,
+  saveCustomAgreementNumber,
   saveProposalSmsPref,
 } from '@/lib/agreementNumbering';
 import {
@@ -341,6 +342,8 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
   const [mutualNote, setMutualNote] = useState('');
   const [startDate, setStartDate] = useState(new Date().toISOString().slice(0, 10));
   const [createOriginatorId, setCreateOriginatorId] = useState<string>('');
+  const [createProposalNo, setCreateProposalNo] = useState<string>('');
+  const [createAgreementNo, setCreateAgreementNo] = useState<string>('');
   const [reassignBusy, setReassignBusy] = useState(false);
 
   const ROLE_SHORT_LABELS: Record<string, string> = {
@@ -523,7 +526,11 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
 
       const yy = String(new Date().getFullYear()).slice(-2);
       const nextPropSeq = proposals.length + 101;
-      const propNo = `NGZ${yy}P${String(nextPropSeq).padStart(7, '0')}`;
+      const defaultPropNo = `NGZ${yy}P${String(nextPropSeq).padStart(7, '0')}`;
+      const propNo = createProposalNo.trim() || defaultPropNo;
+      if (proposals.some((p) => p.proposal_no.trim().toLowerCase() === propNo.toLowerCase())) {
+        throw new Error(`Proposal Number "${propNo}" is already in use. Please enter a unique Proposal Number.`);
+      }
       const initialStatus: ProposalStatus = saveAsDraft ? 'draft' : 'pending_admin';
 
       const sb = getSupabaseBrowser();
@@ -631,7 +638,15 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
 
       if (propErr || !propData) throw new Error(propErr?.message || 'Failed to create proposal');
 
-      const allocatedAgrNo = await ensureAgreementNoForProposal(propData as Proposal).catch(() => '');
+      const customAgrInput = createAgreementNo.trim();
+      const allocatedAgrNo = customAgrInput
+        ? await saveCustomAgreementNumber(sb, propData.id, customAgrInput)
+            .then((savedNo) => {
+              setAgreementMap((prev) => ({ ...prev, [propData.id]: savedNo }));
+              return savedNo;
+            })
+            .catch(() => '')
+        : await ensureAgreementNoForProposal(propData as Proposal).catch(() => '');
 
       try {
         const nextPrefs = await saveProposalSmsPref(sb, propData.id, createSmsPrefs);
@@ -977,6 +992,9 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                 setCreateStep(1);
                 setModalError(null);
                 setKycFiles([]);
+                const yyInit = String(new Date().getFullYear()).slice(-2);
+                setCreateProposalNo(`NGZ${yyInit}P${String(proposals.length + 101).padStart(7, '0')}`);
+                setCreateAgreementNo('');
                 setShowCreate(true);
               }}
               className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#0D4A1F] hover:bg-[#083615] text-[#C4E344] font-bold text-sm shadow-xs cursor-pointer"
@@ -1871,6 +1889,41 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                       <div className="text-[11px] text-emerald-200">Net Capital to Project Pool</div>
                       <div className="text-base font-bold text-emerald-300">{formatLKR(preview.netCapitalForPool)}</div>
                       <div className="text-[11px] text-emerald-100">Deployable capital</div>
+                    </div>
+                  </div>
+
+                  {/* Custom Proposal Number & Agreement Number (pre-filled / optional override for old or custom deals) */}
+                  <div className="p-3.5 rounded-xl bg-blue-50/60 border border-blue-200 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-xs font-extrabold uppercase text-blue-950">
+                        Proposal Number &amp; Agreement Number (Editable / Custom)
+                      </div>
+                      <span className="text-[10.5px] font-semibold text-blue-700">
+                        Optional Override
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                      <label className="space-y-1">
+                        <span className="font-semibold text-slate-700">Proposal Number</span>
+                        <input
+                          placeholder="Auto-generated if blank (e.g. NGZ26P0000105)"
+                          value={createProposalNo}
+                          onChange={(e) => setCreateProposalNo(e.target.value)}
+                          className="w-full rounded-xl border border-blue-200 bg-white px-3.5 py-2 text-sm font-mono font-semibold text-slate-900"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="font-semibold text-slate-700">Agreement Number</span>
+                        <input
+                          placeholder="Leave blank for auto-sequence (e.g. NGZ-AGR-2026-0115)"
+                          value={createAgreementNo}
+                          onChange={(e) => setCreateAgreementNo(e.target.value)}
+                          className="w-full rounded-xl border border-blue-200 bg-white px-3.5 py-2 text-sm font-mono font-semibold text-slate-900"
+                        />
+                      </label>
+                    </div>
+                    <div className="text-[11px] text-blue-900/75">
+                      Edit these for old/migrated records or custom numbering. Leave Agreement Number blank to automatically assign the next number from Settings.
                     </div>
                   </div>
 

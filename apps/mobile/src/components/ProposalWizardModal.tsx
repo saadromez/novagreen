@@ -99,6 +99,8 @@ export function ProposalWizardModal({
     onPayouts: true,
   });
   const [originatorId, setOriginatorId] = useState('');
+  const [customProposalNo, setCustomProposalNo] = useState('');
+  const [customAgreementNo, setCustomAgreementNo] = useState('');
   const [agreementDistrict, setAgreementDistrict] = useState('');
   const [agreementTown, setAgreementTown] = useState('');
 
@@ -284,7 +286,11 @@ export function ProposalWizardModal({
     setBusy(true);
     try {
       const yy = String(new Date().getFullYear()).slice(-2);
-      const propNo = `NGZ${yy}P${String(Math.floor(101 + Math.random() * 899)).padStart(7, '0')}`;
+      const defaultPropNo = `NGZ${yy}P${String(Math.floor(101 + Math.random() * 899)).padStart(7, '0')}`;
+      const propNo = customProposalNo.trim() || defaultPropNo;
+      if (proposals.some((p) => p.proposal_no.trim().toLowerCase() === propNo.toLowerCase())) {
+        throw new Error(`Proposal Number "${propNo}" is already in use. Please enter a unique Proposal Number.`);
+      }
       const start = new Date();
       const mat = new Date();
       mat.setMonth(mat.getMonth() + Number(tenure || 12));
@@ -513,6 +519,28 @@ export function ProposalWizardModal({
                 ...(cleanTown ? { executionTown: cleanTown } : {}),
               },
             },
+            updated_by: currentUser.id,
+            updated_at: new Date().toISOString(),
+          });
+        } catch {}
+      }
+
+      // Persist custom Agreement Number if entered at creation
+      const cleanCustomAgrNo = customAgreementNo.trim();
+      if (cleanCustomAgrNo) {
+        try {
+          const { data: agrRow } = await supabaseMobile
+            .from('system_settings')
+            .select('value')
+            .eq('key', 'agreement_number_map')
+            .maybeSingle();
+          const prevAgrMap =
+            agrRow?.value && typeof agrRow.value === 'object'
+              ? (agrRow.value as Record<string, string>)
+              : {};
+          await supabaseMobile.from('system_settings').upsert({
+            key: 'agreement_number_map',
+            value: { ...prevAgrMap, [propRow.id]: cleanCustomAgrNo },
             updated_by: currentUser.id,
             updated_at: new Date().toISOString(),
           });
@@ -977,6 +1005,28 @@ export function ProposalWizardModal({
                       />
                     </View>
                   )}
+
+                  <View style={{ marginTop: 4, gap: 6 }}>
+                    <Text style={{ fontSize: 11, fontWeight: '800', color: '#1E3A8A' }}>
+                      PROPOSAL &amp; AGREEMENT NUMBER (OPTIONAL CUSTOM)
+                    </Text>
+                    <TextInput
+                      placeholder="Custom Proposal No (leave blank for auto)"
+                      placeholderTextColor={NGZ_THEME.subtle}
+                      value={customProposalNo}
+                      onChangeText={setCustomProposalNo}
+                      autoCapitalize="characters"
+                      style={[inpStyle, { backgroundColor: '#FFFFFF' }]}
+                    />
+                    <TextInput
+                      placeholder="Custom Agreement No (leave blank for auto-sequence)"
+                      placeholderTextColor={NGZ_THEME.subtle}
+                      value={customAgreementNo}
+                      onChangeText={setCustomAgreementNo}
+                      autoCapitalize="characters"
+                      style={[inpStyle, { backgroundColor: '#FFFFFF' }]}
+                    />
+                  </View>
 
                   {users.length > 1 && (
                     <View style={{ marginTop: 4, gap: 6 }}>

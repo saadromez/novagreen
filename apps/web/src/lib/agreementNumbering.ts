@@ -127,3 +127,16 @@ export async function allocateAgreementNumberForProposal(
 
   return generatedNo;
 }
+
+export async function saveCustomAgreementNumber(
+  sb: SupabaseClient,
+  proposalId: string,
+  customAgreementNo: string
+): Promise<string> {
+  const cleaned = customAgreementNo.trim();
+  const { agreementMap } = await loadAgreementNumberState(sb);
+  const nextMap = { ...agreementMap, [proposalId]: cleaned };
+  await sb.from('system_settings').upsert({ key: 'agreement_number_map', value: nextMap });
+  return cleaned;
+}
+

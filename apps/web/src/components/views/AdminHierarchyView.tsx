@@ -2,7 +2,7 @@
 
 import { TerritoryDirectoryPanel } from '@/components/TerritoryDirectoryPanel';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   MapPin,
   Shield,
@@ -109,6 +109,7 @@ export function AdminHierarchyView() {
   const [showCreateUser, setShowCreateUser] = useState(false);
   const [creatingUser, setCreatingUser] = useState(false);
   const [createUserError, setCreateUserError] = useState<string | null>(null);
+  const createNameInputRef = useRef<HTMLInputElement | null>(null);
   const [userForm, setUserForm] = useState({
     email: '',
     password: '',
@@ -122,6 +123,24 @@ export function AdminHierarchyView() {
     commission_rate_override: '',
     monthly_target: 1000000,
   });
+
+  useEffect(() => {
+    if (!showCreateUser) return;
+    setCreatingUser(false);
+    const desk = (
+      window as unknown as { novagreenDesktop?: { refocusWindow?: () => Promise<unknown> } }
+    ).novagreenDesktop;
+    if (desk?.refocusWindow) {
+      void desk.refocusWindow().catch(() => {});
+    }
+    try {
+      window.focus();
+    } catch {}
+    const timer = setTimeout(() => {
+      createNameInputRef.current?.focus();
+    }, 60);
+    return () => clearTimeout(timer);
+  }, [showCreateUser]);
 
   // Edit User Permissions modal
   const [permUser, setPermUser] = useState<UserProfile | null>(null);
@@ -738,25 +757,25 @@ export function AdminHierarchyView() {
 
       {/* CREATE STAFF MODAL */}
       {showCreateUser && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full shadow-2xl overflow-hidden">
-            <div className="px-5 py-4 bg-[#0D4A1F] text-white flex justify-between items-center">
+        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4 overflow-y-auto">
+          <div className="relative z-10 pointer-events-auto bg-white rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto shadow-2xl">
+            <div className="px-5 py-4 bg-[#0D4A1F] text-white flex justify-between items-center sticky top-0 z-10">
               <h3 className="font-bold">Create Staff User Account</h3>
               <button type="button" disabled={creatingUser} onClick={() => setShowCreateUser(false)}><X className="w-5 h-5" /></button>
             </div>
-            <form onSubmit={handleCreateUser} className="p-5 space-y-3 text-sm">
+            <form onSubmit={handleCreateUser} autoComplete="off" className="p-5 space-y-3 text-sm">
               {createUserError && (
                 <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold">
                   {createUserError}
                 </div>
               )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <input required placeholder="Full Name *" value={userForm.full_name} onChange={(e) => setUserForm({ ...userForm, full_name: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2" />
-                <input placeholder="Mobile Number (for NAC / SMS)" value={userForm.phone} onChange={(e) => setUserForm({ ...userForm, phone: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2" />
+                <input ref={createNameInputRef} autoFocus autoComplete="off" required placeholder="Full Name *" value={userForm.full_name} onChange={(e) => setUserForm({ ...userForm, full_name: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 bg-white text-slate-900" />
+                <input autoComplete="off" placeholder="Mobile Number (for NAC / SMS)" value={userForm.phone} onChange={(e) => setUserForm({ ...userForm, phone: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 bg-white text-slate-900" />
               </div>
               <div className="grid grid-cols-2 gap-3">
-                <input required type="email" placeholder="Work Email *" value={userForm.email} onChange={(e) => setUserForm({ ...userForm, email: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2" />
-                <input required type="password" minLength={6} placeholder="Temp Password *" value={userForm.password} onChange={(e) => setUserForm({ ...userForm, password: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2" />
+                <input autoComplete="off" required type="email" placeholder="Work Email *" value={userForm.email} onChange={(e) => setUserForm({ ...userForm, email: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2 bg-white text-slate-900" />
+                <input autoComplete="new-password" required type="password" minLength={6} placeholder="Temp Password *" value={userForm.password} onChange={(e) => setUserForm({ ...userForm, password: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2 bg-white text-slate-900" />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <select value={userForm.role} onChange={(e) => setUserForm({ ...userForm, role: e.target.value as RoleType })} className="rounded-xl border border-slate-200 px-3 py-2">
