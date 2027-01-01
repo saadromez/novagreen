@@ -1252,14 +1252,14 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
               <div className="flex items-center justify-between">
                 <div>
                   <div className="text-[11px] font-extrabold tracking-wider text-[#C4E344] uppercase">
-                    Step {createStep} of 3 • New Investment Proposal
+                    Step {createStep} of 3 • New Investment Proposal (නව ආයෝජන යෝජනාව)
                   </div>
                   <h2 className="text-lg font-bold">
                     {createStep === 1
-                      ? 'Investor Bio-Data & Identity KYC Documents'
+                      ? 'Investor Bio-Data & Identity KYC Documents (ආයෝජක විස්තර සහ හැඳුනුම්පත්)'
                       : createStep === 2
-                        ? 'Investment Plan, Principal & Payout Terms'
-                        : 'Review Summary & Submit for Approval'}
+                        ? 'Investment Plan, Principal & Payout Terms (ආයෝජන සැලසුම සහ ගෙවීම් කොන්දේසි)'
+                        : 'Review Summary & Submit for Approval (සමාලෝචනය සහ ඉදිරිපත් කිරීම)'}
                   </h2>
                 </div>
                 <button
@@ -1278,9 +1278,9 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
               {/* Step Indicator */}
               <div className="grid grid-cols-3 gap-2">
                 {[
-                  { n: 1, title: '1. Investor & KYC' },
-                  { n: 2, title: '2. Plan & Calculator' },
-                  { n: 3, title: '3. Review & Submit' },
+                  { n: 1, title: '1. Investor & KYC (ආයෝජක)' },
+                  { n: 2, title: '2. Plan & Terms (සැලසුම)' },
+                  { n: 3, title: '3. Review & Submit (ඉදිරිපත්)' },
                 ].map((s) => (
                   <div key={s.n} className="space-y-1">
                     <div
@@ -1315,7 +1315,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                 <div className="space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="font-bold text-[#0D4A1F] text-sm uppercase tracking-wider">
-                      Select Investor or Register New Bio-Data
+                      Select Investor or Register New Bio-Data (ආයෝජකයා තෝරන්න / නව ලියාපදිංචිය)
                     </h3>
                     <div className="flex gap-2 bg-[#F1EFE2] p-1 rounded-xl text-xs">
                       <button
@@ -1325,7 +1325,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                           investorMode === 'existing' ? 'bg-[#0D4A1F] text-[#C4E344]' : 'text-slate-600'
                         }`}
                       >
-                        Existing Investor
+                        Existing Investor (පවතින)
                       </button>
                       <button
                         type="button"
@@ -1334,7 +1334,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                           investorMode === 'new' ? 'bg-[#0D4A1F] text-[#C4E344]' : 'text-slate-600'
                         }`}
                       >
-                        + New Investor
+                        + New Investor (නව ආයෝජක)
                       </button>
                     </div>
                   </div>
@@ -1406,11 +1406,11 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                     <div className="space-y-3">
                       <div className="bg-[#F8FAFC] p-4 rounded-xl border border-[#E2E8F0] space-y-3">
                         <div className="text-[11px] font-extrabold uppercase tracking-wide text-[#0D4A1F]">
-                          01. Proposer Details (Matches Proposal Form)
+                          01. Proposer Details (යෝජකයාගේ විස්තර)
                         </div>
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                           <label className="block">
-                            <span className="text-[11px] font-semibold text-slate-600">Full Legal Name *</span>
+                            <span className="text-[11px] font-semibold text-slate-600">Full Legal Name * <span className="text-slate-400 font-normal">(සම්පූර්ණ නම)</span></span>
                             <input
                               placeholder="e.g. Kasun Chamara Perera"
                               value={newInv.full_name}
@@ -1419,7 +1419,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                             />
                           </label>
                           <label className="block">
-                            <span className="text-[11px] font-semibold text-slate-600">NIC / DL / Passport No *</span>
+                            <span className="text-[11px] font-semibold text-slate-600">NIC / DL / Passport No * <span className="text-slate-400 font-normal">(හැඳුනුම්පත් අංකය)</span></span>
                             <input
                               placeholder="e.g. 882281234V"
                               value={newInv.nic_or_passport}
@@ -1428,7 +1428,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                             />
                           </label>
                           <label className="block">
-                            <span className="text-[11px] font-semibold text-slate-600">Mobile Phone *</span>
+                            <span className="text-[11px] font-semibold text-slate-600">Mobile Phone * <span className="text-slate-400 font-normal">(දුරකථන අංකය)</span></span>
                             <input
                               placeholder="e.g. 0771234567"
                               value={newInv.phone}
@@ -1437,7 +1437,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                             />
                           </label>
                           <label className="block">
-                            <span className="text-[11px] font-semibold text-slate-600">Date of Birth</span>
+                            <span className="text-[11px] font-semibold text-slate-600">Date of Birth <span className="text-slate-400 font-normal">(උපන් දිනය)</span></span>
                             <input
                               type="date"
                               value={newInv.dob}
@@ -1446,7 +1446,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                             />
                           </label>
                           <label className="block">
-                            <span className="text-[11px] font-semibold text-slate-600">Occupation</span>
+                            <span className="text-[11px] font-semibold text-slate-600">Occupation <span className="text-slate-400 font-normal">(රැකියාව)</span></span>
                             <input
                               placeholder="e.g. Business Owner"
                               value={newInv.occupation}
@@ -1455,7 +1455,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                             />
                           </label>
                           <label className="block">
-                            <span className="text-[11px] font-semibold text-slate-600">Email Address</span>
+                            <span className="text-[11px] font-semibold text-slate-600">Email Address <span className="text-slate-400 font-normal">(විද්‍යුත් තැපෑල)</span></span>
                             <input
                               placeholder="Optional email"
                               value={newInv.email}
@@ -1464,9 +1464,9 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                             />
                           </label>
                           <label className="block md:col-span-3">
-                            <span className="text-[11px] font-semibold text-slate-600">Residential / Postal Address *</span>
+                            <span className="text-[11px] font-semibold text-slate-600">Residential / Postal Address * <span className="text-slate-400 font-normal">(ස්ථිර පදිංචි ලිපිනය)</span></span>
                             <input
-                              placeholder="Full postal address"
+                              placeholder="Full postal address / සම්පූර්ණ ලිපිනය"
                               value={newInv.residential_address}
                               onChange={(e) => setNewInv({ ...newInv, residential_address: e.target.value })}
                               className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
@@ -1475,11 +1475,11 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                         </div>
 
                         <div className="pt-2 border-t border-slate-200/70 text-[11px] font-extrabold uppercase tracking-wide text-[#0D4A1F]">
-                          02. Nominee Details
+                          02. Nominee Details (නම්කළ අයගේ / ප්‍රතිලාභියාගේ විස්තර)
                         </div>
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                           <label className="block">
-                            <span className="text-[11px] font-semibold text-slate-600">Nominee Full Name</span>
+                            <span className="text-[11px] font-semibold text-slate-600">Nominee Full Name <span className="text-slate-400 font-normal">(සම්පූර්ණ නම)</span></span>
                             <input
                               placeholder="Nominee full name"
                               value={newInv.nominee_name}
@@ -1488,7 +1488,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                             />
                           </label>
                           <label className="block">
-                            <span className="text-[11px] font-semibold text-slate-600">Nominee NIC / DOB</span>
+                            <span className="text-[11px] font-semibold text-slate-600">Nominee NIC / DOB <span className="text-slate-400 font-normal">(හැඳුනුම්පත් අංකය)</span></span>
                             <input
                               placeholder="e.g. 905123456V"
                               value={newInv.nominee_nic}
@@ -1497,7 +1497,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                             />
                           </label>
                           <label className="block">
-                            <span className="text-[11px] font-semibold text-slate-600">Relationship</span>
+                            <span className="text-[11px] font-semibold text-slate-600">Relationship <span className="text-slate-400 font-normal">(ඥාතිත්වය)</span></span>
                             <input
                               placeholder="e.g. Spouse / Child"
                               value={newInv.nominee_relationship}
@@ -1508,11 +1508,11 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                         </div>
 
                         <div className="pt-2 border-t border-slate-200/70 text-[11px] font-extrabold uppercase tracking-wide text-[#0D4A1F]">
-                          04. Bank Details
+                          04. Bank Details (බැංකු ගිණුම් විස්තර)
                         </div>
                         <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
                           <label className="block">
-                            <span className="text-[11px] font-semibold text-slate-600">Account Holder Name</span>
+                            <span className="text-[11px] font-semibold text-slate-600">Account Holder Name <span className="text-slate-400 font-normal">(ගිණුම් හිමියා)</span></span>
                             <input
                               placeholder="Holder name"
                               value={newInv.bank_account_holder}
@@ -1521,7 +1521,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                             />
                           </label>
                           <label className="block">
-                            <span className="text-[11px] font-semibold text-slate-600">Bank Name</span>
+                            <span className="text-[11px] font-semibold text-slate-600">Bank Name <span className="text-slate-400 font-normal">(බැංකුව)</span></span>
                             <input
                               placeholder="e.g. Commercial Bank"
                               value={newInv.bank_name}
@@ -1530,7 +1530,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                             />
                           </label>
                           <label className="block">
-                            <span className="text-[11px] font-semibold text-slate-600">Bank Branch</span>
+                            <span className="text-[11px] font-semibold text-slate-600">Bank Branch <span className="text-slate-400 font-normal">(ශාඛාව)</span></span>
                             <input
                               placeholder="Branch name"
                               value={newInv.bank_branch}
@@ -1539,7 +1539,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                             />
                           </label>
                           <label className="block">
-                            <span className="text-[11px] font-semibold text-slate-600">Bank Account No</span>
+                            <span className="text-[11px] font-semibold text-slate-600">Bank Account No <span className="text-slate-400 font-normal">(ගිණුම් අංකය)</span></span>
                             <input
                               placeholder="Account number"
                               value={newInv.bank_account_no}
@@ -1784,7 +1784,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                 <div className="space-y-4">
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <div>
-                      <label className="block text-xs font-semibold text-slate-500 mb-1">Investment Plan</label>
+                      <label className="block text-xs font-semibold text-slate-500 mb-1">Investment Plan <span className="text-slate-400 font-normal">(ආයෝජන සැලසුම)</span></label>
                       <select
                         value={planId}
                         onChange={(e) => handlePlanChange(e.target.value)}
@@ -1799,7 +1799,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                       </select>
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-500 mb-1">Principal Amount (Rs.) *</label>
+                      <label className="block text-xs font-semibold text-slate-500 mb-1">Principal Amount (Rs.) * <span className="text-slate-400 font-normal">(ආයෝජන මුදල)</span></label>
                       <input
                         type="number"
                         min={1000}
@@ -1809,7 +1809,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-500 mb-1">Annual Interest (% p.a.)</label>
+                      <label className="block text-xs font-semibold text-slate-500 mb-1">Annual Interest (% p.a.) <span className="text-slate-400 font-normal">(වාර්ෂික පොළිය %)</span></label>
                       <input
                         type="number"
                         step="0.1"
@@ -1820,7 +1820,7 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-500 mb-1">Tenure (Months)</label>
+                      <label className="block text-xs font-semibold text-slate-500 mb-1">Tenure (Months) <span className="text-slate-400 font-normal">(කාලය - මාස)</span></label>
                       <input
                         type="number"
                         min={1}
@@ -1830,22 +1830,22 @@ export function ProposalsView({ searchQuery }: { searchQuery: string }) {
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-500 mb-1">Payout Frequency</label>
+                      <label className="block text-xs font-semibold text-slate-500 mb-1">Payout Frequency <span className="text-slate-400 font-normal">(ගෙවීම් ක්‍රමය)</span></label>
                       <select
                         value={payoutFrequency}
                         onChange={(e) => setPayoutFrequency(e.target.value as PayoutFrequency)}
                         className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white"
                       >
-                        <option value="monthly">Monthly Interest</option>
-                        <option value="quarterly">Quarterly Interest</option>
-                        <option value="bi_annual">Bi-Annual Interest</option>
-                        <option value="annual">Annual Interest</option>
-                        <option value="at_maturity">At Maturity</option>
-                        <option value="mutual">Mutual Custom Agreement</option>
+                        <option value="monthly">Monthly Interest (මාසිකව)</option>
+                        <option value="quarterly">Quarterly Interest (කාර්තුමය)</option>
+                        <option value="bi_annual">Bi-Annual Interest (මාස 6කට වරක්)</option>
+                        <option value="annual">Annual Interest (වාර්ෂිකව)</option>
+                        <option value="at_maturity">At Maturity (කල් පිරීමේදී)</option>
+                        <option value="mutual">Mutual Custom Agreement (අන්‍යෝන්‍ය ගිවිසුම)</option>
                       </select>
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-500 mb-1">Start Date</label>
+                      <label className="block text-xs font-semibold text-slate-500 mb-1">Start Date <span className="text-slate-400 font-normal">(ආරම්භක දිනය)</span></label>
                       <input
                         type="date"
                         value={startDate}

@@ -283,10 +283,14 @@ export function InvestorWizardModal({
           <View style={{ backgroundColor: NGZ_THEME.forest, paddingHorizontal: isPhone ? 14 : 18, paddingVertical: isPhone ? 12 : 14, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
             <View style={{ flex: 1 }}>
               <Text style={{ color: NGZ_THEME.lime, fontSize: 10, fontWeight: '800', letterSpacing: 0.8 }}>
-                STEP {step} OF 3 • ADD INVESTOR
+                STEP {step} OF 3 • ADD INVESTOR (නව ආයෝජකයෙකු ලියාපදිංචි කිරීම)
               </Text>
-              <Text style={{ color: '#FFFFFF', fontSize: isPhone ? 14.5 : 16, fontWeight: '800', marginTop: 2 }} numberOfLines={1}>
-                {step === 1 ? 'Personal & Contact Details' : step === 2 ? 'Nominee & Bank Account' : 'KYC Photo & Confirmation'}
+              <Text style={{ color: '#FFFFFF', fontSize: isPhone ? 14 : 15.5, fontWeight: '800', marginTop: 2 }} numberOfLines={2}>
+                {step === 1
+                  ? 'Personal & Contact Details (පුද්ගලික සහ සම්බන්ධතා විස්තර)'
+                  : step === 2
+                    ? 'Nominee & Bank Account (නම්කළ අය සහ බැංකු ගිණුම් විස්තර)'
+                    : 'KYC Photo & Confirmation (හැඳුනුම්පත් ඡායාරූප සහ තහවුරු කිරීම)'}
               </Text>
             </View>
             <TouchableOpacity onPress={resetAndClose} style={{ padding: 4 }}>
@@ -312,8 +316,8 @@ export function InvestorWizardModal({
           <ScrollView contentContainerStyle={{ padding: 18, gap: 11 }} keyboardShouldPersistTaps="handled">
             {step === 1 && (
               <>
-                <TextInput placeholder="Full Legal Name *" placeholderTextColor={NGZ_THEME.subtle} value={fullName} onChangeText={setFullName} style={inputStyle} />
-                <TextInput placeholder="NIC / Passport No *" placeholderTextColor={NGZ_THEME.subtle} value={nic} onChangeText={setNic} style={inputStyle} />
+                <TextInput placeholder="Full Legal Name * (සම්පූර්ණ නම)" placeholderTextColor={NGZ_THEME.subtle} value={fullName} onChangeText={setFullName} style={inputStyle} />
+                <TextInput placeholder="NIC / Passport No * (හැඳුනුම්පත් අංකය)" placeholderTextColor={NGZ_THEME.subtle} value={nic} onChangeText={setNic} style={inputStyle} />
                 {duplicateMatch && (
                   <View style={{ backgroundColor: NGZ_THEME.roseBg, borderWidth: 1, borderColor: '#FCA5A5', borderRadius: 14, padding: 12, gap: 6 }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -341,26 +345,26 @@ export function InvestorWizardModal({
                     )}
                   </View>
                 )}
-                <TextInput placeholder="Mobile Phone * (e.g. 0771234567)" placeholderTextColor={NGZ_THEME.subtle} keyboardType="phone-pad" value={phone} onChangeText={setPhone} style={inputStyle} />
-                <TextInput placeholder="Date of Birth (YYYY-MM-DD)" placeholderTextColor={NGZ_THEME.subtle} value={dob} onChangeText={setDob} style={inputStyle} />
-                <TextInput placeholder="Occupation" placeholderTextColor={NGZ_THEME.subtle} value={occupation} onChangeText={setOccupation} style={inputStyle} />
-                <TextInput placeholder="Email Address (Optional)" placeholderTextColor={NGZ_THEME.subtle} keyboardType="email-address" value={email} onChangeText={setEmail} style={inputStyle} />
-                <TextInput placeholder="Residential Address *" placeholderTextColor={NGZ_THEME.subtle} value={address} onChangeText={setAddress} multiline style={[inputStyle, { minHeight: 68 }]} />
+                <TextInput placeholder="Mobile Phone * (දුරකථන අංකය - e.g. 0771234567)" placeholderTextColor={NGZ_THEME.subtle} keyboardType="phone-pad" value={phone} onChangeText={setPhone} style={inputStyle} />
+                <TextInput placeholder="Date of Birth (උපන් දිනය - YYYY-MM-DD)" placeholderTextColor={NGZ_THEME.subtle} value={dob} onChangeText={setDob} style={inputStyle} />
+                <TextInput placeholder="Occupation (රැකියාව / ව්‍යාපාරය)" placeholderTextColor={NGZ_THEME.subtle} value={occupation} onChangeText={setOccupation} style={inputStyle} />
+                <TextInput placeholder="Email Address (විද්‍යුත් තැපෑල - Optional)" placeholderTextColor={NGZ_THEME.subtle} keyboardType="email-address" value={email} onChangeText={setEmail} style={inputStyle} />
+                <TextInput placeholder="Residential Address * (ස්ථිර පදිංචි ලිපිනය)" placeholderTextColor={NGZ_THEME.subtle} value={address} onChangeText={setAddress} multiline style={[inputStyle, { minHeight: 68 }]} />
               </>
             )}
 
             {step === 2 && (
               <>
-                <Text style={{ fontSize: 11, fontWeight: '800', color: NGZ_THEME.forest }}>02. NOMINEE DETAILS</Text>
-                <TextInput placeholder="Nominee Full Name" placeholderTextColor={NGZ_THEME.subtle} value={nomineeName} onChangeText={setNomineeName} style={inputStyle} />
-                <TextInput placeholder="Nominee NIC / DOB" placeholderTextColor={NGZ_THEME.subtle} value={nomineeNic} onChangeText={setNomineeNic} style={inputStyle} />
-                <TextInput placeholder="Nominee Relationship (e.g. Spouse)" placeholderTextColor={NGZ_THEME.subtle} value={nomineeRel} onChangeText={setNomineeRel} style={inputStyle} />
-                <TextInput placeholder="Nominee Phone (Optional)" placeholderTextColor={NGZ_THEME.subtle} keyboardType="phone-pad" value={nomineePhone} onChangeText={setNomineePhone} style={inputStyle} />
-                <Text style={{ fontSize: 11, fontWeight: '800', color: NGZ_THEME.forest, marginTop: 4 }}>04. BANK DETAILS</Text>
-                <TextInput placeholder="Account Holder Name" placeholderTextColor={NGZ_THEME.subtle} value={bankHolder} onChangeText={setBankHolder} style={inputStyle} />
-                <TextInput placeholder="Bank Name (e.g. Commercial Bank)" placeholderTextColor={NGZ_THEME.subtle} value={bankName} onChangeText={setBankName} style={inputStyle} />
-                <TextInput placeholder="Bank Branch" placeholderTextColor={NGZ_THEME.subtle} value={bankBranch} onChangeText={setBankBranch} style={inputStyle} />
-                <TextInput placeholder="Bank Account Number" placeholderTextColor={NGZ_THEME.subtle} keyboardType="numeric" value={bankAccountNo} onChangeText={setBankAccountNo} style={inputStyle} />
+                <Text style={{ fontSize: 11, fontWeight: '800', color: NGZ_THEME.forest }}>02. NOMINEE DETAILS (නම්කළ අයගේ විස්තර)</Text>
+                <TextInput placeholder="Nominee Full Name (සම්පූර්ණ නම)" placeholderTextColor={NGZ_THEME.subtle} value={nomineeName} onChangeText={setNomineeName} style={inputStyle} />
+                <TextInput placeholder="Nominee NIC / DOB (හැඳුනුම්පත් අංකය)" placeholderTextColor={NGZ_THEME.subtle} value={nomineeNic} onChangeText={setNomineeNic} style={inputStyle} />
+                <TextInput placeholder="Relationship (ඥාතිත්වය - e.g. Spouse)" placeholderTextColor={NGZ_THEME.subtle} value={nomineeRel} onChangeText={setNomineeRel} style={inputStyle} />
+                <TextInput placeholder="Nominee Phone (දුරකථන අංකය)" placeholderTextColor={NGZ_THEME.subtle} keyboardType="phone-pad" value={nomineePhone} onChangeText={setNomineePhone} style={inputStyle} />
+                <Text style={{ fontSize: 11, fontWeight: '800', color: NGZ_THEME.forest, marginTop: 4 }}>04. BANK DETAILS (බැංකු ගිණුම් විස්තර)</Text>
+                <TextInput placeholder="Account Holder Name (ගිණුම් හිමියාගේ නම)" placeholderTextColor={NGZ_THEME.subtle} value={bankHolder} onChangeText={setBankHolder} style={inputStyle} />
+                <TextInput placeholder="Bank Name (බැංකුවේ නම)" placeholderTextColor={NGZ_THEME.subtle} value={bankName} onChangeText={setBankName} style={inputStyle} />
+                <TextInput placeholder="Bank Branch (බැංකු ශාඛාව)" placeholderTextColor={NGZ_THEME.subtle} value={bankBranch} onChangeText={setBankBranch} style={inputStyle} />
+                <TextInput placeholder="Bank Account Number (ගිණුම් අංකය)" placeholderTextColor={NGZ_THEME.subtle} keyboardType="numeric" value={bankAccountNo} onChangeText={setBankAccountNo} style={inputStyle} />
               </>
             )}
 

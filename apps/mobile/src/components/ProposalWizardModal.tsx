@@ -692,10 +692,14 @@ export function ProposalWizardModal({
           >
             <View style={{ flex: 1 }}>
               <Text style={{ color: NGZ_THEME.lime, fontSize: 10, fontWeight: '800', letterSpacing: 0.8 }}>
-                STEP {step} OF 3 • NEW INVESTMENT PROPOSAL
+                STEP {step} OF 3 • NEW INVESTMENT PROPOSAL (නව ආයෝජන යෝජනාව)
               </Text>
-              <Text style={{ color: '#FFFFFF', fontSize: isPhone ? 14.5 : 15.5, fontWeight: '800', marginTop: 2 }} numberOfLines={1}>
-                {step === 1 ? 'Select or Register Investor' : step === 2 ? 'Plan, Principal & Returns' : 'Attach KYC, Signatures & Submit'}
+              <Text style={{ color: '#FFFFFF', fontSize: isPhone ? 13.5 : 15, fontWeight: '800', marginTop: 2 }} numberOfLines={2}>
+                {step === 1
+                  ? 'Select or Register Investor (ආයෝජකයා තෝරන්න / ලියාපදිංචිය)'
+                  : step === 2
+                    ? 'Plan, Principal & Returns (ආයෝජන සැලසුම සහ ප්‍රතිලාභ)'
+                    : 'Attach KYC, Signatures & Submit (ලේඛන, අත්සන සහ ඉදිරිපත් කිරීම)'}
               </Text>
             </View>
             <TouchableOpacity onPress={resetAndClose} style={{ padding: 4 }}>
@@ -726,7 +730,7 @@ export function ProposalWizardModal({
                       }}
                     >
                       <Text style={{ fontSize: 12, fontWeight: '800', color: investorMode === m ? NGZ_THEME.lime : NGZ_THEME.muted }}>
-                        {m === 'new' ? '+ New Investor' : `Search Existing (${investors.length})`}
+                        {m === 'new' ? '+ New Investor (නව)' : `Existing (පවතින - ${investors.length})`}
                       </Text>
                     </TouchableOpacity>
                   ))}
@@ -813,8 +817,8 @@ export function ProposalWizardModal({
                   </View>
                 ) : (
                   <>
-                    <TextInput placeholder="Investor Full Name *" placeholderTextColor={NGZ_THEME.subtle} value={newInvName} onChangeText={setNewInvName} style={inpStyle} />
-                    <TextInput placeholder="NIC / Passport No *" placeholderTextColor={NGZ_THEME.subtle} value={newInvNic} onChangeText={setNewInvNic} style={inpStyle} />
+                    <TextInput placeholder="Investor Full Name * (සම්පූර්ණ නම)" placeholderTextColor={NGZ_THEME.subtle} value={newInvName} onChangeText={setNewInvName} style={inpStyle} />
+                    <TextInput placeholder="NIC / Passport No * (හැඳුනුම්පත් අංකය)" placeholderTextColor={NGZ_THEME.subtle} value={newInvNic} onChangeText={setNewInvNic} style={inpStyle} />
                     {duplicateMatch && (
                       <View style={{ backgroundColor: NGZ_THEME.roseBg, borderWidth: 1, borderColor: '#FCA5A5', borderRadius: 14, padding: 12, gap: 6 }}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -840,19 +844,19 @@ export function ProposalWizardModal({
                         </TouchableOpacity>
                       </View>
                     )}
-                    <TextInput placeholder="Mobile Phone *" placeholderTextColor={NGZ_THEME.subtle} keyboardType="phone-pad" value={newInvPhone} onChangeText={setNewInvPhone} style={inpStyle} />
-                    <TextInput placeholder="Residential Address *" placeholderTextColor={NGZ_THEME.subtle} value={newInvAddress} onChangeText={setNewInvAddress} style={inpStyle} />
-                    <TextInput placeholder="Date of Birth (YYYY-MM-DD)" placeholderTextColor={NGZ_THEME.subtle} value={newInvDob} onChangeText={setNewInvDob} style={inpStyle} />
-                    <TextInput placeholder="Occupation" placeholderTextColor={NGZ_THEME.subtle} value={newInvOccupation} onChangeText={setNewInvOccupation} style={inpStyle} />
-                    <Text style={{ fontSize: 11, fontWeight: '800', color: NGZ_THEME.forest, marginTop: 4 }}>02. NOMINEE DETAILS</Text>
-                    <TextInput placeholder="Nominee Full Name" placeholderTextColor={NGZ_THEME.subtle} value={newInvNomineeName} onChangeText={setNewInvNomineeName} style={inpStyle} />
-                    <TextInput placeholder="Nominee NIC / DOB" placeholderTextColor={NGZ_THEME.subtle} value={newInvNomineeNic} onChangeText={setNewInvNomineeNic} style={inpStyle} />
-                    <TextInput placeholder="Nominee Relationship (e.g. Spouse)" placeholderTextColor={NGZ_THEME.subtle} value={newInvNomineeRel} onChangeText={setNewInvNomineeRel} style={inpStyle} />
-                    <Text style={{ fontSize: 11, fontWeight: '800', color: NGZ_THEME.forest, marginTop: 4 }}>04. BANK DETAILS</Text>
-                    <TextInput placeholder="Account Holder Name" placeholderTextColor={NGZ_THEME.subtle} value={newInvBankHolder} onChangeText={setNewInvBankHolder} style={inpStyle} />
-                    <TextInput placeholder="Bank Name" placeholderTextColor={NGZ_THEME.subtle} value={newInvBankName} onChangeText={setNewInvBankName} style={inpStyle} />
-                    <TextInput placeholder="Bank Branch" placeholderTextColor={NGZ_THEME.subtle} value={newInvBankBranch} onChangeText={setNewInvBankBranch} style={inpStyle} />
-                    <TextInput placeholder="Bank Account Number" placeholderTextColor={NGZ_THEME.subtle} value={newInvBankAccNo} onChangeText={setNewInvBankAccNo} style={inpStyle} />
+                    <TextInput placeholder="Mobile Phone * (දුරකථන අංකය)" placeholderTextColor={NGZ_THEME.subtle} keyboardType="phone-pad" value={newInvPhone} onChangeText={setNewInvPhone} style={inpStyle} />
+                    <TextInput placeholder="Residential Address * (ස්ථිර පදිංචි ලිපිනය)" placeholderTextColor={NGZ_THEME.subtle} value={newInvAddress} onChangeText={setNewInvAddress} style={inpStyle} />
+                    <TextInput placeholder="Date of Birth (උපන් දිනය - YYYY-MM-DD)" placeholderTextColor={NGZ_THEME.subtle} value={newInvDob} onChangeText={setNewInvDob} style={inpStyle} />
+                    <TextInput placeholder="Occupation (රැකියාව)" placeholderTextColor={NGZ_THEME.subtle} value={newInvOccupation} onChangeText={setNewInvOccupation} style={inpStyle} />
+                    <Text style={{ fontSize: 11, fontWeight: '800', color: NGZ_THEME.forest, marginTop: 4 }}>02. NOMINEE DETAILS (නම්කළ අයගේ විස්තර)</Text>
+                    <TextInput placeholder="Nominee Full Name (සම්පූර්ණ නම)" placeholderTextColor={NGZ_THEME.subtle} value={newInvNomineeName} onChangeText={setNewInvNomineeName} style={inpStyle} />
+                    <TextInput placeholder="Nominee NIC / DOB (හැඳුනුම්පත් අංකය)" placeholderTextColor={NGZ_THEME.subtle} value={newInvNomineeNic} onChangeText={setNewInvNomineeNic} style={inpStyle} />
+                    <TextInput placeholder="Relationship (ඥාතිත්වය - e.g. Spouse)" placeholderTextColor={NGZ_THEME.subtle} value={newInvNomineeRel} onChangeText={setNewInvNomineeRel} style={inpStyle} />
+                    <Text style={{ fontSize: 11, fontWeight: '800', color: NGZ_THEME.forest, marginTop: 4 }}>04. BANK DETAILS (බැංකු ගිණුම් විස්තර)</Text>
+                    <TextInput placeholder="Account Holder Name (ගිණුම් හිමියා)" placeholderTextColor={NGZ_THEME.subtle} value={newInvBankHolder} onChangeText={setNewInvBankHolder} style={inpStyle} />
+                    <TextInput placeholder="Bank Name (බැංකුව)" placeholderTextColor={NGZ_THEME.subtle} value={newInvBankName} onChangeText={setNewInvBankName} style={inpStyle} />
+                    <TextInput placeholder="Bank Branch (ශාඛාව)" placeholderTextColor={NGZ_THEME.subtle} value={newInvBankBranch} onChangeText={setNewInvBankBranch} style={inpStyle} />
+                    <TextInput placeholder="Bank Account Number (ගිණුම් අංකය)" placeholderTextColor={NGZ_THEME.subtle} value={newInvBankAccNo} onChangeText={setNewInvBankAccNo} style={inpStyle} />
                   </>
                 )}
               </>
@@ -888,10 +892,10 @@ export function ProposalWizardModal({
                   </ScrollView>
                 )}
 
-                <TextInput placeholder="Principal Amount (Rs.)" placeholderTextColor={NGZ_THEME.subtle} keyboardType="numeric" value={principal} onChangeText={setPrincipal} style={inpStyle} />
+                <TextInput placeholder="Principal Amount Rs. (ආයෝජන මුදල)" placeholderTextColor={NGZ_THEME.subtle} keyboardType="numeric" value={principal} onChangeText={setPrincipal} style={inpStyle} />
                 <View style={{ flexDirection: 'row', gap: 8 }}>
-                  <TextInput placeholder="Rate %" placeholderTextColor={NGZ_THEME.subtle} keyboardType="numeric" value={rate} onChangeText={setRate} style={[inpStyle, { flex: 1 }]} />
-                  <TextInput placeholder="Months" placeholderTextColor={NGZ_THEME.subtle} keyboardType="numeric" value={tenure} onChangeText={setTenure} style={[inpStyle, { flex: 1 }]} />
+                  <TextInput placeholder="Rate % (පොළිය %)" placeholderTextColor={NGZ_THEME.subtle} keyboardType="numeric" value={rate} onChangeText={setRate} style={[inpStyle, { flex: 1 }]} />
+                  <TextInput placeholder="Months (මාස)" placeholderTextColor={NGZ_THEME.subtle} keyboardType="numeric" value={tenure} onChangeText={setTenure} style={[inpStyle, { flex: 1 }]} />
                 </View>
 
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>

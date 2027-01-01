@@ -1915,14 +1915,14 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
               <div className="flex items-center justify-between">
                 <div>
                   <div className="text-[11px] font-extrabold tracking-wider text-[#C4E344] uppercase">
-                    Step {regStep} of 3 • Register New Investor
+                    Step {regStep} of 3 • Register New Investor (නව ආයෝජකයෙකු ලියාපදිංචි කිරීම)
                   </div>
                   <h2 className="text-lg font-bold">
                     {regStep === 1
-                      ? 'Identity & Contact Bio-Data'
+                      ? 'Identity & Contact Bio-Data (පුද්ගලික සහ සම්බන්ධතා විස්තර)'
                       : regStep === 2
-                        ? 'Nominee & Disbursement Bank'
-                        : 'NIC, ID Documents & Investor Signature'}
+                        ? 'Nominee & Disbursement Bank (නම්කළ අය සහ බැංකු ගිණුම් විස්තර)'
+                        : 'NIC, ID Documents & Investor Signature (හැඳුනුම්පත් සහ අත්සන)'}
                   </h2>
                 </div>
                 <button
@@ -1941,9 +1941,9 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
               {/* Progress Steps */}
               <div className="grid grid-cols-3 gap-2">
                 {[
-                  { n: 1, title: '1. Bio-Data' },
-                  { n: 2, title: '2. Bank & Nominee' },
-                  { n: 3, title: '3. NIC & KYC Docs' },
+                  { n: 1, title: '1. Bio-Data (පුද්ගලික)' },
+                  { n: 2, title: '2. Bank & Nominee (බැංකු / නම්කළ)' },
+                  { n: 3, title: '3. NIC & KYC Docs (ලේඛන)' },
                 ].map((s) => (
                   <div key={s.n} className="space-y-1">
                     <div
@@ -1967,17 +1967,17 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
               {regStep === 1 && (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                   <label>
-                    <span className="text-xs font-semibold text-slate-600 block mb-1">Full Legal Name *</span>
+                    <span className="text-xs font-semibold text-slate-600 block mb-1">Full Legal Name * <span className="text-slate-400 font-normal">(සම්පූර්ණ නම)</span></span>
                     <input
                       required
-                      placeholder="Full Legal Name"
+                      placeholder="Full Legal Name / සම්පූර්ණ නම"
                       value={form.full_name}
                       onChange={(e) => setForm({ ...form, full_name: e.target.value })}
                       className="w-full rounded-xl border border-slate-200 px-3 py-2"
                     />
                   </label>
                   <label>
-                    <span className="text-xs font-semibold text-slate-600 block mb-1">NIC / Driving License / Passport No *</span>
+                    <span className="text-xs font-semibold text-slate-600 block mb-1">NIC / Driving License / Passport No * <span className="text-slate-400 font-normal">(හැඳුනුම්පත් / බලපත්‍ර අංකය)</span></span>
                     <input
                       required
                       placeholder="e.g. 198912345678 / 901234567V"
@@ -2011,7 +2011,7 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
                     </div>
                   )}
                   <label>
-                    <span className="text-xs font-semibold text-slate-600 block mb-1">Date of Birth</span>
+                    <span className="text-xs font-semibold text-slate-600 block mb-1">Date of Birth <span className="text-slate-400 font-normal">(උපන් දිනය)</span></span>
                     <input
                       type="date"
                       value={form.dob}
@@ -2020,19 +2020,19 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
                     />
                   </label>
                   <label>
-                    <span className="text-xs font-semibold text-slate-600 block mb-1">Gender</span>
+                    <span className="text-xs font-semibold text-slate-600 block mb-1">Gender <span className="text-slate-400 font-normal">(ස්ත්‍රී / පුරුෂ භාවය)</span></span>
                     <select
                       value={form.gender}
                       onChange={(e) => setForm({ ...form, gender: e.target.value })}
                       className="w-full rounded-xl border border-slate-200 px-3 py-2 bg-white"
                     >
-                      <option>Male</option>
-                      <option>Female</option>
-                      <option>Other</option>
+                      <option value="Male">Male (පුරුෂ)</option>
+                      <option value="Female">Female (ස්ත්‍රී)</option>
+                      <option value="Other">Other (වෙනත්)</option>
                     </select>
                   </label>
                   <label>
-                    <span className="text-xs font-semibold text-slate-600 block mb-1">Primary Phone *</span>
+                    <span className="text-xs font-semibold text-slate-600 block mb-1">Primary Phone * <span className="text-slate-400 font-normal">(දුරකථන අංකය)</span></span>
                     <input
                       required
                       placeholder="0771234567"
@@ -2042,7 +2042,7 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
                     />
                   </label>
                   <label>
-                    <span className="text-xs font-semibold text-slate-600 block mb-1">Alternative Phone</span>
+                    <span className="text-xs font-semibold text-slate-600 block mb-1">Alternative Phone <span className="text-slate-400 font-normal">(විකල්ප දුරකථන අංකය)</span></span>
                     <input
                       placeholder="Optional"
                       value={form.alt_phone}
@@ -2051,7 +2051,7 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
                     />
                   </label>
                   <label>
-                    <span className="text-xs font-semibold text-slate-600 block mb-1">Email Address</span>
+                    <span className="text-xs font-semibold text-slate-600 block mb-1">Email Address <span className="text-slate-400 font-normal">(විද්‍යුත් තැපෑල)</span></span>
                     <input
                       type="email"
                       placeholder="investor@email.com"
@@ -2061,7 +2061,7 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
                     />
                   </label>
                   <label>
-                    <span className="text-xs font-semibold text-slate-600 block mb-1">Occupation / Employer</span>
+                    <span className="text-xs font-semibold text-slate-600 block mb-1">Occupation / Employer <span className="text-slate-400 font-normal">(රැකියාව / ව්‍යාපාරය)</span></span>
                     <input
                       placeholder="Business Owner / Executive"
                       value={form.occupation}
@@ -2070,17 +2070,17 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
                     />
                   </label>
                   <label className="md:col-span-2">
-                    <span className="text-xs font-semibold text-slate-600 block mb-1">Residential Address *</span>
+                    <span className="text-xs font-semibold text-slate-600 block mb-1">Residential Address * <span className="text-slate-400 font-normal">(ස්ථිර පදිංචි ලිපිනය)</span></span>
                     <input
                       required
-                      placeholder="Permanent residential address"
+                      placeholder="Permanent residential address / ස්ථිර ලිපිනය"
                       value={form.residential_address}
                       onChange={(e) => setForm({ ...form, residential_address: e.target.value })}
                       className="w-full rounded-xl border border-slate-200 px-3 py-2"
                     />
                   </label>
                   <label className="md:col-span-2">
-                    <span className="text-xs font-semibold text-slate-600 block mb-1">Correspondence Address (if different)</span>
+                    <span className="text-xs font-semibold text-slate-600 block mb-1">Correspondence Address <span className="text-slate-400 font-normal">(ලිපි යැවීමේ ලිපිනය - වෙනස් නම්)</span></span>
                     <input
                       placeholder="Leave blank if same as residential"
                       value={form.correspondence_address}
@@ -2094,20 +2094,20 @@ export function InvestorsKycView({ searchQuery }: { searchQuery: string }) {
               {regStep === 2 && (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                   <div className="md:col-span-2 text-xs font-extrabold uppercase text-[#0D4A1F] border-b border-slate-100 pb-1.5">
-                    Beneficiary / Nominee Details
+                    Beneficiary / Nominee Details (ප්‍රතිලාභියාගේ / නම්කළ අයගේ විස්තර)
                   </div>
-                  <input placeholder="Nominee Full Name" value={form.nominee_name} onChange={(e) => setForm({ ...form, nominee_name: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2" />
-                  <input placeholder="Nominee NIC / ID" value={form.nominee_nic} onChange={(e) => setForm({ ...form, nominee_nic: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2" />
-                  <input placeholder="Nominee Relationship (e.g. Spouse)" value={form.nominee_relationship} onChange={(e) => setForm({ ...form, nominee_relationship: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2" />
-                  <input placeholder="Nominee Phone" value={form.nominee_phone} onChange={(e) => setForm({ ...form, nominee_phone: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2" />
+                  <input placeholder="Nominee Full Name (නම්කළ අයගේ සම්පූර්ණ නම)" value={form.nominee_name} onChange={(e) => setForm({ ...form, nominee_name: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2" />
+                  <input placeholder="Nominee NIC / ID (හැඳුනුම්පත් අංකය)" value={form.nominee_nic} onChange={(e) => setForm({ ...form, nominee_nic: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2" />
+                  <input placeholder="Relationship (ඥාතිත්වය - e.g. Spouse)" value={form.nominee_relationship} onChange={(e) => setForm({ ...form, nominee_relationship: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2" />
+                  <input placeholder="Nominee Phone (දුරකථන අංකය)" value={form.nominee_phone} onChange={(e) => setForm({ ...form, nominee_phone: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2" />
 
                   <div className="md:col-span-2 text-xs font-extrabold uppercase text-[#0D4A1F] border-b border-slate-100 pb-1.5 pt-2">
-                    Benefit Disbursement Bank Account
+                    Benefit Disbursement Bank Account (බැංකු ගිණුම් විස්තර)
                   </div>
-                  <input placeholder="Bank Name (e.g. Commercial Bank)" value={form.bank_name} onChange={(e) => setForm({ ...form, bank_name: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2" />
-                  <input placeholder="Bank Branch" value={form.bank_branch} onChange={(e) => setForm({ ...form, bank_branch: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2" />
-                  <input placeholder="Bank Account No" value={form.bank_account_no} onChange={(e) => setForm({ ...form, bank_account_no: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2" />
-                  <input placeholder="Account Holder Name" value={form.bank_account_holder} onChange={(e) => setForm({ ...form, bank_account_holder: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2" />
+                  <input placeholder="Bank Name (බැංකුවේ නම - e.g. BOC / Commercial)" value={form.bank_name} onChange={(e) => setForm({ ...form, bank_name: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2" />
+                  <input placeholder="Bank Branch (බැංකු ශාඛාව)" value={form.bank_branch} onChange={(e) => setForm({ ...form, bank_branch: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2" />
+                  <input placeholder="Bank Account No (ගිණුම් අංකය)" value={form.bank_account_no} onChange={(e) => setForm({ ...form, bank_account_no: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2" />
+                  <input placeholder="Account Holder Name (ගිණුම් හිමියාගේ නම)" value={form.bank_account_holder} onChange={(e) => setForm({ ...form, bank_account_holder: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2" />
                 </div>
               )}
 
